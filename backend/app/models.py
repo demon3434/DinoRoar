@@ -91,6 +91,7 @@ class Log(Base):
     dino_config = orm_relationship("DinoConfig")
     attachments = orm_relationship("Attachment", back_populates="log", cascade="all, delete-orphan")
     persons = orm_relationship("Person", secondary=log_person_association, back_populates="logs")
+    log_canvas = orm_relationship("LogCanvas", back_populates="log", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
 
     @property
     def person_uuids(self):
@@ -252,6 +253,8 @@ class LogCanvas(Base):
     log_uuid = Column(String, ForeignKey("logs.uuid", ondelete="CASCADE"), primary_key=True)
     canvas_instance_id = Column(Integer, ForeignKey("canvas_instances.id", ondelete="SET NULL"), nullable=True)
     canvas_aspect_ratio = Column(String, nullable=False, default="2:1")  # "16:9", "4:3", "1:1", "2:1"
+
+    log = orm_relationship("Log", back_populates="log_canvas")
 
 
 class ShopItem(Base):

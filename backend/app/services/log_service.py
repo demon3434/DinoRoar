@@ -99,7 +99,17 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
                 version=log_data.version or 1
             )
             new_log.persons = associated_persons
+
+            earned_energy = 10
+            has_media = db.query(Attachment).filter(Attachment.log_uuid == log_data.uuid).first() is not None
+            if has_media:
+                earned_energy += 20
+                new_log.media_rewarded = True
+            else:
+                new_log.media_rewarded = False
+
             db.add(new_log)
+            db.flush() # 确保先写入 logs 生成物理主键 new_log.id，再写入依赖 logs.uuid 的 log_canvases
 
             # 新增背景画布关联
             from ..models import LogCanvas
@@ -109,16 +119,6 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
                 canvas_aspect_ratio=log_data.canvas_aspect_ratio
             )
             db.add(log_canvas)
-            
-            earned_energy = 10
-            has_media = db.query(Attachment).filter(Attachment.log_uuid == log_data.uuid).first() is not None
-            if has_media:
-                earned_energy += 20
-                new_log.media_rewarded = True
-            else:
-                new_log.media_rewarded = False
-                
-            db.flush() # 确保生成 new_log.id 物理主键
 
             # 通过统一能量引擎写入流水事实并更新余额（统一使用服务器物理入账时间，避免时钟倒挂与结余交错）
             tx_time = datetime.datetime.now()
