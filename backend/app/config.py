@@ -20,9 +20,12 @@ class Settings(BaseSettings):
     service_advertise_host: str = ""
     service_advertise_port: int = 8080
 
-    # STT Service API
-    # Deployed as stt container in same compose network
+    # STT Service API & Client Offline Model Hosting
+    # stt_enabled=False 时表示轻量主机未部署 stt 推理容器，仅提供端侧模型分发服务
+    stt_enabled: bool = True
     stt_api_url: str = "http://stt:18000/api/transcribe"
+    stt_models_dir: str = "./data/stt_models"
+    stt_auto_download_models: bool = True
 
 
     # Default Admin (Father)
@@ -42,6 +45,7 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-# Ensure data and uploads directories exist
+# Ensure data, uploads, and hosted STT models directories exist
 os.makedirs(settings.data_dir, exist_ok=True)
 os.makedirs(settings.upload_dir, exist_ok=True)
+os.makedirs(settings.stt_models_dir, exist_ok=True)

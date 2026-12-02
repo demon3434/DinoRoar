@@ -33,6 +33,8 @@ class SecurePrefs @Inject constructor(
         private const val KEY_IS_CAMOUFLAGE_ENABLED = "is_camouflage_enabled"
         private const val KEY_IS_WIFI_ONLY = "is_wifi_only"
         private const val KEY_IS_CAMERA_ACTIVE = "is_camera_active"
+        private const val KEY_IS_STT_ENABLED = "is_stt_enabled"
+        private const val KEY_SELECTED_STT_ENGINE = "selected_stt_engine"
         private const val DEFAULT_PATTERN = "1,2,3" // 霸王龙 -> 三角龙 -> 翼龙
     }
 
@@ -283,6 +285,30 @@ class SecurePrefs @Inject constructor(
             val user = username
             val key = if (user.isBlank()) "lock_version" else "lock_version_$user"
             sharedPrefs.edit().putInt(key, value).apply()
+        }
+
+    var isSttEnabled: Boolean
+        get() {
+            val user = username
+            val key = if (user.isBlank()) KEY_IS_STT_ENABLED else "${KEY_IS_STT_ENABLED}_$user"
+            return sharedPrefs.getBoolean(key, true)
+        }
+        set(value) {
+            val user = username
+            val key = if (user.isBlank()) KEY_IS_STT_ENABLED else "${KEY_IS_STT_ENABLED}_$user"
+            sharedPrefs.edit().putBoolean(key, value).apply()
+        }
+
+    var selectedSttEngine: String
+        get() {
+            val user = username
+            val key = if (user.isBlank()) KEY_SELECTED_STT_ENGINE else "${KEY_SELECTED_STT_ENGINE}_$user"
+            return sharedPrefs.getString(key, "server") ?: "server"
+        }
+        set(value) {
+            val user = username
+            val key = if (user.isBlank()) KEY_SELECTED_STT_ENGINE else "${KEY_SELECTED_STT_ENGINE}_$user"
+            sharedPrefs.edit().putString(key, value).apply()
         }
 
     val currentUserId: String

@@ -13,7 +13,10 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - SERVICE_ADVERTISE_HOST=${SERVICE_ADVERTISE_HOST:-}
       - DATABASE_URL=sqlite:////workspace/data/dinoroar.db
+      - STT_ENABLED=${STT_ENABLED:-true}
       - STT_API_URL=http://stt:18000/api/transcribe
+      - STT_MODELS_DIR=/workspace/data/stt_models
+      - STT_AUTO_DOWNLOAD_MODELS=${STT_AUTO_DOWNLOAD_MODELS:-true}
       - UPLOAD_DIR=/workspace/uploads
       - DATA_DIR=/workspace/data
     volumes:
@@ -32,6 +35,8 @@ services:
       - dinoroar_mdns
 
   stt:
+    profiles:
+      - stt
     build:
       context: ./stt
       dockerfile: Dockerfile

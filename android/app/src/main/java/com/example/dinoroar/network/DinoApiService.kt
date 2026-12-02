@@ -274,6 +274,14 @@ interface DinoApiService {
     suspend fun transcribeAudio(
         @Part file: MultipartBody.Part
     ): SttTranscribeResponse
+
+    @GET("api/stt/status")
+    suspend fun getSttStatus(
+        @Query("refresh") refresh: Boolean = false
+    ): SttStatusResponse
+
+    @POST("api/stt/models/sync")
+    suspend fun syncSttModels(): SttSyncModelsResponse
 }
 
 
@@ -294,6 +302,44 @@ data class SttTranscribeResponse(
     val text: String,
     val emotion: String = "平静",
     val raw_tags: List<String> = emptyList()
+)
+
+@Serializable
+data class ServerSttStateDto(
+    val enabled: Boolean = false,
+    val online: Boolean = false,
+    val message: String = ""
+)
+
+@Serializable
+data class SttHostedModelDto(
+    val id: String,
+    val name: String,
+    val engine_type: String,
+    val badge: String = "",
+    val description: String = "",
+    val archive_name: String = "",
+    val approx_size_mb: Int = 0,
+    val size_bytes: Long = 0L,
+    val sha256: String = "",
+    val recommended: Boolean = false,
+    val available_on_server: Boolean = false,
+    val status: String = "missing",
+    val download_progress: Int = 0,
+    val error_message: String = "",
+    val download_path: String = ""
+)
+
+@Serializable
+data class SttStatusResponse(
+    val server_stt: ServerSttStateDto = ServerSttStateDto(),
+    val models: List<SttHostedModelDto> = emptyList()
+)
+
+@Serializable
+data class SttSyncModelsResponse(
+    val triggered: Boolean = false,
+    val message: String = ""
 )
 
 @Serializable

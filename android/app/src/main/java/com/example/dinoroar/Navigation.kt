@@ -73,6 +73,8 @@ fun MainNavigation(
     repository: DataRepository,
     syncManager: SyncManager,
     audioRecorder: AudioRecorder,
+    sttModelManager: com.example.dinoroar.stt.SttModelManager,
+    sttCoordinator: com.example.dinoroar.stt.SttCoordinator,
     mediaCompressor: MediaCompressor,
     sessionManager: SessionManager,
     onThemeChanged: (Int) -> Unit
@@ -326,6 +328,7 @@ fun MainNavigation(
                     repository = repository,
                     syncManager = syncManager,
                     audioRecorder = audioRecorder,
+                    sttCoordinator = sttCoordinator,
                     mediaCompressor = mediaCompressor,
                     apiService = apiService,
                     editingLogUuid = key.editingLogUuid,
@@ -345,6 +348,7 @@ fun MainNavigation(
                     securePrefs = securePrefs,
                     repository = repository,
                     apiService = apiService,
+                    sttModelManager = sttModelManager,
                     onThemeChanged = onThemeChanged,
                     onNavigateBack = {
                         backStack.removeLastOrNull()

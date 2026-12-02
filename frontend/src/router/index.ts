@@ -50,9 +50,13 @@ const router = createRouter({
         },
         {
           path: 'maintenance',
-
           name: 'Maintenance',
           component: () => import('@/views/settings/MaintenanceView.vue')
+        },
+        {
+          path: 'stt-models',
+          name: 'SttModels',
+          component: () => import('@/views/settings/SttModelsView.vue')
         },
 
         {

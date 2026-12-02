@@ -55,6 +55,13 @@ async def lifespan(app: FastAPI):
         start_historical_compression()
     except Exception as compress_err:
         logger.error(f"Error starting historical image compression: {compress_err}")
+
+    # 后台守护线程检查并从国内镜像预拉取供手机端离线使用的中文 STT 模型
+    try:
+        from .services.stt_model_bootstrap import ensure_stt_models_background
+        ensure_stt_models_background()
+    except Exception as stt_boot_err:
+        logger.error(f"Error starting STT offline model bootstrap: {stt_boot_err}")
     
     yield
     

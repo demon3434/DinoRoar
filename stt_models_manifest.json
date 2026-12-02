@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-02",
+  "models": [
+    {
+      "id": "sensevoice_small_int8",
+      "name": "SenseVoiceSmall 中文增强版",
+      "version": "2024-07-17",
+      "engine_type": "offline_sensevoice",
+      "badge": "推荐 · 中文高精",
+      "description": "阿里通义多语种中文语音模型，普通话、方言与中英混杂准确率极高，原生自带中文标点与数字转换",
+      "archive_name": "sensevoice_small_int8.zip",
+      "approx_size_mb": 228,
+      "recommended": true,
+      "required_files": [
+        "model.int8.onnx",
+        "tokens.txt"
+      ],
+      "min_total_onnx_bytes": 157286400,
+      "file_mirror_bases": [
+        "https://modelscope.cn/models/mariolux/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/master",
+        "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main",
+        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+      ],
+      "fallback_tar_bz2_urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
+      ],
+      "prefer_tar_first": false
+    },
+    {
+      "id": "paraformer_zh_small_int8",
+      "name": "Paraformer 纯中文轻量版",
+      "version": "2024-03-09",
+      "engine_type": "offline_paraformer",
+      "badge": "省空间 · 纯中文",
+      "description": "阿里达摩院纯中文非自回归轻量模型，存储与运行内存占用极低，适合小内存或存储紧张机型",
+      "archive_name": "paraformer_zh_small_int8.zip",
+      "approx_size_mb": 75,
+      "recommended": false,
+      "required_files": [
+        "model.int8.onnx",
+        "tokens.txt"
+      ],
+      "min_total_onnx_bytes": 41943040,
+      "file_mirror_bases": [
+        "https://hf-mirror.com/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main",
+        "https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09/resolve/main"
+      ],
+      "fallback_tar_bz2_urls": [
+        "https://modelscope.cn/models/ZhaoChaoqun/sherpa-onnx-asr-models/resolve/master/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2"
+      ],
+      "prefer_tar_first": true
+    }
+  ]
+}
+

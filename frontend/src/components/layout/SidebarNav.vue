@@ -25,7 +25,7 @@ function getGroupFromPath(path: string): GroupKey | null {
   if (path.startsWith('/admin/stickers') || path.startsWith('/admin/canvases')) return 'stickers'
   if (path.startsWith('/admin/promotions')) return 'promotions'
   if (path.startsWith('/admin/checkin') || path.startsWith('/admin/energy')) return 'checkin'
-  if (path.startsWith('/admin/maintenance')) return 'system'
+  if (path.startsWith('/admin/maintenance') || path.startsWith('/admin/stt-models')) return 'system'
   if (path.startsWith('/admin/password') || path.startsWith('/admin/theme')) return 'personal'
   return null
 }
@@ -236,7 +236,7 @@ const currentPath = computed(() => route.path)
 
         <div
           class="menu-item"
-          :class="{ active: currentPath === '/admin/maintenance' }"
+          :class="{ active: currentPath === '/admin/maintenance' || currentPath === '/admin/stt-models' }"
           @click="toggleGroup('system')"
         >
           <div class="menu-label-wrap">
@@ -250,6 +250,13 @@ const currentPath = computed(() => route.path)
           </span>
         </div>
         <div class="submenu" :class="{ open: openGroups.system }">
+          <router-link
+            to="/admin/stt-models"
+            class="submenu-item"
+            :class="{ active: currentPath === '/admin/stt-models' }"
+          >
+            🎙️ 语音模型管理
+          </router-link>
           <router-link
             to="/admin/maintenance"
             class="submenu-item"

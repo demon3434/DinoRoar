@@ -13,8 +13,17 @@ android {
         applicationId = "com.example.dinoroar"
         minSdk = 24
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.2.3"
+        versionCode = 24
+        versionName = "1.2.4"
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
+        }
     }
 
 
@@ -51,6 +60,10 @@ android {
     }
 
     packaging {
+      jniLibs {
+        // 启用 .so 标准 DEFLATE 压缩，显著缩减 APK 安装包分发体积
+        useLegacyPackaging = true
+      }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
       }
@@ -143,4 +156,7 @@ dependencies {
 
   // Coil (Async Image Loading)
   implementation("io.coil-kt:coil-compose:2.6.0")
+
+  // Sherpa-ONNX 手机本地离线中文语音识别引擎
+  implementation(files("libs/sherpa-onnx-2.0.3.aar"))
 }

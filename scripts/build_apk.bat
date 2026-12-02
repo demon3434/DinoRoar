@@ -7,13 +7,13 @@ if "%BUILD_TYPE%"=="" set BUILD_TYPE=debug
 if /i "%BUILD_TYPE%"=="release" (
     set GRADLE_TASK=assembleRelease
     set OUTPUT_SUBDIR=release
-    set APK_NAME=app-release.apk
-    set DISPLAY_NAME=Release
+    set APK_NAME=app-arm64-v8a-release.apk
+    set DISPLAY_NAME=Release arm64-v8a
 ) else (
     set GRADLE_TASK=assembleDebug
     set OUTPUT_SUBDIR=debug
-    set APK_NAME=app-debug.apk
-    set DISPLAY_NAME=Debug
+    set APK_NAME=app-arm64-v8a-debug.apk
+    set DISPLAY_NAME=Debug arm64-v8a
 )
 
 echo ========================================================

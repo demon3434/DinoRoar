@@ -89,6 +89,10 @@ data class TempAttachment(
     val title: String? = null
 )
 
+// 进程内存级标志：避免用户拒绝预申请录音权限后，每次进入写日记页面都重复弹窗打扰
+@Volatile
+private var hasPreRequestedAudioPermissionInSession: Boolean = false
+
 fun sanitizeMultilineText(input: String): String {
     if (input.isEmpty()) return ""
     return input.replace(Regex("(\\r?\\n)+"), "\n").trimEnd('\r', '\n')
@@ -100,6 +104,7 @@ fun LogCreateScreen(
     repository: DataRepository,
     syncManager: SyncManager,
     audioRecorder: AudioRecorder,
+    sttCoordinator: com.example.dinoroar.stt.SttCoordinator,
     mediaCompressor: MediaCompressor,
     apiService: com.example.dinoroar.network.DinoApiService,
     editingLogUuid: String? = null,
@@ -256,6 +261,25 @@ fun LogCreateScreen(
         }
     }
 
+    // 进入写日记页静默预申请录音权限（仅申请权限，不触发自动录音）
+    val preRequestAudioPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        sttCoordinator.prepareForEditor()
+        if (!hasPreRequestedAudioPermissionInSession && sttCoordinator.uiState.value.isFeatureEnabled) {
+            val hasAudioPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasAudioPerm) {
+                hasPreRequestedAudioPermissionInSession = true
+                preRequestAudioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     // Permission launcher
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -375,6 +399,7 @@ fun LogCreateScreen(
             pickerLauncher.launch(intent)
         },
         audioRecorder = audioRecorder,
+        sttCoordinator = sttCoordinator,
         selectedImageUris = viewModel.selectedImageUris,
         selectedVideoUris = viewModel.selectedVideoUris,
         recordedFiles = viewModel.recordedFiles,

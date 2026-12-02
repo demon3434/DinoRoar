@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
   @Inject lateinit var repository: DataRepository
   @Inject lateinit var syncManager: SyncManager
   @Inject lateinit var audioRecorder: AudioRecorder
+  @Inject lateinit var sttModelManager: com.example.dinoroar.stt.SttModelManager
+  @Inject lateinit var sttCoordinator: com.example.dinoroar.stt.SttCoordinator
   @Inject lateinit var mediaCompressor: MediaCompressor
   @Inject lateinit var sessionManager: com.example.dinoroar.network.SessionManager
   @Inject lateinit var networkRouteManager: com.example.dinoroar.network.NetworkRouteManager
@@ -56,6 +58,10 @@ class MainActivity : ComponentActivity() {
 
       LaunchedEffect(currentUserId) {
           themeId = securePrefs.currentThemeId
+          sttModelManager.reloadLocalState()
+          if (!securePrefs.token.isNullOrBlank()) {
+              sttModelManager.refreshServerStatus(forceRefresh = true)
+          }
       }
 
       DinoRoarTheme(themeId = themeId) {
@@ -69,6 +75,8 @@ class MainActivity : ComponentActivity() {
             repository = repository,
             syncManager = syncManager,
             audioRecorder = audioRecorder,
+            sttModelManager = sttModelManager,
+            sttCoordinator = sttCoordinator,
             mediaCompressor = mediaCompressor,
             sessionManager = sessionManager,
             onThemeChanged = { themeId = it }

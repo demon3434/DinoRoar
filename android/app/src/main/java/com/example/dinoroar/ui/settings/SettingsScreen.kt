@@ -1,50 +1,38 @@
 package com.example.dinoroar.ui.settings
 
-import android.content.ClipboardManager
-import android.content.ClipData
-import android.content.Context
 import android.widget.Toast
-import com.example.dinoroar.media.DiagnosticLogger
-import com.example.dinoroar.data.DataRepository
-import java.io.File
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.network.NsdHelper
+import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.theme.ThemeList
-import com.example.dinoroar.network.NsdHelper
-import com.example.dinoroar.network.DiscoveredServerInfo
-import com.example.dinoroar.network.DinoApiService
-import androidx.activity.compose.BackHandler
 
 enum class SettingMenuState {
     MAIN,                 // 一级菜单
@@ -53,6 +41,7 @@ enum class SettingMenuState {
     SERVER_ADDRESS,       // 修改服务器地址 (二级)
     MEDIA_SETTINGS,       // 多媒体附件设置 (二级)
     VIDEO_QUALITY,        // 视频压缩档位 (三级)
+    VOICE_STT,            // 语音识别与离线模型设置 (二级)
     DIAGNOSTIC_LOG,       // 诊断日志页面 (二级)
     CHANGE_PASSWORD       // 修改登录密码 (二级)
 }
@@ -64,6 +53,7 @@ fun SettingsScreen(
     securePrefs: SecurePrefs,
     repository: DataRepository,
     apiService: DinoApiService,
+    sttModelManager: SttModelManager,
     onThemeChanged: (Int) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToEditPattern: () -> Unit,
@@ -74,6 +64,7 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     var menuState by remember { mutableStateOf(SettingMenuState.MAIN) }
+    val sttUiState by sttModelManager.uiState.collectAsStateWithLifecycle()
 
     val appColors = LocalAppColors.current
     val darkBg = appColors.darkBg
@@ -89,18 +80,12 @@ fun SettingsScreen(
     val handleBackClick = {
         when (menuState) {
             SettingMenuState.MAIN -> onNavigateBack()
-            SettingMenuState.DINO_LOCK -> menuState = SettingMenuState.MAIN
-            SettingMenuState.THEME_SELECT -> menuState = SettingMenuState.MAIN
-            SettingMenuState.SERVER_ADDRESS -> menuState = SettingMenuState.MAIN
-            SettingMenuState.MEDIA_SETTINGS -> menuState = SettingMenuState.MAIN
             SettingMenuState.VIDEO_QUALITY -> menuState = SettingMenuState.MEDIA_SETTINGS
-            SettingMenuState.DIAGNOSTIC_LOG -> menuState = SettingMenuState.MAIN
-            SettingMenuState.CHANGE_PASSWORD -> menuState = SettingMenuState.MAIN
+            else -> menuState = SettingMenuState.MAIN
         }
     }
 
-    // 拦截物理返回按键/滑动手势。如果是非一级设置菜单则回退到上一级菜单；如果已是一级设置菜单则直接退回主页。
-    // 始终保持 enabled = true，避免由于状态切换导致 Android 系统 OnBackPressedDispatcher 回调响应延迟漏掉事件。
+    // 始终保持 enabled = true，逐层回退二级/三级设置菜单或退回主页
     BackHandler(enabled = true) {
         if (menuState != SettingMenuState.MAIN) {
             handleBackClick()
@@ -118,21 +103,9 @@ fun SettingsScreen(
                 else -> false
             }
             if (isPop) {
-                slideInHorizontally(
-                    animationSpec = tween(300),
-                    initialOffsetX = { -it }
-                ) togetherWith slideOutHorizontally(
-                    animationSpec = tween(300),
-                    targetOffsetX = { it }
-                )
+                slideInHorizontally(tween(300)) { -it } togetherWith slideOutHorizontally(tween(300)) { it }
             } else {
-                slideInHorizontally(
-                    animationSpec = tween(300),
-                    initialOffsetX = { it }
-                ) togetherWith slideOutHorizontally(
-                    animationSpec = tween(300),
-                    targetOffsetX = { -it }
-                )
+                slideInHorizontally(tween(300)) { it } togetherWith slideOutHorizontally(tween(300)) { -it }
             }
         },
         label = "MenuTransition",
@@ -150,6 +123,7 @@ fun SettingsScreen(
                                 SettingMenuState.SERVER_ADDRESS -> "服务器地址配置"
                                 SettingMenuState.MEDIA_SETTINGS -> "多媒体附件管理"
                                 SettingMenuState.VIDEO_QUALITY -> "视频压缩质量"
+                                SettingMenuState.VOICE_STT -> "语音识别设置"
                                 SettingMenuState.DIAGNOSTIC_LOG -> "诊断与调试日志"
                                 SettingMenuState.CHANGE_PASSWORD -> "修改登录密码"
                             },
@@ -179,272 +153,136 @@ fun SettingsScreen(
             ) {
                 when (targetState) {
                     SettingMenuState.MAIN -> {
-                    // ================= 一级菜单主页 =================
+                        var isCamouflageEnabled by remember { mutableStateOf(securePrefs.isCamouflageEnabled) }
+                        val currentThemeName = ThemeList.find { it.id == securePrefs.currentThemeId }?.name ?: "默认暗色"
+                        val sttSubtitle = remember(sttUiState) {
+                            "当前状态: ${sttModelManager.getCurrentEngineDisplayName()}"
+                        }
 
-                    // 1. 🎮 游戏伪装卡片
-                    var isCamouflageEnabled by remember { mutableStateOf(securePrefs.isCamouflageEnabled) }
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
-                            // 🎮 开启游戏伪装
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🎮 开启游戏伪装",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "未开启时，启动应用直接进行九宫格解锁",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "🎮 开启游戏伪装",
+                                            color = textPrimary,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "未开启时，启动应用直接进行九宫格解锁",
+                                            color = textSecondary,
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    Switch(
+                                        checked = isCamouflageEnabled,
+                                        onCheckedChange = {
+                                            isCamouflageEnabled = it
+                                            securePrefs.isCamouflageEnabled = it
+                                            Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = neonAmber,
+                                            checkedTrackColor = neonAmber.copy(alpha = 0.5f)
+                                        )
                                     )
                                 }
-                                Switch(
-                                    checked = isCamouflageEnabled,
-                                    onCheckedChange = {
-                                        isCamouflageEnabled = it
-                                        securePrefs.isCamouflageEnabled = it
-                                        Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = neonAmber,
-                                        checkedTrackColor = neonAmber.copy(alpha = 0.5f)
-                                    )
+
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "🔑 修改登录密码",
+                                    subtitle = "定期修改密码以保障账户安全",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.CHANGE_PASSWORD }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 🔑 修改登录密码
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.CHANGE_PASSWORD }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🔑 修改登录密码",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "定期修改密码以保障账户安全",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "🔒 恐龙解锁设置",
+                                    subtitle = "显示与修改恐龙绘制解锁序列",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.DINO_LOCK }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 2. 🔒 恐龙解锁设置入口
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.DINO_LOCK }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🔒 恐龙解锁设置",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "显示与修改恐龙绘制解锁序列",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "🎨 主题颜色",
+                                    subtitle = "当前主题: $currentThemeName",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.THEME_SELECT }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 3. 🎨 主题配色选择入口
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.THEME_SELECT }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🎨 主题颜色",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    val currentThemeName = ThemeList.find { it.id == securePrefs.currentThemeId }?.name ?: "默认暗色"
-                                    Text(
-                                        text = "当前主题: $currentThemeName",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "🌐 秘密基地服务器配置",
+                                    subtitle = "修改内网与外网数据同步服务器地址",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.SERVER_ADDRESS }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 4. 🌐 服务器地址配置入口
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.SERVER_ADDRESS }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🌐 秘密基地服务器配置",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "修改内网与外网数据同步服务器地址",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "📂 多媒体附件管理",
+                                    subtitle = "设置同步网络与视频压缩质量",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.MEDIA_SETTINGS }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 5. 📂 多媒体附件管理入口
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.MEDIA_SETTINGS }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "📂 多媒体附件管理",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "设置同步网络与视频压缩质量",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "🎙️ 语音识别设置",
+                                    subtitle = sttSubtitle,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.VOICE_STT }
                                 )
-                            }
-                            HorizontalDivider(color = textSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(horizontal = 16.dp))
 
-                            // 6. 📋 诊断与调试日志入口
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { menuState = SettingMenuState.DIAGNOSTIC_LOG }
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "📋 诊断与调试日志",
-                                        color = textPrimary,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "查看与复制多媒体视频压缩的调试日志",
-                                        color = textSecondary,
-                                        fontSize = 13.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = textSecondary
+                                SettingDivider(textSecondary)
+                                SettingNavRow(
+                                    title = "📋 诊断与调试日志",
+                                    subtitle = "查看与复制多媒体视频压缩的调试日志",
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    onClick = { menuState = SettingMenuState.DIAGNOSTIC_LOG }
                                 )
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(24.dp))
 
-                    // Logout Buttons
-                    Button(
-                        onClick = { onLogout() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Text("退出账户登录", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        Button(
+                            onClick = { onLogout() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text("退出账户登录", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
 
-                    Button(
-                        onClick = { onDisconnect() },
-                        colors = ButtonDefaults.buttonColors(containerColor = neonRed),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Text("断开服务器连接", color = Color.White, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = { onDisconnect() },
+                            colors = ButtonDefaults.buttonColors(containerColor = neonRed),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text("断开服务器连接", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
                     }
-                }
 
                     SettingMenuState.DINO_LOCK -> {
                         DinoLockSettingsSection(
@@ -506,6 +344,20 @@ fun SettingsScreen(
                         )
                     }
 
+                    SettingMenuState.VOICE_STT -> {
+                        VoiceSttSettingsSection(
+                            sttModelManager = sttModelManager,
+                            coroutineScope = coroutineScope,
+                            textPrimary = textPrimary,
+                            textSecondary = textSecondary,
+                            neonBlue = neonBlue,
+                            neonGreen = neonGreen,
+                            neonAmber = neonAmber,
+                            neonRed = neonRed,
+                            cardBg = cardBg
+                        )
+                    }
+
                     SettingMenuState.DIAGNOSTIC_LOG -> {
                         DiagnosticLogSettingsSection(
                             textPrimary = textPrimary,
@@ -528,8 +380,56 @@ fun SettingsScreen(
                             cardBg = cardBg
                         )
                     }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun SettingDivider(textSecondary: Color) {
+    HorizontalDivider(
+        color = textSecondary.copy(alpha = 0.12f),
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
+}
+
+@Composable
+private fun SettingNavRow(
+    title: String,
+    subtitle: String,
+    textPrimary: Color,
+    textSecondary: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                color = textSecondary,
+                fontSize = 13.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = textSecondary
+        )
+    }
 }

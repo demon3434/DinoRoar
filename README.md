@@ -26,8 +26,13 @@ DinoRoar 是专为亲子与手账爱好者打造的**全栈情绪日记与手账
 - **零转换直传设计**：移动端实体、网络 API Payload 与云端数据库字段 1:1 绝对对齐，从源头斩断命名与时序 BUG。
 - **局域网自动发现**：内置 mDNS Zeroconf 广播协议，手机与服务端在同一 Wi-Fi 下无需手动配 IP 即可秒级自连。
 
-### 🎙️ 语音转文字服务 (STT Microservice)
-- **自托管离线转写**：基于 SenseVoice-Small ONNX 引擎，完全独立于 Docker 容器中运行，保障家庭隐私。
+### 🎙️ 双模语音转文字服务 (Hybrid STT)
+- **云端按需可选**：强性能服务器可运行独立 `SenseVoice-Small` FP32 全精度容器；玩客云等低功耗轻量主机可关闭服务端 STT（零推理内存负担），由主服务自动从国内镜像站托管分发中文离线模型包。
+- **动态模型管理与热更新**：Web Admin 后台支持纯 UI 新增/编辑模型、一键检查远端 `stt_models_manifest.json` 清单更新、HTTP Range 断点续传拉取及本地 ZIP 上传兜底，无需改代码重打包。
+- **手机端多家族离线识别**：Android 端集成 `sherpa-onnx` 原生引擎，一次性接通 SenseVoice / Paraformer / Dolphin / FireRedASR / Whisper / Zipformer 等 8 大离线 ASR 家族，支持 SHA256 自动检测一键热更新及云端故障无缝降级至手机本地识别。
+
+📖 完整的混合 STT 架构、8 大模型家族选型推荐、Web Admin 动态管理与手机端热更新指南，请查阅专门文档：
+👉 **[《DinoRoar 混合语音识别（STT）与端侧模型动态托管指南》](docs/hybrid_stt_guide.md)**
 
 ---
 
@@ -108,13 +113,21 @@ DinoRoar/
 
 ### 1. 服务端与 Web 管理端启动 (Docker Compose)
 
+服务端支持 **源码编译部署** 与 **阿里云预构建镜像部署**，且 `dinoroar-stt` 语音推理容器为**可选项**（通过 `.env` 中的 `COMPOSE_PROFILES` 与 `STT_ENABLED` 一键切换完整模式或玩客云等低配主机的轻量模式）：
+
 ```bash
-# 复制环境变量模板
+# 复制环境变量模板（按需配置完整模式或轻量无 STT 模式）
 cp .env.example .env
 
-# 启动容器编排服务 (后端 + Web + STT 语音识别)
-docker compose up -d
+# 显式加载 .env 启动服务（源码编译方式）
+docker compose --env-file .env -f docker-compose.yml up -d --build
+
+# 或使用阿里云预构建镜像直接拉取启动
+docker compose --env-file .env -f docker-compose.aliyun.yml up -d
 ```
+
+📖 完整部署步骤、阿里云镜像配置、STT 可选模式对照及跨架构轻量主机说明，请查阅专门文档：
+👉 **[《DinoRoar 服务端部署指南（源码编译 / 阿里云镜像 / STT 按需可选）》](docs/deployment_guide.md)**
 
 启动成功后，浏览器访问控制台：
 - **访问地址**：`http://<服务器IP>:8080`
@@ -125,16 +138,16 @@ docker compose up -d
 
 ### 2. Android 移动端本地打包 (无需 Android Studio)
 
-本项目支持在终端中一键自动调用 Gradle 构建，无需打开沉重的 Android Studio：
+本项目支持在终端中一键自动调用 Gradle 构建（默认仅打包 64 位 `arm64-v8a` 精简包），无需打开沉重的 Android Studio：
 
 ```cmd
-:: 构建正式签名 Release 版 APK
+:: 构建正式签名 Release 版 APK (arm64-v8a)
 scripts\build_apk.bat release
 
-:: 构建测试 Debug 版 APK
+:: 构建测试 Debug 版 APK (arm64-v8a)
 scripts\build_apk.bat debug
 ```
 
 构建成功后，生成的 APK 将自动保存在：
-- **Release 版**：`android/app/build/outputs/apk/release/app-release.apk`
-- **Debug 版**：`android/app/build/outputs/apk/debug/app-debug.apk`
+- **Release 版**：`android/app/build/outputs/apk/release/app-arm64-v8a-release.apk`
+- **Debug 版**：`android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`

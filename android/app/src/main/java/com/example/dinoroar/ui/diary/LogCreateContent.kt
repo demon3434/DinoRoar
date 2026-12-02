@@ -78,6 +78,7 @@ fun LogCreateScreenContent(
 
     // ── 多媒体 ──
     audioRecorder: com.example.dinoroar.media.AudioRecorder,
+    sttCoordinator: com.example.dinoroar.stt.SttCoordinator,
     selectedImageUris: SnapshotStateList<Uri>,
     selectedVideoUris: SnapshotStateList<Uri>,
     recordedFiles: SnapshotStateList<File>,
@@ -187,8 +188,7 @@ fun LogCreateScreenContent(
                     onContentChange = onContentChange,
                     ownThoughts = ownThoughts,
                     onOwnThoughtsChange = onOwnThoughtsChange,
-                    audioRecorder = audioRecorder,
-                    apiService = apiService,
+                    sttCoordinator = sttCoordinator,
                     onHudStateChange = { active, recording, transcribing, cancel ->
                         isSttHudActive = active
                         isSttRecording = recording
@@ -322,6 +322,7 @@ fun LogCreateScreenContent(
         }
 
         // 🎙️ STT 语音输入 Center Wave HUD 全屏悬浮蒙层
+        val liveAmplitude by sttCoordinator.liveAmplitudeFlow.collectAsState()
         AnimatedVisibility(
             visible = isSttHudActive,
             enter = fadeIn(),
@@ -330,7 +331,8 @@ fun LogCreateScreenContent(
             CenterWaveHud(
                 isRecording = isSttRecording,
                 isTranscribing = isSttTranscribing,
-                isCancelHovered = isSttCancelHovered
+                isCancelHovered = isSttCancelHovered,
+                amplitude = liveAmplitude
             )
         }
     }

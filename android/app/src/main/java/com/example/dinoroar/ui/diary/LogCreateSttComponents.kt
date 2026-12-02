@@ -5,14 +5,9 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -27,19 +22,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.example.dinoroar.media.AudioRecorder
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dinoroar.media.DiagnosticLogger
-import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.stt.SttCoordinator
+import com.example.dinoroar.stt.SttStartOutcome
+import com.example.dinoroar.stt.TooShortAudioException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.asRequestBody
-import java.io.File
 
 private object Log {
-    fun d(tag: String, msg: String) { DiagnosticLogger.log(tag, "D", msg) }
     fun i(tag: String, msg: String) { DiagnosticLogger.log(tag, "I", msg) }
     fun w(tag: String, msg: String, tr: Throwable? = null) { DiagnosticLogger.log(tag, "W", msg, tr) }
     fun e(tag: String, msg: String, tr: Throwable? = null) { DiagnosticLogger.log(tag, "E", msg, tr) }
@@ -59,6 +51,7 @@ fun CenterWaveHud(
     isRecording: Boolean,
     isTranscribing: Boolean,
     isCancelHovered: Boolean,
+    amplitude: Float = 0.5f,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -70,7 +63,7 @@ fun CenterWaveHud(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = if (isCancelHovered) Color(0xD98B0000) else Color(0xD91E2235),
-            border = androidx.compose.foundation.BorderStroke(
+            border = BorderStroke(
                 width = 1.dp,
                 color = if (isCancelHovered) Color(0xFFFF5555) else Color(0xFF00E5FF)
             ),
@@ -101,21 +94,22 @@ fun CenterWaveHud(
                         modifier = Modifier.size(36.dp)
                     )
                 } else {
+                    val scale = (0.35f + amplitude.coerceIn(0f, 1f) * 0.85f)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.height(34.dp)
                     ) {
-                        val barHeights = if (isCancelHovered) {
-                            listOf(8.dp, 12.dp, 8.dp, 12.dp, 8.dp)
+                        val baseHeights = if (isCancelHovered) {
+                            listOf(8f, 12f, 8f, 12f, 8f)
                         } else {
-                            listOf(16.dp, 28.dp, 20.dp, 32.dp, 18.dp)
+                            listOf(14f * scale, 26f * scale, 20f * scale, 30f * scale, 16f * scale)
                         }
-                        barHeights.forEach { height ->
+                        baseHeights.forEach { h ->
                             Box(
                                 modifier = Modifier
                                     .width(4.dp)
-                                    .height(height)
+                                    .height(h.coerceIn(6f, 34f).dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(if (isCancelHovered) Color(0xFFFF5555) else Color(0xFF00E5FF))
                             )
@@ -140,13 +134,12 @@ fun CenterWaveHud(
 }
 
 /**
- * 带着 🎙️ 图标的语音转写交互胶囊按钮
+ * 带着 🎙️ 图标的语音转写交互胶囊按钮（底层由 SttCoordinator 自动调度云端 / 本地离线 / 系统语音）
  */
 @Composable
 fun VoiceInputButton(
     targetField: SttTargetField,
-    audioRecorder: AudioRecorder,
-    apiService: DinoApiService,
+    sttCoordinator: SttCoordinator,
     onAppendText: (SttTargetField, String) -> Unit,
     onHudStateChange: (active: Boolean, recording: Boolean, transcribing: Boolean, cancel: Boolean) -> Unit,
     onPressStart: ((SttTargetField) -> Unit)? = null,
@@ -154,34 +147,24 @@ fun VoiceInputButton(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sttUiState by sttCoordinator.uiState.collectAsStateWithLifecycle()
+
+    // 若用户在设置菜单关闭了语音输入总开关，直接隐藏麦克风按钮
+    if (!sttUiState.isFeatureEnabled) {
+        return
+    }
 
     var isRecording by remember { mutableStateOf(false) }
     var isTranscribing by remember { mutableStateOf(false) }
     var isCancelHovered by remember { mutableStateOf(false) }
-    var recordedFile by remember { mutableStateOf<File?>(null) }
-    var dragOffsetY by remember { mutableStateOf(0f) }
 
     DisposableEffect(Unit) {
         onDispose {
             if (isRecording) {
-                audioRecorder.cancelRecording()
+                scope.launch {
+                    sttCoordinator.cancelSession()
+                }
             }
-        }
-    }
-
-    fun startRecordingInternal() {
-        Log.i("VoiceInputButton", "Starting STT voice recording for targetField: $targetField")
-        val f = audioRecorder.startRecording()
-        if (f != null) {
-            recordedFile = f
-            isRecording = true
-            isCancelHovered = false
-            dragOffsetY = 0f
-            onHudStateChange(true, true, false, false)
-            Log.i("VoiceInputButton", "STT recording started successfully, file: ${f.absolutePath}")
-        } else {
-            Log.e("VoiceInputButton", "Failed to start AudioRecorder for STT")
-            Toast.makeText(context, "无法启动录音设备", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -189,8 +172,7 @@ fun VoiceInputButton(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            Log.i("VoiceInputButton", "RECORD_AUDIO permission granted by user")
-            startRecordingInternal()
+            Toast.makeText(context, "已获取麦克风权限，请长按按钮开始说话～", Toast.LENGTH_SHORT).show()
         } else {
             Log.w("VoiceInputButton", "RECORD_AUDIO permission denied by user")
             Toast.makeText(context, "语音功能需要麦克风录音权限哦！", Toast.LENGTH_SHORT).show()
@@ -205,7 +187,7 @@ fun VoiceInputButton(
             isRecording -> Color(0xFFD32F2F)
             else -> Color(0xFF2A2D3E)
         },
-        border = androidx.compose.foundation.BorderStroke(
+        border = BorderStroke(
             width = 1.dp,
             color = if (isRecording) Color(0xFFFF5555) else Color(0xFF3F445D)
         ),
@@ -214,8 +196,10 @@ fun VoiceInputButton(
                 while (true) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
+                    if (isTranscribing) continue
+
                     onPressStart?.invoke(targetField)
-                    
+
                     val hasPerm = ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.RECORD_AUDIO
@@ -227,14 +211,36 @@ fun VoiceInputButton(
                         continue
                     }
 
-                    startRecordingInternal()
+                    // 异步启动选定的 STT 会话
+                    isCancelHovered = false
+                    var sessionStarted = false
+                    scope.launch {
+                        when (sttCoordinator.startSession()) {
+                            SttStartOutcome.STARTED -> {
+                                sessionStarted = true
+                                isRecording = true
+                                onHudStateChange(true, true, false, false)
+                            }
+                            SttStartOutcome.NO_AVAILABLE_ENGINE -> {
+                                Toast.makeText(
+                                    context,
+                                    "当前未配置可用语音引擎，请前往「设置 → 语音识别设置」下载启用离线模型",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            SttStartOutcome.FEATURE_DISABLED -> {}
+                            SttStartOutcome.DEVICE_START_FAILED -> {
+                                Toast.makeText(context, "无法启动录音或语音服务", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+
                     var isCancelled = false
                     val startY = down.position.y
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val pointerChange = event.changes.firstOrNull { it.id == down.id }
-
                         if (pointerChange == null || !pointerChange.pressed) {
                             break
                         }
@@ -242,62 +248,59 @@ fun VoiceInputButton(
 
                         val dragDistanceY: Float = pointerChange.position.y - startY
                         val currentCancelled = dragDistanceY < -200.0f
-                        if (isCancelHovered != currentCancelled && isRecording) {
+                        if (isCancelHovered != currentCancelled && (isRecording || sessionStarted)) {
                             isCancelHovered = currentCancelled
                             onHudStateChange(true, true, false, currentCancelled)
                         }
                         isCancelled = currentCancelled
                     }
 
-                    if (isRecording) {
+                    scope.launch {
+                        if (!isRecording && !sessionStarted) {
+                            sttCoordinator.cancelSession()
+                            onHudStateChange(false, false, false, false)
+                            return@launch
+                        }
+
                         isRecording = false
-                        val fileToTranscribe = audioRecorder.stopRecording()
-
-                        if (isCancelled || fileToTranscribe == null || !fileToTranscribe.exists()) {
-                            Log.i("VoiceInputButton", "STT voice recording cancelled or file invalid. Cancelled=$isCancelled")
-                            fileToTranscribe?.delete()
+                        if (isCancelled) {
+                            Log.i("VoiceInputButton", "STT recording cancelled by swipe-up")
+                            sttCoordinator.cancelSession()
                             onHudStateChange(false, false, false, false)
-                        } else if (fileToTranscribe.length() < 5000) {
-                            Log.i("VoiceInputButton", "STT audio file too short (${fileToTranscribe.length()} bytes), skipping API call")
-                            fileToTranscribe.delete()
-                            onHudStateChange(false, false, false, false)
-                            Toast.makeText(context, "说话时间太短啦，请长按说话哦～", Toast.LENGTH_SHORT).show()
-                        } else {
-                            isTranscribing = true
-                            onHudStateChange(true, false, true, false)
-                            Log.i("VoiceInputButton", "Sending STT audio file (${fileToTranscribe.length()} bytes) to server...")
+                            return@launch
+                        }
 
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    val reqBody = fileToTranscribe.asRequestBody("audio/m4a".toMediaTypeOrNull())
-                                    val part = MultipartBody.Part.createFormData("file", fileToTranscribe.name, reqBody)
-                                    val res = apiService.transcribeAudio(part)
-                                    Log.i("VoiceInputButton", "STT response received: text='${res.text}', emotion='${res.emotion}'")
+                        isTranscribing = true
+                        onHudStateChange(true, false, true, false)
 
+                        try {
+                            val outcome = sttCoordinator.stopAndTranscribe()
+                            withContext(Dispatchers.Main) {
+                                outcome.onSuccess { res ->
                                     val rawText = res.text.trim()
                                     val cleanText = rawText.replace(Regex("^[?。.,！!？\\s]+$"), "")
-
-                                    withContext(Dispatchers.Main) {
-                                        if (cleanText.isNotBlank()) {
-                                            onAppendText(targetField, rawText)
-                                            Toast.makeText(context, "✨ 语音转换成功！", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Log.w("VoiceInputButton", "STT returned empty or noise-only text: '$rawText'")
-                                            Toast.makeText(context, "没听清，请长按说话再试一次哦～", Toast.LENGTH_SHORT).show()
-                                        }
+                                    if (cleanText.isNotBlank()) {
+                                        onAppendText(targetField, rawText)
+                                        val toastMsg = res.fallbackNotice ?: "✨ 语音转换成功！"
+                                        val duration = if (res.fallbackNotice != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                                        Toast.makeText(context, toastMsg, duration).show()
+                                    } else {
+                                        val toastMsg = res.fallbackNotice ?: "没听清，请长按说话再试一次哦～"
+                                        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
                                     }
-                                } catch (e: Exception) {
-                                    Log.e("VoiceInputButton", "STT transcription API failed: ${e.message}", e)
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "语音识别失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                    }
-                                } finally {
-                                    fileToTranscribe.delete()
-                                    withContext(Dispatchers.Main) {
-                                        isTranscribing = false
-                                        onHudStateChange(false, false, false, false)
+                                }.onFailure { err ->
+                                    if (err is TooShortAudioException) {
+                                        Toast.makeText(context, err.message ?: "说话时间太短啦，请长按说话哦～", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Log.e("VoiceInputButton", "STT failed: ${err.message}", err)
+                                        Toast.makeText(context, "语音识别失败: ${err.message}", Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                            }
+                        } finally {
+                            withContext(Dispatchers.Main) {
+                                isTranscribing = false
+                                onHudStateChange(false, false, false, false)
                             }
                         }
                     }
@@ -309,21 +312,17 @@ fun VoiceInputButton(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "🎙️",
-                fontSize = 13.sp
-            )
-            Spacer(modifier = Modifier.width(3.dp))
+            Text(text = "🎙️", fontSize = 13.sp)
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = when {
-                    isTranscribing -> "转译中"
-                    isRecording && isCancelHovered -> "松开取消"
-                    isRecording -> "松开识别"
+                    isTranscribing -> "识别中..."
+                    isRecording -> "松开结束"
                     else -> "按住说话"
                 },
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White
+                fontSize = 12.sp,
+                color = if (isRecording) Color.White else Color(0xFFB0BEC5),
+                fontWeight = if (isRecording) FontWeight.Bold else FontWeight.Normal
             )
         }
     }

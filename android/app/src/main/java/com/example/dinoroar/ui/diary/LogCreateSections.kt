@@ -254,8 +254,7 @@ fun LogCreateFormSection(
     onContentChange: (String) -> Unit,
     ownThoughts: String,
     onOwnThoughtsChange: (String) -> Unit,
-    audioRecorder: AudioRecorder,
-    apiService: DinoApiService,
+    sttCoordinator: com.example.dinoroar.stt.SttCoordinator,
     onHudStateChange: (active: Boolean, recording: Boolean, transcribing: Boolean, cancel: Boolean) -> Unit,
     textPrimary: Color,
     textSecondary: Color,
@@ -377,8 +376,7 @@ fun LogCreateFormSection(
             )
             VoiceInputButton(
                 targetField = SttTargetField.TITLE,
-                audioRecorder = audioRecorder,
-                apiService = apiService,
+                sttCoordinator = sttCoordinator,
                 onAppendText = ::handleAppendText,
                 onHudStateChange = onHudStateChange,
                 onPressStart = ::handlePressStart
@@ -424,8 +422,7 @@ fun LogCreateFormSection(
             )
             VoiceInputButton(
                 targetField = SttTargetField.CONTENT,
-                audioRecorder = audioRecorder,
-                apiService = apiService,
+                sttCoordinator = sttCoordinator,
                 onAppendText = ::handleAppendText,
                 onHudStateChange = onHudStateChange,
                 onPressStart = ::handlePressStart
@@ -471,8 +468,7 @@ fun LogCreateFormSection(
             )
             VoiceInputButton(
                 targetField = SttTargetField.OWN_THOUGHTS,
-                audioRecorder = audioRecorder,
-                apiService = apiService,
+                sttCoordinator = sttCoordinator,
                 onAppendText = ::handleAppendText,
                 onHudStateChange = onHudStateChange,
                 onPressStart = ::handlePressStart
