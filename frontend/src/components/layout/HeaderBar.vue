@@ -4,21 +4,27 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { Palette, LogOut, User } from 'lucide-vue-next'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
+import { showConfirm } from '@/composables/useConfirm'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const router = useRouter()
 
 const isThemeMenuOpen = ref(false)
-const showLogoutConfirm = ref(false)
 
 function handleSelectTheme(themeId: string) {
   themeStore.applyTheme(themeId)
   isThemeMenuOpen.value = false
 }
 
-function handleLogout() {
+async function handleLogout() {
+  const confirmed = await showConfirm({
+    title: '退出登录确认',
+    message: '确定要退出 DinoRoar 管理后台吗？',
+    confirmText: '退出登录',
+    type: 'danger'
+  })
+  if (!confirmed) return
   authStore.logout()
   router.push('/login')
 }
@@ -71,21 +77,11 @@ function handleLogout() {
         type="button"
         class="icon-btn btn-logout"
         title="退出登录"
-        @click="showLogoutConfirm = true"
+        @click="handleLogout"
       >
         <LogOut class="w-5 h-5 text-rose-400" />
       </button>
     </div>
-
-    <!-- Logout Confirmation Modal -->
-    <ConfirmModal
-      v-model="showLogoutConfirm"
-      title="退出登录确认"
-      message="确定要退出 DinoRoar 管理后台吗？"
-      confirm-text="退出登录"
-      type="danger"
-      @confirm="handleLogout"
-    />
   </header>
 </template>
 

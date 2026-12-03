@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -31,19 +32,6 @@ watch(
   }
 )
 
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    handleClose()
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   newSeriesName.value = ''
   newSeriesSort.value = props.defaultSortOrder ?? 1
@@ -63,31 +51,14 @@ async function handleCreateSeries() {
     showToast('画布系列创建成功！', 'success')
     handleClose()
     emit('created')
-  } catch (e: any) {
-    showToast(e.response?.data?.detail || '创建系列失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (props.open && e.key === 'Escape') {
-    handleClose()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="modal"
-      style="display: flex;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="modal-dialog-custom" style="max-width: 420px;" @click.stop>
+  <BaseModal :open="open" :z-index="2000" dialog-style="max-width: 420px;" @close="handleClose">
         <div class="modal-header">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">新建画布系列</span>
           <span class="modal-close-icon" title="关闭" @click="handleClose">✕</span>
@@ -106,7 +77,5 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
             <button type="submit" class="btn btn-primary-purple">确定创建</button>
           </div>
         </form>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

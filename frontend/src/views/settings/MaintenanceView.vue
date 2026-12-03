@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import apiClient from '@/api/client'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
+import { showConfirm } from '@/composables/useConfirm'
 
 const loading = ref(false)
-const isConfirmModalOpen = ref(false)
 const cleanupResult = ref<{ success: boolean; totalDeleted?: number; sizeMB?: string; error?: string } | null>(null)
+
+async function promptSystemCleanup() {
+  const confirmed = await showConfirm({
+    title: '系统清理确认',
+    message: '确定要执行系统清理吗？此操作将扫描并彻底删除本地硬盘上未关联的废弃附件物理文件，以释放存储空间。',
+    confirmText: '确认清理',
+    type: 'warning'
+  })
+  if (confirmed) {
+    await runSystemCleanup()
+  }
+}
 
 async function runSystemCleanup() {
   if (loading.value) return
@@ -60,7 +71,7 @@ async function runSystemCleanup() {
         type="button"
         class="btn btn-primary-purple"
         :disabled="loading"
-        @click="isConfirmModalOpen = true"
+        @click="promptSystemCleanup"
         style="display: inline-flex; align-items: center; gap: 8px;"
       >
         <span>🧹</span>
@@ -82,16 +93,6 @@ async function runSystemCleanup() {
         </template>
       </div>
     </div>
-
-    <!-- 系统清理二次确认弹层 -->
-    <ConfirmModal
-      v-model="isConfirmModalOpen"
-      title="系统清理确认"
-      message="确定要执行系统清理吗？此操作将扫描并彻底删除本地硬盘上未关联的废弃附件物理文件，以释放存储空间。"
-      confirm-text="确认清理"
-      type="warning"
-      @confirm="runSystemCleanup"
-    />
   </div>
 </template>
 

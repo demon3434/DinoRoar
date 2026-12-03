@@ -8,11 +8,12 @@ import {
   redownloadAdminSttModel,
   resetDefaultSttModels
 } from '@/api/sttModels'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
 import SttModelFormModal from '@/components/stt/SttModelFormModal.vue'
 import SttManifestUpdateModal from '@/components/stt/SttManifestUpdateModal.vue'
 import SttUploadZipModal from '@/components/stt/SttUploadZipModal.vue'
+import { showConfirm } from '@/composables/useConfirm'
 import { showToast } from '@/utils/toast'
+import { formatFileSizeMB as formatSize } from '@/utils/format'
 
 const loading = ref(false)
 const models = ref<AdminSttModelItem[]>([])
@@ -25,21 +26,10 @@ const isManifestOpen = ref(false)
 const isUploadOpen = ref(false)
 const uploadTarget = ref<AdminSttModelItem | null>(null)
 
-const confirmOpen = ref(false)
-const confirmTitle = ref('')
-const confirmMsg = ref('')
-const confirmType = ref<'warning' | 'danger' | 'primary'>('warning')
-let confirmAction: (() => Promise<void>) | null = null
-
 let pollTimer: number | null = null
 
 const readyCount = computed(() => models.value.filter((m) => m.available_on_server).length)
 const downloadingCount = computed(() => models.value.filter((m) => m.status === 'downloading').length)
-
-function formatSize(bytes: number): string {
-  if (!bytes) return '-'
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
 
 function engineLabel(val: string): string {
   return engineTypes.value.find((e) => e.value === val)?.label || val
@@ -48,13 +38,13 @@ function engineLabel(val: string): string {
 async function loadModels(silent = false) {
   if (!silent) loading.value = true
   try {
-    const res = await fetchAdminSttModels()
+    const res = await fetchAdminSttModels(silent)
     models.value = res.models || []
     manifestUrls.value = res.manifest_urls || []
     engineTypes.value = res.supported_engine_types || []
     schedulePolling()
-  } catch (err: any) {
-    if (!silent) showToast(err?.response?.data?.detail || '加载语音模型列表失败', 'error')
+  } catch {
+    // 非静默错误已由 apiClient 全局拦截器统一提示
   } finally {
     if (!silent) loading.value = false
   }
@@ -85,26 +75,15 @@ function openUpload(m: AdminSttModelItem) {
   isUploadOpen.value = true
 }
 
-function askConfirm(
+async function askConfirmAndRun(
   title: string,
-  msg: string,
+  message: string,
   type: 'warning' | 'danger' | 'primary',
   action: () => Promise<void>
 ) {
-  confirmTitle.value = title
-  confirmMsg.value = msg
-  confirmType.value = type
-  confirmAction = action
-  confirmOpen.value = true
-}
-
-async function runConfirmAction() {
-  if (!confirmAction) return
-  try {
-    await confirmAction()
-  } finally {
-    confirmAction = null
-  }
+  const confirmed = await showConfirm({ title, message, type })
+  if (!confirmed) return
+  await action()
 }
 
 async function handleRedownload(m: AdminSttModelItem) {
@@ -112,13 +91,13 @@ async function handleRedownload(m: AdminSttModelItem) {
     const res = await redownloadAdminSttModel(m.id)
     showToast(res?.message || '已触发后台重新拉取', 'info')
     await loadModels(true)
-  } catch (err: any) {
-    showToast(err?.response?.data?.detail || '触发拉取失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
 
 function handleClearCache(m: AdminSttModelItem) {
-  askConfirm(
+  void askConfirmAndRun(
     '清理本地模型缓存',
     `确定要删除服务器硬盘中「${m.name}」的缓存压缩包吗？（配置条目保留，后续可随时重新拉取）`,
     'warning',
@@ -131,7 +110,7 @@ function handleClearCache(m: AdminSttModelItem) {
 }
 
 function handleDeleteModel(m: AdminSttModelItem) {
-  askConfirm(
+  void askConfirmAndRun(
     '删除语音模型配置',
     `确定要删除模型「${m.name} (${m.id})」及其服务器缓存压缩包吗？删除后手机端将不再展示该模型。`,
     'danger',
@@ -144,7 +123,7 @@ function handleDeleteModel(m: AdminSttModelItem) {
 }
 
 function handleResetDefaults() {
-  askConfirm(
+  void askConfirmAndRun(
     '恢复默认模型清单',
     '确定要将模型配置与远端清单订阅地址恢复为内置默认值吗？（已下载就绪的模型文件不会被删除）',
     'warning',
@@ -267,13 +246,6 @@ onUnmounted(() => {
       v-model="isUploadOpen"
       :target-model="uploadTarget"
       @uploaded="loadModels(true)"
-    />
-    <ConfirmModal
-      v-model="confirmOpen"
-      :title="confirmTitle"
-      :message="confirmMsg"
-      :type="confirmType"
-      @confirm="runConfirmAction"
     />
   </div>
 </template>

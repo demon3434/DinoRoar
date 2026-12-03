@@ -1,0 +1,415 @@
+        /* Dashboard Overview cards */
+        .overview-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.2fr;
+            gap: 25px;
+            margin-bottom: 35px;
+        }
+
+        @media (max-width: 900px) {
+            .overview-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 1. Weather Widget */
+        .weather-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-around;
+            height: 120px;
+        }
+
+        .weather-icon {
+            font-size: 3.5rem;
+            animation: float 4s ease-in-out infinite;
+        }
+
+        .weather-info {
+            text-align: left;
+        }
+
+        .weather-status-text {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--accent-sunny);
+        }
+
+        .weather-desc {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        /* 2. Badge Grid */
+        .badge-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            justify-content: center;
+            align-items: center;
+            height: 120px;
+        }
+
+        .badge-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            opacity: 0.25;
+            filter: grayscale(1);
+            transition: all 0.5s ease;
+        }
+
+        .badge-item.active {
+            opacity: 1;
+            filter: grayscale(0);
+            transform: scale(1.1);
+        }
+
+        .badge-icon {
+            font-size: 2.2rem;
+            margin-bottom: 4px;
+        }
+
+        .badge-name {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .badge-item.active .badge-name {
+            color: var(--text-main);
+        }
+
+        /* Time Machine log card listing */
+        .logs-section-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            margin-bottom: 25px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .time-machine-container {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        .log-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            padding: 25px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: visible;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .log-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(96, 165, 250, 0.35);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .log-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .log-date {
+            font-size: 0.9rem;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 4px 12px;
+            border-radius: 8px;
+        }
+
+        .log-mood-dino {
+            font-size: 0.95rem;
+            background: rgba(96, 165, 250, 0.1);
+            padding: 4px 16px 4px 6px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            position: relative;
+            cursor: help;
+        }
+
+        .log-mood-dino .mood-tooltip {
+            visibility: hidden;
+            opacity: 0;
+            position: absolute;
+            bottom: 130%;
+            left: 50%;
+            transform: translateX(-50%) translateY(10px);
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(96, 165, 250, 0.3);
+            color: #ffffff;
+            padding: 8px 14px;
+            border-radius: 10px;
+            font-size: 0.8rem;
+            white-space: nowrap;
+            z-index: 100;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none;
+        }
+
+        .log-mood-dino .mood-tooltip::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 6px;
+            border-style: solid;
+            border-color: rgba(15, 23, 42, 0.95) transparent transparent transparent;
+        }
+
+        .log-mood-dino:hover .mood-tooltip {
+            visibility: visible;
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .ratings-block {
+            display: flex;
+            gap: 15px;
+        }
+
+        .rating-indicator {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .rating-indicator span.value {
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .log-body {
+            font-size: 1rem;
+            line-height: 1.6;
+            color: var(--text-main);
+        }
+
+        .log-reflection {
+            background: var(--reflection-bg);
+            border: 1px dashed rgba(34, 197, 94, 0.2);
+            border-radius: 12px;
+            padding: 15px;
+            font-size: 0.92rem;
+            color: var(--reflection-text);
+        }
+
+        .log-attachments {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 10px;
+        }
+
+        .media-attachment {
+            max-width: 100%;
+            max-height: 250px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            object-fit: cover;
+        }
+
+        audio.media-audio {
+            width: 100%;
+            max-width: 400px;
+            height: 40px;
+            outline: none;
+            margin-top: 5px;
+        }
+
+        video.media-video {
+            width: 100%;
+            max-width: 450px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.15);
+            background: #000;
+        }
+
+        /* Floating weather effect */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-8px); }
+            100% { transform: translateY(0px); }
+        }
+
+        /* Placeholder cards */
+        .empty-placeholder {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+        }
+        .empty-icon {
+            font-size: 4rem;
+            margin-bottom: 20px;
+            opacity: 0.5;
+        }
+
+        /* ==================== Kanban Board Styles ==================== */
+        .kanban-board {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            padding: 10px 0;
+            align-items: flex-start;
+            min-height: 500px;
+        }
+
+        .kanban-column {
+            flex: 0 0 280px;
+            background: rgba(15, 23, 42, 0.45);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            max-height: 700px;
+            padding: 18px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        /* Light themes glassmorphic column override */
+        :root.theme-light-warm .kanban-column,
+        :root.theme-nordic-cool .kanban-column,
+        :root.theme-sakura-peach .kanban-column,
+        :root.theme-autumn-maple .kanban-column,
+        :root.theme-macaron-pink .kanban-column,
+        :root.theme-macaron-blue .kanban-column,
+        :root.theme-macaron-green .kanban-column,
+        :root.theme-macaron-yellow .kanban-column,
+        :root.theme-macaron-purple .kanban-column,
+        :root.theme-macaron-orange .kanban-column {
+            background: rgba(255, 255, 255, 0.55) !important;
+            border: 1px solid rgba(0, 0, 0, 0.08) !important;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.06);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        :root.theme-light-warm .kanban-column-title,
+        :root.theme-nordic-cool .kanban-column-title,
+        :root.theme-sakura-peach .kanban-column-title,
+        :root.theme-autumn-maple .kanban-column-title,
+        :root.theme-macaron-pink .kanban-column-title,
+        :root.theme-macaron-blue .kanban-column-title,
+        :root.theme-macaron-green .kanban-column-title,
+        :root.theme-macaron-yellow .kanban-column-title,
+        :root.theme-macaron-purple .kanban-column-title,
+        :root.theme-macaron-orange .kanban-column-title {
+            color: var(--text-main) !important;
+        }
+
+        .kanban-column.dragover {
+            border-color: #c084fc !important;
+            background: rgba(139, 92, 246, 0.08) !important;
+            box-shadow: 0 0 20px rgba(139, 92, 246, 0.25) !important;
+        }
+
+        .kanban-column-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            cursor: grab;
+            user-select: none;
+        }
+
+        .kanban-column-header:active {
+            cursor: grabbing;
+        }
+
+        .kanban-column-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .kanban-cards-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow-y: auto;
+            flex-grow: 1;
+            min-height: 100px;
+            padding-bottom: 10px;
+        }
+
+        .kanban-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 12px 15px;
+            cursor: grab;
+            position: relative;
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+
+        .kanban-card:active {
+            cursor: grabbing;
+        }
+
+        .kanban-card.dragging {
+            opacity: 0.4;
+            transform: scale(0.96);
+        }
+
+        /* macOS 7 Color Tags Chip styles - Default Dark Theme */
+        .color-chip-red { background: rgba(255, 69, 58, 0.15) !important; border-color: rgba(255, 69, 58, 0.4) !important; color: #ff857d !important; }
+        .color-chip-orange { background: rgba(255, 159, 10, 0.15) !important; border-color: rgba(255, 159, 10, 0.4) !important; color: #ffcc66 !important; }
+        .color-chip-yellow { background: rgba(255, 214, 10, 0.15) !important; border-color: rgba(255, 214, 10, 0.4) !important; color: #ffe666 !important; }
+        .color-chip-green { background: rgba(48, 209, 88, 0.15) !important; border-color: rgba(48, 209, 88, 0.4) !important; color: #9cfcbe !important; }
+        .color-chip-blue { background: rgba(10, 132, 255, 0.15) !important; border-color: rgba(10, 132, 255, 0.4) !important; color: #a4dcff !important; }
+        .color-chip-purple { background: rgba(191, 90, 242, 0.15) !important; border-color: rgba(191, 90, 242, 0.4) !important; color: #e8bdff !important; }
+        .color-chip-gray { background: rgba(142, 142, 147, 0.15) !important; border-color: rgba(142, 142, 147, 0.4) !important; color: #cbd5e1 !important; }
+
+        /* Light Themes overrides */
+        :root.theme-light-warm .color-chip-red, :root.theme-nordic-cool .color-chip-red, :root.theme-sakura-peach .color-chip-red, :root.theme-autumn-maple .color-chip-red, :root.theme-macaron-pink .color-chip-red, :root.theme-macaron-blue .color-chip-red, :root.theme-macaron-green .color-chip-red, :root.theme-macaron-yellow .color-chip-red, :root.theme-macaron-purple .color-chip-red, :root.theme-macaron-orange .color-chip-red { background: #fff2f2 !important; border-color: #ffb3b0 !important; color: #d70015 !important; }
+        :root.theme-light-warm .color-chip-orange, :root.theme-nordic-cool .color-chip-orange, :root.theme-sakura-peach .color-chip-orange, :root.theme-autumn-maple .color-chip-orange, :root.theme-macaron-pink .color-chip-orange, :root.theme-macaron-blue .color-chip-orange, :root.theme-macaron-green .color-chip-orange, :root.theme-macaron-yellow .color-chip-orange, :root.theme-macaron-purple .color-chip-orange, :root.theme-macaron-orange .color-chip-orange { background: #fff5e6 !important; border-color: #ffd080 !important; color: #c93b00 !important; }
+        :root.theme-light-warm .color-chip-yellow, :root.theme-nordic-cool .color-chip-yellow, :root.theme-sakura-peach .color-chip-yellow, :root.theme-autumn-maple .color-chip-yellow, :root.theme-macaron-pink .color-chip-yellow, :root.theme-macaron-blue .color-chip-yellow, :root.theme-macaron-green .color-chip-yellow, :root.theme-macaron-yellow .color-chip-yellow, :root.theme-macaron-purple .color-chip-yellow, :root.theme-macaron-orange .color-chip-yellow { background: #fffbe6 !important; border-color: #ffe57f !important; color: #b27a00 !important; }
+        :root.theme-light-warm .color-chip-green, :root.theme-nordic-cool .color-chip-green, :root.theme-sakura-peach .color-chip-green, :root.theme-autumn-maple .color-chip-green, :root.theme-macaron-pink .color-chip-green, :root.theme-macaron-blue .color-chip-green, :root.theme-macaron-green .color-chip-green, :root.theme-macaron-yellow .color-chip-green, :root.theme-macaron-purple .color-chip-green, :root.theme-macaron-orange .color-chip-green { background: #f2fbf4 !important; border-color: #b3ebb8 !important; color: #008020 !important; }
+        :root.theme-light-warm .color-chip-blue, :root.theme-nordic-cool .color-chip-blue, :root.theme-sakura-peach .color-chip-blue, :root.theme-autumn-maple .color-chip-blue, :root.theme-macaron-pink .color-chip-blue, :root.theme-macaron-blue .color-chip-blue, :root.theme-macaron-green .color-chip-blue, :root.theme-macaron-yellow .color-chip-blue, :root.theme-macaron-purple .color-chip-blue, :root.theme-macaron-orange .color-chip-blue { background: #f0f7ff !important; border-color: #b3d7ff !important; color: #0040dd !important; }
+        :root.theme-light-warm .color-chip-purple, :root.theme-nordic-cool .color-chip-purple, :root.theme-sakura-peach .color-chip-purple, :root.theme-autumn-maple .color-chip-purple, :root.theme-macaron-pink .color-chip-purple, :root.theme-macaron-blue .color-chip-purple, :root.theme-macaron-green .color-chip-purple, :root.theme-macaron-yellow .color-chip-purple, :root.theme-macaron-purple .color-chip-purple, :root.theme-macaron-orange .color-chip-purple { background: #faf5ff !important; border-color: #e2b3ff !important; color: #8000bc !important; }
+        :root.theme-light-warm .color-chip-gray, :root.theme-nordic-cool .color-chip-gray, :root.theme-sakura-peach .color-chip-gray, :root.theme-autumn-maple .color-chip-gray, :root.theme-macaron-pink .color-chip-gray, :root.theme-macaron-blue .color-chip-gray, :root.theme-macaron-green .color-chip-gray, :root.theme-macaron-yellow .color-chip-gray, :root.theme-macaron-purple .color-chip-gray, :root.theme-macaron-orange .color-chip-gray { background: #f8fafc !important; border-color: #d1d5db !important; color: #4b5563 !important; }
+
+        .dino-color-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .dot-red { background: #ff3b30; }
+        .dot-orange { background: #ff9500; }
+        .dot-yellow { background: #ffcc00; }
+        .dot-green { background: #34c759; }
+        .dot-blue { background: #007aff; }
+        .dot-purple { background: #af52de; }
+        .dot-gray { background: #8e8e93; }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import apiClient from '@/api/client'
+import BaseModal from '@/components/common/BaseModal.vue'
 import { BookOpen, Calendar, Smile, Frown, Meh, Sparkles } from 'lucide-vue-next'
 
 interface DiaryItem {
@@ -82,22 +83,26 @@ onMounted(() => {
     </div>
 
     <!-- Diary Detail Modal -->
-    <Teleport to="body">
-      <div v-if="selectedDiary" class="modal-backdrop" @click="selectedDiary = null">
-        <div class="modal-card animate-fade-in" @click.stop>
-          <div class="modal-header">
-            <h3 class="modal-title">{{ selectedDiary.title || '日记详情' }}</h3>
-            <span class="text-xs text-slate-400 font-mono">{{ selectedDiary.created_at }}</span>
-          </div>
-          <div class="modal-body">
-            <p class="diary-full-content">{{ selectedDiary.content }}</p>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" @click="selectedDiary = null">关闭</button>
-          </div>
+    <BaseModal
+      :open="!!selectedDiary"
+      :z-index="1000"
+      dialog-class="modal-dialog-custom"
+      dialog-style="max-width: 560px; width: 95%;"
+      @close="selectedDiary = null"
+    >
+      <template v-if="selectedDiary">
+        <div class="modal-header">
+          <h3 class="modal-title">{{ selectedDiary.title || '日记详情' }}</h3>
+          <span class="text-xs text-slate-400 font-mono">{{ selectedDiary.created_at }}</span>
         </div>
-      </div>
-    </Teleport>
+        <div class="modal-body">
+          <p class="diary-full-content">{{ selectedDiary.content }}</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" @click="selectedDiary = null">关闭</button>
+        </div>
+      </template>
+    </BaseModal>
   </div>
 </template>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   open: boolean
@@ -29,19 +30,6 @@ watch(
   }
 )
 
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    handleClose()
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   emit('update:open', false)
 }
@@ -62,27 +50,16 @@ const filteredPickerList = computed(() => {
   if (!kw) return currentSeriesList.value
   return currentSeriesList.value.filter((s: any) => s.name?.toLowerCase().includes(kw))
 })
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (props.open && e.key === 'Escape') {
-    handleClose()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="modal"
-      style="display: flex; z-index: 1100;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="modal-dialog-custom" style="max-width: 960px; width: 95%; height: 84vh; max-height: 840px; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; box-sizing: border-box; border-radius: 18px;" @click.stop>
+  <BaseModal
+    :open="open"
+    :z-index="1100"
+    dialog-class="modal-dialog-custom"
+    dialog-style="max-width: 960px; width: 95%; height: 84vh; max-height: 840px; display: flex; flex-direction: column; overflow: hidden; padding: 18px 24px; box-sizing: border-box; border-radius: 18px;"
+    @close="handleClose"
+  >
         <!-- 抽屉顶部栏 -->
         <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-shrink: 0; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); gap: 12px;">
           <div style="display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0;">
@@ -158,9 +135,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
             <div class="picker-item-name" :title="ser.name">{{ ser.name }}</div>
           </div>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>
 
 <style scoped>

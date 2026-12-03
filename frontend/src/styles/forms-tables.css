@@ -1,0 +1,161 @@
+/* ==================== Admin Panel Custom Beautiful Controls ==================== */
+
+/* 1. Global Forms & Inputs */
+.form-group {
+    margin-bottom: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.form-label {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.form-control {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 11px 15px;
+    color: var(--text-main);
+    outline: none;
+    font-size: 0.92rem;
+    font-family: inherit;
+    box-sizing: border-box;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.form-control:focus {
+    border-color: var(--primary);
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 0 12px rgba(139, 92, 246, 0.25);
+}
+
+/* Input overrides for light themes */
+:root.theme-light-warm .form-control,
+:root.theme-nordic-cool .form-control,
+:root.theme-sakura-peach .form-control,
+:root.theme-autumn-maple .form-control,
+:root.theme-macaron-pink .form-control,
+:root.theme-macaron-blue .form-control,
+:root.theme-macaron-green .form-control,
+:root.theme-macaron-yellow .form-control,
+:root.theme-macaron-purple .form-control,
+:root.theme-macaron-orange .form-control {
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.12);
+    color: var(--text-main);
+}
+:root.theme-light-warm .form-control:focus,
+:root.theme-nordic-cool .form-control:focus,
+:root.theme-sakura-peach .form-control:focus,
+:root.theme-autumn-maple .form-control:focus,
+:root.theme-macaron-pink .form-control:focus,
+:root.theme-macaron-blue .form-control:focus,
+:root.theme-macaron-green .form-control:focus,
+:root.theme-macaron-yellow .form-control:focus,
+:root.theme-macaron-purple .form-control:focus,
+:root.theme-macaron-orange .form-control:focus {
+    background: rgba(0, 0, 0, 0.01);
+    border-color: var(--primary);
+    box-shadow: 0 0 12px rgba(139, 92, 246, 0.15);
+}
+
+/* Dropdown Selection (Select) overrides */
+select.form-control {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml;utf8,<svg fill='none' stroke='%23888888' stroke-width='2' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><path d='M19 9l-7 7-7-7'></path></svg>");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    background-size: 16px;
+    padding-right: 40px;
+    cursor: pointer;
+}
+
+select.form-control option {
+    background: #0d1b31;
+    color: #ffffff;
+}
+
+:root.theme-light-warm select.form-control option,
+:root.theme-nordic-cool select.form-control option,
+:root.theme-sakura-peach select.form-control option,
+:root.theme-autumn-maple select.form-control option,
+:root.theme-macaron-pink select.form-control option,
+:root.theme-macaron-blue select.form-control option,
+:root.theme-macaron-green select.form-control option,
+:root.theme-macaron-yellow select.form-control option,
+:root.theme-macaron-purple select.form-control option,
+:root.theme-macaron-orange select.form-control option {
+    background: #ffffff;
+    color: var(--text-main);
+}
+
+/* 2. Modern Table styling */
+.user-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.user-table th {
+    padding: 16px 20px;
+    font-weight: 700;
+    color: var(--text-muted);
+    border-bottom: 2px solid var(--card-border);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.user-table td {
+    padding: 16px 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    font-size: 0.95rem;
+    vertical-align: middle;
+    color: var(--text-main);
+    transition: background 0.2s ease;
+}
+
+.user-table tr:hover td {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+:root.theme-light-warm .user-table tr:hover td,
+:root.theme-nordic-cool .user-table tr:hover td,
+:root.theme-sakura-peach .user-table tr:hover td,
+:root.theme-autumn-maple .user-table tr:hover td,
+:root.theme-macaron-pink .user-table tr:hover td,
+:root.theme-macaron-blue .user-table tr:hover td,
+:root.theme-macaron-green .user-table tr:hover td,
+:root.theme-macaron-yellow .user-table tr:hover td,
+:root.theme-macaron-purple .user-table tr:hover td,
+:root.theme-macaron-orange .user-table tr:hover td {
+    background: rgba(0, 0, 0, 0.02);
+}
+
+:root.theme-light-warm .user-table td,
+:root.theme-nordic-cool .user-table td,
+:root.theme-sakura-peach .user-table td,
+:root.theme-autumn-maple .user-table td,
+:root.theme-macaron-pink .user-table td,
+:root.theme-macaron-blue .user-table td,
+:root.theme-macaron-green .user-table td,
+:root.theme-macaron-yellow .user-table td,
+:root.theme-macaron-purple .user-table td,
+:root.theme-macaron-orange .user-table td {
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+/* Action lists alignments */
+.action-links {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+}

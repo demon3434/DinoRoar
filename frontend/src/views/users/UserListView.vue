@@ -7,7 +7,7 @@ import EditUserModal from './components/EditUserModal.vue'
 import ResetPasswordModal from './components/ResetPasswordModal.vue'
 import ViewLockSeqModal from './components/ViewLockSeqModal.vue'
 import ResetLockModal from './components/ResetLockModal.vue'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
+import { showConfirm } from '@/composables/useConfirm'
 
 interface UserItem {
   id: number
@@ -28,7 +28,6 @@ const isEditModalOpen = ref(false)
 const isResetPasswordModalOpen = ref(false)
 const isViewLockSeqModalOpen = ref(false)
 const isResetLockModalOpen = ref(false)
-const isDeactivateModalOpen = ref(false)
 
 const selectedUser = ref<UserItem | null>(null)
 
@@ -63,20 +62,20 @@ function handleOpenResetLock(user: UserItem) {
   isResetLockModalOpen.value = true
 }
 
-function promptDeactivateUser(user: UserItem) {
-  selectedUser.value = user
-  isDeactivateModalOpen.value = true
-}
-
-async function confirmDeactivateUser() {
-  if (!selectedUser.value) return
+async function promptDeactivateUser(user: UserItem) {
+  const confirmed = await showConfirm({
+    title: '⚠️ 停用账号警告',
+    message: `您确定要停用孩子账户「${user.username}」吗？停用后该账户将无法登录使用，但其全部日记及录音文件均将完好保留在服务器，您可随时在后台一键重新启用。`,
+    confirmText: '确定停用',
+    type: 'danger'
+  })
+  if (!confirmed) return
   try {
-    await apiClient.post(`/api/admin/users/${selectedUser.value.id}/deactivate`)
+    await apiClient.post(`/api/admin/users/${user.id}/deactivate`)
     showToast('账户停用成功！', 'success')
-    isDeactivateModalOpen.value = false
     loadUsers()
-  } catch (err: any) {
-    showToast(err.response?.data?.detail || '停用失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
 
@@ -85,8 +84,8 @@ async function handleActivateUser(user: UserItem) {
     await apiClient.post(`/api/admin/users/${user.id}/activate`)
     showToast('账户已重新启用！', 'success')
     loadUsers()
-  } catch (err: any) {
-    showToast(err.response?.data?.detail || '启用失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
 
@@ -225,15 +224,5 @@ onMounted(() => {
     <ResetPasswordModal v-model="isResetPasswordModalOpen" :user="selectedUser" @success="loadUsers" />
     <ViewLockSeqModal v-model="isViewLockSeqModalOpen" :user="selectedUser" />
     <ResetLockModal v-model="isResetLockModalOpen" :user="selectedUser" @success="loadUsers" />
-
-    <!-- 停用警告确认弹窗 -->
-    <ConfirmModal
-      v-model="isDeactivateModalOpen"
-      title="⚠️ 停用账号警告"
-      :message="`您确定要停用孩子账户「${selectedUser?.username}」吗？停用后该账户将无法登录使用，但其全部日记及录音文件均将完好保留在服务器，您可随时在后台一键重新启用。`"
-      confirm-text="确定停用"
-      type="danger"
-      @confirm="confirmDeactivateUser"
-    />
   </div>
 </template>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -15,19 +16,6 @@ const emit = defineEmits<{
 
 const password = ref('')
 const loading = ref(false)
-
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent, closeFn: () => void) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    closeFn()
-  }
-  mouseDownOnBackdrop = false
-}
 
 function handleClose() {
   emit('update:modelValue', false)
@@ -59,38 +47,16 @@ async function handleResetPassword() {
     showToast('密码重置成功！', 'success')
     handleClose()
     emit('success')
-  } catch (err: any) {
-    showToast(err.response?.data?.detail || '重置失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     loading.value = false
   }
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    handleClose()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="modal"
-      style="display: flex; z-index: 1000;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick($event, handleClose)"
-    >
-      <div class="modal-dialog-custom" style="max-width: 440px;" @click.stop>
+  <BaseModal :open="modelValue" :z-index="1000" dialog-style="max-width: 440px;" @close="handleClose">
         <div class="modal-header">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">
             重置密码 - {{ user?.username }}
@@ -118,7 +84,5 @@ onUnmounted(() => {
             <button type="submit" class="btn btn-primary-purple" :disabled="loading" style="padding: 6px 20px; border-radius: 8px; font-weight: 700;">确定重置</button>
           </div>
         </form>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

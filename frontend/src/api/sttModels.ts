@@ -70,8 +70,8 @@ export interface ManifestCheckResponse {
   items: ManifestDiffItem[]
 }
 
-export function fetchAdminSttModels(): Promise<AdminSttModelsResponse> {
-  return apiClient.get('/api/stt/admin/models') as any
+export function fetchAdminSttModels(silentError = false): Promise<AdminSttModelsResponse> {
+  return apiClient.get('/api/stt/admin/models', { silentError }) as any
 }
 
 export function createAdminSttModel(payload: SttModelFormPayload, autoDownload = true) {

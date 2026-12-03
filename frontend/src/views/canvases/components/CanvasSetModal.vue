@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 interface CanvasInstance {
   id: number
@@ -63,19 +64,6 @@ watch(
   { immediate: true }
 )
 
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    handleClose()
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   emit('update:open', false)
 }
@@ -107,31 +95,14 @@ async function handleSubmit() {
     }
     handleClose()
     emit('saved')
-  } catch (e: any) {
-    showToast(e.response?.data?.detail || '保存画布套件失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (props.open && e.key === 'Escape') {
-    handleClose()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="modal"
-      style="display: flex; z-index: 1200;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="modal-dialog-custom" style="max-width: 460px;" @click.stop>
+  <BaseModal :open="open" :z-index="1200" dialog-style="max-width: 460px;" @close="handleClose">
         <div class="modal-header">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">
             {{ set ? '编辑画布套件' : '新建画布套件' }}
@@ -165,7 +136,5 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
             <button type="submit" class="btn btn-primary-purple">确定保存</button>
           </div>
         </form>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

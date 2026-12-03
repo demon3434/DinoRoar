@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
 import { showToast } from '@/utils/toast'
+import { useBackdropClose, useModalStack } from '@/composables/useModalStack'
 
 interface TransactionItem {
   id: number
@@ -37,52 +37,29 @@ const emit = defineEmits<{
   (e: 'update:modelValue', val: boolean): void
 }>()
 
-let mouseDownOnBackdrop = false
-
-function handleBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function handleBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget && mouseDownOnBackdrop) {
-    emit('update:modelValue', false)
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   emit('update:modelValue', false)
 }
 
-function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    handleClose()
-  }
-}
+useModalStack(() => props.modelValue && !!props.tx, handleClose)
+const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
 
 function copyUUID(uuid: string | null) {
   if (!uuid) return
   navigator.clipboard.writeText(uuid)
   showToast('流水单号已复制到剪贴板！', 'success')
 }
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
 </script>
 
 <template>
-  <div
-    v-if="modelValue && tx"
-    class="drawer-overlay"
-    @mousedown="handleBackdropMouseDown"
-    @click="handleBackdropClick"
-  >
-    <div class="receipt-drawer" @click.stop>
+  <Teleport to="body">
+    <div
+      v-if="modelValue && tx"
+      class="drawer-overlay"
+      @mousedown="onBackdropMouseDown"
+      @click="onBackdropClick"
+    >
+      <div class="receipt-drawer" @click.stop>
       <div class="drawer-header">
         <h3>🧾 蛋能量电子凭证回单</h3>
         <button class="btn-close" type="button" @click="handleClose">✕</button>
@@ -178,6 +155,7 @@ onUnmounted(() => {
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>

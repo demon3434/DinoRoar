@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -18,19 +19,6 @@ const emit = defineEmits<{
 
 const name = ref('')
 const sortOrder = ref(props.defaultSortOrder || 1)
-
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent, closeFn: () => void) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    closeFn()
-  }
-  mouseDownOnBackdrop = false
-}
 
 function handleClose() {
   emit('update:modelValue', false)
@@ -51,32 +39,10 @@ function handleSubmit() {
   emit('confirm', { name: name.value.trim(), sort_order: Number(sortOrder.value) || 1 })
   handleClose()
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    handleClose()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="modal"
-      style="display: flex; z-index: 1000;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick($event, handleClose)"
-    >
-      <div class="modal-dialog-custom" style="max-width: 420px;" @click.stop>
+  <BaseModal :open="modelValue" :z-index="1000" dialog-style="max-width: 420px;" @close="handleClose">
         <div class="modal-header">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">新建贴纸系列</span>
           <span class="modal-close-icon" title="关闭" @click="handleClose">✕</span>
@@ -95,7 +61,5 @@ onUnmounted(() => {
             <button type="submit" class="btn btn-primary-purple">确定创建</button>
           </div>
         </form>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

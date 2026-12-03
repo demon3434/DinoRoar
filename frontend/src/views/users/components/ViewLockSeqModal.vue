@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed } from 'vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -33,48 +34,13 @@ const sequenceText = computed(() => {
   return ids.map((id) => (dinoMap[id] ? dinoMap[id].name : '未知')).join(' -> ')
 })
 
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent, closeFn: () => void) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    closeFn()
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   emit('update:modelValue', false)
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    handleClose()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="modal"
-      style="display: flex; z-index: 1000;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick($event, handleClose)"
-    >
-      <div class="modal-dialog-custom" style="max-width: 400px; text-align: center;" @click.stop>
+  <BaseModal :open="modelValue" :z-index="1000" dialog-style="max-width: 400px; text-align: center;" @close="handleClose">
         <div class="modal-header" style="justify-content: center; position: relative;">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">
             解锁序列 - {{ user?.username }}
@@ -114,7 +80,5 @@ onUnmounted(() => {
             关闭
           </button>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

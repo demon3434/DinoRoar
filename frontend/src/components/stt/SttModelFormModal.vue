@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { reactive, ref, watch, onMounted, onUnmounted } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import type { AdminSttModelItem, EngineTypeOption, SttModelFormPayload } from '@/api/sttModels'
 import { createAdminSttModel, updateAdminSttModel } from '@/api/sttModels'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -17,7 +18,6 @@ const emit = defineEmits<{
 
 const saving = ref(false)
 const triggerDownload = ref(true)
-let mouseDownOnBackdrop = false
 
 const form = reactive({
   id: '',
@@ -86,27 +86,6 @@ function close() {
   emit('update:modelValue', false)
 }
 
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget && mouseDownOnBackdrop) {
-    close()
-  }
-  mouseDownOnBackdrop = false
-}
-
-function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    e.stopPropagation()
-    close()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', onKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
-
 async function handleSubmit() {
   if (saving.value) return
   const payload: SttModelFormPayload = {
@@ -138,9 +117,8 @@ async function handleSubmit() {
     showToast(res?.message || '模型配置已保存', 'success')
     emit('saved')
     emit('update:modelValue', false)
-  } catch (err: any) {
-    const msg = err?.response?.data?.detail || err?.message || '保存失败'
-    showToast(msg, 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     saving.value = false
   }
@@ -148,15 +126,14 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="stt-modal-backdrop"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="stt-modal-card">
-        <div class="stt-modal-header">
+  <BaseModal
+    :open="modelValue"
+    :z-index="1200"
+    overlay-class="stt-modal-backdrop"
+    dialog-class="stt-modal-card"
+    @close="close"
+  >
+    <div class="stt-modal-header">
           <h3>{{ editingModel ? `编辑模型：${editingModel.name}` : '新增端侧离线语音模型' }}</h3>
           <button type="button" class="close-btn" @click="close">✕</button>
         </div>
@@ -235,9 +212,7 @@ async function handleSubmit() {
             {{ saving ? '保存中...' : '保存配置' }}
           </button>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>
 
 <style scoped>

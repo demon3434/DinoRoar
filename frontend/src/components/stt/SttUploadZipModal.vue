@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import type { AdminSttModelItem } from '@/api/sttModels'
 import { uploadAdminSttModelZip } from '@/api/sttModels'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -17,7 +18,6 @@ const emit = defineEmits<{
 const selectedFile = ref<File | null>(null)
 const uploading = ref(false)
 const progress = ref(0)
-let mouseDownOnBackdrop = false
 
 watch(
   () => props.modelValue,
@@ -33,25 +33,6 @@ function close() {
   if (uploading.value) return
   emit('update:modelValue', false)
 }
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget && mouseDownOnBackdrop) close()
-  mouseDownOnBackdrop = false
-}
-
-function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    e.stopPropagation()
-    close()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', onKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 
 function onFileChange(e: Event) {
   const input = e.target as HTMLInputElement
@@ -77,8 +58,8 @@ async function handleUpload() {
     showToast(res?.message || '上传并校验生效成功', 'success')
     emit('uploaded')
     emit('update:modelValue', false)
-  } catch (err: any) {
-    showToast(err?.response?.data?.detail || '上传校验失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     uploading.value = false
   }
@@ -86,54 +67,53 @@ async function handleUpload() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue && targetModel"
-      class="upload-backdrop"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="upload-card">
-        <div class="upload-header">
-          <h3>📦 手动上传模型 ZIP：{{ targetModel.name }}</h3>
-          <button type="button" class="close-btn" @click="close">✕</button>
+  <BaseModal
+    :open="modelValue && !!targetModel"
+    :z-index="1200"
+    overlay-class="upload-backdrop"
+    dialog-class="upload-card"
+    @close="close"
+  >
+    <template v-if="targetModel">
+      <div class="upload-header">
+        <h3>📦 手动上传模型 ZIP：{{ targetModel.name }}</h3>
+        <button type="button" class="close-btn" @click="close">✕</button>
+      </div>
+
+      <div class="upload-body">
+        <p class="hint">
+          当公网镜像站不可用或需替换自制权重时，可直接上传包含以下必需文件的 <code>.zip</code> 压缩包（支持根目录或单层子目录）：
+        </p>
+        <div class="req-files">
+          <code v-for="fn in targetModel.required_files" :key="fn">{{ fn }}</code>
         </div>
 
-        <div class="upload-body">
-          <p class="hint">
-            当公网镜像站不可用或需替换自制权重时，可直接上传包含以下必需文件的 <code>.zip</code> 压缩包（支持根目录或单层子目录）：
-          </p>
-          <div class="req-files">
-            <code v-for="fn in targetModel.required_files" :key="fn">{{ fn }}</code>
-          </div>
+        <input type="file" accept=".zip" :disabled="uploading" @change="onFileChange" />
 
-          <input type="file" accept=".zip" :disabled="uploading" @change="onFileChange" />
-
-          <div v-if="selectedFile" class="file-meta">
-            已选择：<strong>{{ selectedFile.name }}</strong>（{{ (selectedFile.size / 1024 / 1024).toFixed(1) }} MB）
-          </div>
-
-          <div v-if="uploading" class="progress-wrap">
-            <div class="progress-bar" :style="{ width: `${progress}%` }" />
-            <span>{{ progress < 99 ? `正在流式上传 ${progress}%` : '服务端正在校验完整性并原子重打包...' }}</span>
-          </div>
+        <div v-if="selectedFile" class="file-meta">
+          已选择：<strong>{{ selectedFile.name }}</strong>（{{ (selectedFile.size / 1024 / 1024).toFixed(1) }} MB）
         </div>
 
-        <div class="upload-footer">
-          <button type="button" class="btn-outline-purple" style="height: 38px; padding: 0 16px; margin: 0;" @click="close" :disabled="uploading">取消</button>
-          <button
-            type="button"
-            class="btn btn-primary-purple"
-            style="height: 38px; padding: 0 18px; margin: 0;"
-            :disabled="!selectedFile || uploading"
-            @click="handleUpload"
-          >
-            {{ uploading ? '上传处理中...' : '开始上传并生效' }}
-          </button>
+        <div v-if="uploading" class="progress-wrap">
+          <div class="progress-bar" :style="{ width: `${progress}%` }" />
+          <span>{{ progress < 99 ? `正在流式上传 ${progress}%` : '服务端正在校验完整性并原子重打包...' }}</span>
         </div>
       </div>
-    </div>
-  </Teleport>
+
+      <div class="upload-footer">
+        <button type="button" class="btn-outline-purple" style="height: 38px; padding: 0 16px; margin: 0;" @click="close" :disabled="uploading">取消</button>
+        <button
+          type="button"
+          class="btn btn-primary-purple"
+          style="height: 38px; padding: 0 18px; margin: 0;"
+          :disabled="!selectedFile || uploading"
+          @click="handleUpload"
+        >
+          {{ uploading ? '上传处理中...' : '开始上传并生效' }}
+        </button>
+      </div>
+    </template>
+  </BaseModal>
 </template>
 
 <style scoped>

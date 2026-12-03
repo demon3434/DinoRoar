@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { PromotionItem } from '@/types/promotion'
+import { formatDateTime } from '@/utils/format'
+import PaginationBar from '@/components/common/PaginationBar.vue'
 
 const props = defineProps<{
   promotions: PromotionItem[]
@@ -36,17 +38,6 @@ function getPromoStatus(item: PromotionItem) {
     return { label: '已结束', icon: '⚪', class: 'ended' }
   }
   return { label: '进行中', icon: '🟢', class: 'active' }
-}
-
-function formatDateTime(dtStr: string) {
-  if (!dtStr) return '--'
-  try {
-    const d = new Date(dtStr)
-    const pad = (n: number) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-  } catch {
-    return dtStr
-  }
 }
 
 function getSeriesName(seriesType: string, seriesId?: number): { name: string; typeLabel: string } {
@@ -176,45 +167,17 @@ function formatRuleSummary(targets: any[]) {
       </table>
 
       <!-- 表格底部工具栏 -->
-      <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-top: 1px solid var(--card-border, rgba(0, 0, 0, 0.08)); font-size: 0.85rem; color: var(--text-muted); flex-wrap: wrap; gap: 12px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <span>共 <strong style="color: var(--text-main);">{{ totalCount }}</strong> 条促销活动</span>
-          <span style="color: var(--card-border, rgba(0, 0, 0, 0.15));">|</span>
-          <label style="display: inline-flex; align-items: center; gap: 6px;">
-            <span>每页显示</span>
-            <select
-              :value="pageSize"
-              class="form-control"
-              style="width: auto; padding: 3px 8px; height: 30px; font-size: 0.82rem; border-radius: 6px; cursor: pointer;"
-              @change="emit('change-page-size', Number(($event.target as HTMLSelectElement).value))"
-            >
-              <option :value="5">5 条</option>
-              <option :value="10">10 条</option>
-              <option :value="20">20 条</option>
-              <option :value="50">50 条</option>
-            </select>
-          </label>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <button
-            class="btn-sm"
-            :disabled="currentPage <= 1"
-            :style="currentPage <= 1 ? 'opacity: 0.5; cursor: not-allowed;' : ''"
-            @click="emit('change-page', currentPage - 1)"
-          >
-            上一页
-          </button>
-          <span style="font-weight: 700; color: var(--text-main); padding: 0 4px;">{{ currentPage }} / {{ totalPages }}</span>
-          <button
-            class="btn-sm"
-            :disabled="currentPage >= totalPages"
-            :style="currentPage >= totalPages ? 'opacity: 0.5; cursor: not-allowed;' : ''"
-            @click="emit('change-page', currentPage + 1)"
-          >
-            下一页
-          </button>
-        </div>
-      </div>
+      <PaginationBar
+        :total="totalCount"
+        :page="currentPage"
+        :total-pages="totalPages"
+        :page-size="pageSize"
+        total-noun="条促销活动"
+        unit-label="条"
+        :page-size-options="[5, 10, 20, 50]"
+        @change-page="emit('change-page', $event)"
+        @change-page-size="emit('change-page-size', $event)"
+      />
     </div>
   </div>
 </template>

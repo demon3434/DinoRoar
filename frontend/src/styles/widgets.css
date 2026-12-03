@@ -1,0 +1,201 @@
+/* 5. Dinosaur Selector Controls & Image constraints */
+.dino-selection-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-top: 15px;
+    margin-bottom: 20px;
+}
+
+.dino-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden; /* IMPORTANT: constraints scale(3.12) */
+    position: relative;
+    aspect-ratio: 0.85;
+    box-sizing: border-box;
+}
+
+.dino-btn img {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.dino-btn span {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.dino-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--primary);
+    transform: translateY(-2px);
+}
+
+/* Selected Sequence Preview slots */
+.dino-preview-seq {
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+    margin-top: 15px;
+    margin-bottom: 15px;
+    min-height: 70px;
+    align-items: center;
+}
+
+.dino-preview-item {
+    width: 60px;
+    height: 60px;
+    border: 2px dashed var(--card-border);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    background: rgba(0, 0, 0, 0.15);
+    overflow: hidden; /* IMPORTANT: constraints scale(3.12) */
+}
+
+.dino-preview-item img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.dino-preview-item.filled {
+    border-style: solid;
+    border-color: var(--primary);
+}
+
+/* Theme button grid (replacement of select selector) */
+.theme-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-top: 15px;
+}
+
+.theme-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    height: 44px;
+    padding: 0 16px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.theme-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--primary);
+    transform: translateY(-1px);
+}
+
+.theme-btn.active {
+    background: rgba(139, 92, 246, 0.15) !important;
+    border-color: #8b5cf6 !important;
+    color: #c084fc !important;
+    box-shadow: 0 0 12px rgba(139, 92, 246, 0.2);
+}
+
+:root.theme-light-warm .theme-btn,
+:root.theme-nordic-cool .theme-btn,
+:root.theme-sakura-peach .theme-btn,
+:root.theme-autumn-maple .theme-btn,
+:root.theme-macaron-pink .theme-btn,
+:root.theme-macaron-blue .theme-btn,
+:root.theme-macaron-green .theme-btn,
+:root.theme-macaron-yellow .theme-btn,
+:root.theme-macaron-purple .theme-btn,
+:root.theme-macaron-orange .theme-btn {
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.08);
+}
+:root.theme-light-warm .theme-btn:hover,
+:root.theme-nordic-cool .theme-btn:hover,
+:root.theme-sakura-peach .theme-btn:hover,
+:root.theme-autumn-maple .theme-btn:hover,
+:root.theme-macaron-pink .theme-btn:hover,
+:root.theme-macaron-blue .theme-btn:hover,
+:root.theme-macaron-green .theme-btn:hover,
+:root.theme-macaron-yellow .theme-btn:hover,
+:root.theme-macaron-purple .theme-btn:hover,
+:root.theme-macaron-orange .theme-btn:hover {
+    background: rgba(0, 0, 0, 0.01);
+}
+/* 6. Toast Notification Bubble */
+.toast-notification {
+    position: fixed;
+    top: -100px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid var(--primary);
+    color: #ffffff;
+    padding: 12px 24px;
+    border-radius: 12px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    z-index: 9999;
+    box-shadow: 0 8px 30px rgba(139, 92, 246, 0.35);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.toast-notification.show {
+    top: 24px;
+}
+
+.toast-notification.success {
+    border-color: var(--dino-green) !important;
+    box-shadow: 0 8px 30px rgba(34, 197, 94, 0.35) !important;
+}
+
+.toast-notification.error {
+    border-color: var(--dino-red) !important;
+    box-shadow: 0 8px 30px rgba(239, 68, 68, 0.35) !important;
+}
+
+/* 7. Dinosaur image container to isolate scale transformation */
+.dino-img-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.dino-img-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 8px;
+}

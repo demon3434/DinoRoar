@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import type { PromotionItem, PromotionTarget } from '@/types/promotion'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import { toLocalDatetimeInputString } from '@/utils/format'
+import BaseModal from '@/components/common/BaseModal.vue'
 import PromotionTargetPicker from './PromotionTargetPicker.vue'
 
 const props = defineProps<{
@@ -42,19 +44,6 @@ const activePickerRuleIdx = ref<number | null>(null)
 const pickerType = ref<'STICKER' | 'CANVAS_SET'>('STICKER')
 const selectedPickerSeriesId = ref<number | null>(null)
 
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent, closeFn: () => void) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    closeFn()
-  }
-  mouseDownOnBackdrop = false
-}
-
 async function loadMetadata() {
   try {
     const [stRes, cvRes] = await Promise.all([
@@ -64,11 +53,6 @@ async function loadMetadata() {
     availableStickerSeries.value = (stRes as any) || []
     availableCanvasSeries.value = (cvRes as any) || []
   } catch (e) {}
-}
-
-function toLocalDatetimeInputString(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 watch(
@@ -223,35 +207,20 @@ function handleSubmit() {
   })
 }
 
-function handleKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    if (!isPickerOpen.value && props.modelValue) {
-      handleClose()
-    }
-  }
-}
-
 onMounted(() => {
   loadMetadata()
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
 })
 </script>
 
 <template>
   <!-- 主弹窗：创建/编辑优惠活动 -->
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="modal"
-      style="display: flex; z-index: 1000;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick($event, handleClose)"
-    >
-      <div class="modal-dialog-custom" style="max-width: 740px; width: 95%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; padding: 20px 24px; box-sizing: border-box; border-radius: 18px;" @click.stop>
+  <BaseModal
+    :open="modelValue"
+    :z-index="1000"
+    dialog-class="modal-dialog-custom"
+    dialog-style="max-width: 740px; width: 95%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; padding: 20px 24px; box-sizing: border-box; border-radius: 18px;"
+    @close="handleClose"
+  >
         <!-- 弹窗 Header -->
         <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-shrink: 0; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--card-border);">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">
@@ -446,9 +415,7 @@ onUnmounted(() => {
             </div>
           </form>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 
   <!-- 可视化系列选择器抽屉 -->
   <PromotionTargetPicker

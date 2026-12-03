@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import type { ManifestCheckResponse } from '@/api/sttModels'
 import { applyRemoteManifest, checkRemoteManifest, updateManifestUrls } from '@/api/sttModels'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -21,7 +22,6 @@ const applying = ref(false)
 const triggerDownload = ref(true)
 const checkResult = ref<ManifestCheckResponse | null>(null)
 const selectedIds = ref<string[]>([])
-let mouseDownOnBackdrop = false
 
 watch(
   () => props.modelValue,
@@ -38,25 +38,6 @@ function close() {
   emit('update:modelValue', false)
 }
 
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget && mouseDownOnBackdrop) close()
-  mouseDownOnBackdrop = false
-}
-
-function onKeyDown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    e.stopPropagation()
-    close()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', onKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
-
 async function handleSaveUrls() {
   const urls = urlsText.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
   if (!urls.length) {
@@ -68,8 +49,8 @@ async function handleSaveUrls() {
     await updateManifestUrls(urls)
     showToast('远端清单订阅地址已保存', 'success')
     emit('applied')
-  } catch (err: any) {
-    showToast(err?.response?.data?.detail || '保存失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     savingUrls.value = false
   }
@@ -88,8 +69,8 @@ async function handleCheck() {
     if (res.added_count === 0 && res.updated_count === 0) {
       showToast('远端清单已是最新，暂无新增或变更项', 'info')
     }
-  } catch (err: any) {
-    showToast(err?.response?.data?.detail || '检查远端清单失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     checking.value = false
   }
@@ -116,8 +97,8 @@ async function handleApply() {
     showToast(`已应用 ${res.applied_count} 项模型配置` + (res.download_triggered ? '，正在后台拉取更新' : ''), 'success')
     emit('applied')
     emit('update:modelValue', false)
-  } catch (err: any) {
-    showToast(err?.response?.data?.detail || '应用远端清单失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     applying.value = false
   }
@@ -125,15 +106,14 @@ async function handleApply() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="manifest-backdrop"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="manifest-card">
-        <div class="manifest-header">
+  <BaseModal
+    :open="modelValue"
+    :z-index="1200"
+    overlay-class="manifest-backdrop"
+    dialog-class="manifest-card"
+    @close="close"
+  >
+    <div class="manifest-header">
           <h3>📡 远端模型清单订阅与更新检查</h3>
           <button type="button" class="close-btn" @click="close">✕</button>
         </div>
@@ -207,9 +187,7 @@ async function handleApply() {
             {{ applying ? '应用中...' : `应用已选 (${selectedIds.length})` }}
           </button>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>
 
 <style scoped>

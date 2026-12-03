@@ -2,35 +2,19 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import {
+  ADMIN_NAV_GROUPS,
+  DEFAULT_OPEN_GROUPS,
+  getGroupFromPath,
+  isGroupActive,
+  type GroupKey
+} from '@/constants/navMenu'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 
 const isCollapsed = ref(localStorage.getItem('sidebarCollapsed') === 'true')
-
-type GroupKey = 'users' | 'stickers' | 'promotions' | 'checkin' | 'system' | 'personal'
-
-const defaultGroups: Record<GroupKey, boolean> = {
-  users: false,
-  stickers: false,
-  promotions: false,
-  checkin: false,
-  system: false,
-  personal: false
-}
-
-function getGroupFromPath(path: string): GroupKey | null {
-  if (path.startsWith('/admin/users')) return 'users'
-  if (path.startsWith('/admin/stickers') || path.startsWith('/admin/canvases')) return 'stickers'
-  if (path.startsWith('/admin/promotions')) return 'promotions'
-  if (path.startsWith('/admin/checkin') || path.startsWith('/admin/energy')) return 'checkin'
-  if (path.startsWith('/admin/maintenance') || path.startsWith('/admin/stt-models')) return 'system'
-  if (path.startsWith('/admin/password') || path.startsWith('/admin/theme')) return 'personal'
-  return null
-}
-
-
 
 function loadInitialGroups(): Record<GroupKey, boolean> {
   const currentActiveGroup = getGroupFromPath(route.path) || 'stickers'
@@ -39,14 +23,16 @@ function loadInitialGroups(): Record<GroupKey, boolean> {
     try {
       const parsed = JSON.parse(saved)
       return {
-        ...defaultGroups,
+        ...DEFAULT_OPEN_GROUPS,
         ...parsed,
         [currentActiveGroup]: true
       }
-    } catch {}
+    } catch {
+      // 忽略损坏的本地缓存
+    }
   }
   return {
-    ...defaultGroups,
+    ...DEFAULT_OPEN_GROUPS,
     [currentActiveGroup]: true
   }
 }
@@ -62,7 +48,6 @@ function toggleGroup(key: GroupKey) {
   saveGroups()
 }
 
-// 路由变化时自动展开当前页面所在的父菜单组并持久化
 watch(
   () => route.path,
   (newPath) => {
@@ -88,222 +73,56 @@ const currentPath = computed(() => route.path)
 </script>
 
 <template>
-  <aside class="sidebar" :class="{ collapsed: isCollapsed }" id="appSidebar">
-    <!-- 品牌区域 -->
-    <div class="sidebar-brand" @click="router.push('/admin/users')" style="cursor: pointer;">
-      <div class="dino-avatar" id="sidebarDinoAvatar">
+  <aside id="appSidebar" class="sidebar" :class="{ collapsed: isCollapsed }">
+    <div class="sidebar-brand" style="cursor: pointer;" @click="router.push('/admin/users')">
+      <div id="sidebarDinoAvatar" class="dino-avatar">
         <img src="/static/images/ic_launcher.png" alt="Dino Avatar" />
       </div>
       <div class="sidebar-title-container">
-        <span class="sidebar-title" id="sidebarAdminName">
+        <span id="sidebarAdminName" class="sidebar-title">
           {{ authStore.user?.nickname || authStore.user?.username || '管理员' }}
         </span>
         <span class="sidebar-subtitle">控制面板</span>
       </div>
     </div>
 
-    <!-- 菜单区域 -->
     <div class="sidebar-menu">
-      <!-- 👥 账户管理 -->
-      <div class="menu-group" :class="{ open: openGroups.users }">
+      <div
+        v-for="group in ADMIN_NAV_GROUPS"
+        :key="group.key"
+        class="menu-group"
+        :class="{ open: openGroups[group.key] }"
+      >
         <div
           class="menu-item"
-          :class="{ active: currentPath.startsWith('/admin/users') }"
-          @click="toggleGroup('users')"
+          :class="{ active: isGroupActive(group, currentPath) }"
+          @click="toggleGroup(group.key)"
         >
           <div class="menu-label-wrap">
-            <span class="menu-emoji">👥</span>
-            <span class="sidebar-text">账户管理</span>
+            <span class="menu-emoji">{{ group.emoji }}</span>
+            <span class="sidebar-text">{{ group.label }}</span>
           </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.users }">
+          <span class="menu-arrow" :class="{ rotated: openGroups[group.key] }">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M6 9l6 6 6-6" />
             </svg>
           </span>
         </div>
-        <div class="submenu" :class="{ open: openGroups.users }">
-          <router-link
-            to="/admin/users"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/users' }"
-          >
-            👦 账号列表
-          </router-link>
-        </div>
-      </div>
 
-      <!-- 🎨 手账资产管理 -->
-      <div class="menu-group" :class="{ open: openGroups.stickers }">
-        <div
-          class="menu-item"
-          :class="{ active: currentPath.startsWith('/admin/stickers') || currentPath.startsWith('/admin/canvases') }"
-          @click="toggleGroup('stickers')"
-        >
-          <div class="menu-label-wrap">
-            <span class="menu-emoji">🎨</span>
-            <span class="sidebar-text">手账资产管理</span>
-          </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.stickers }">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-        </div>
-        <div class="submenu" :class="{ open: openGroups.stickers }">
+        <div class="submenu" :class="{ open: openGroups[group.key] }">
           <router-link
-            to="/admin/stickers"
+            v-for="child in group.children"
+            :key="child.to"
+            :to="child.to"
             class="submenu-item"
-            :class="{ active: currentPath === '/admin/stickers' }"
+            :class="{ active: currentPath === child.to }"
           >
-            🦄 贴纸管理
-          </router-link>
-          <router-link
-            to="/admin/canvases"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/canvases' }"
-          >
-            🖼️ 画布管理
-          </router-link>
-        </div>
-      </div>
-
-      <!-- 🎉 优惠活动 -->
-      <div class="menu-group" :class="{ open: openGroups.promotions }">
-        <div
-          class="menu-item"
-          :class="{ active: currentPath.startsWith('/admin/promotions') }"
-          @click="toggleGroup('promotions')"
-        >
-          <div class="menu-label-wrap">
-            <span class="menu-emoji">🎉</span>
-            <span class="sidebar-text">优惠活动</span>
-          </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.promotions }">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-        </div>
-        <div class="submenu" :class="{ open: openGroups.promotions }">
-          <router-link
-            to="/admin/promotions"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/promotions' }"
-          >
-            🏷️ 优惠活动管理
-          </router-link>
-        </div>
-      </div>
-
-      <!-- 🥚 签到与能量调控 -->
-      <div class="menu-group" :class="{ open: openGroups.checkin }">
-        <div
-          class="menu-item"
-          :class="{ active: currentPath === '/admin/checkin' }"
-          @click="toggleGroup('checkin')"
-        >
-          <div class="menu-label-wrap">
-            <span class="menu-emoji">🥚</span>
-            <span class="sidebar-text">签到与能量</span>
-          </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.checkin }">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-        </div>
-        <div class="submenu" :class="{ open: openGroups.checkin }">
-          <router-link
-            to="/admin/checkin"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/checkin' }"
-          >
-            🥚 签到与能量配置
-          </router-link>
-          <router-link
-            to="/admin/energy/ledger"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/energy/ledger' }"
-          >
-            📜 蛋能量流水账本
-          </router-link>
-        </div>
-
-      </div>
-
-      <!-- ⚙️ 系统维护 -->
-      <div class="menu-group" :class="{ open: openGroups.system }">
-
-        <div
-          class="menu-item"
-          :class="{ active: currentPath === '/admin/maintenance' || currentPath === '/admin/stt-models' }"
-          @click="toggleGroup('system')"
-        >
-          <div class="menu-label-wrap">
-            <span class="menu-emoji">⚙️</span>
-            <span class="sidebar-text">系统维护</span>
-          </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.system }">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-        </div>
-        <div class="submenu" :class="{ open: openGroups.system }">
-          <router-link
-            to="/admin/stt-models"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/stt-models' }"
-          >
-            🎙️ 语音模型管理
-          </router-link>
-          <router-link
-            to="/admin/maintenance"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/maintenance' }"
-          >
-            🧹 磁盘冗余清理
-          </router-link>
-        </div>
-      </div>
-
-      <!-- 🔧 个人设置 -->
-      <div class="menu-group" :class="{ open: openGroups.personal }">
-        <div
-          class="menu-item"
-          :class="{ active: currentPath === '/admin/password' || currentPath === '/admin/theme' }"
-          @click="toggleGroup('personal')"
-        >
-          <div class="menu-label-wrap">
-            <span class="menu-emoji">🔧</span>
-            <span class="sidebar-text">个人设置</span>
-          </div>
-          <span class="menu-arrow" :class="{ rotated: openGroups.personal }">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </span>
-        </div>
-        <div class="submenu" :class="{ open: openGroups.personal }">
-          <router-link
-            to="/admin/password"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/password' }"
-          >
-            🔒 修改安全密码
-          </router-link>
-          <router-link
-            to="/admin/theme"
-            class="submenu-item"
-            :class="{ active: currentPath === '/admin/theme' }"
-          >
-            🎨 个性化主题色
+            {{ child.label }}
           </router-link>
         </div>
       </div>
     </div>
 
-    <!-- 底部退出按钮 -->
     <div class="sidebar-footer">
       <button type="button" class="logout-btn" @click="handleLogout">
         <span>🚪</span>
@@ -311,7 +130,6 @@ const currentPath = computed(() => route.path)
       </button>
     </div>
 
-    <!-- 侧边栏折叠按钮 -->
     <div class="sidebar-collapse-btn" @click="toggleSidebar">
       <span id="collapseIcon">{{ isCollapsed ? '▶' : '◀' }}</span>
     </div>

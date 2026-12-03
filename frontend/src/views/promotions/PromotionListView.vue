@@ -5,7 +5,8 @@ import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
 import PromotionFormModal from './components/PromotionFormModal.vue'
 import PromotionTable from './components/PromotionTable.vue'
-import ConfirmModal from '@/components/common/ConfirmModal.vue'
+import { showConfirm } from '@/composables/useConfirm'
+import { usePagination } from '@/composables/usePagination'
 
 const promotions = ref<PromotionItem[]>([])
 const loading = ref(false)
@@ -17,13 +18,9 @@ const filterStartDate = ref('')
 const filterEndDate = ref('')
 
 // 分页状态
-const currentPage = ref(1)
-const pageSize = ref(10)
-const totalCount = ref(0)
-const totalPages = ref(1)
+const { page: currentPage, pageSize, total: totalCount, totalPages } = usePagination(10)
 
 const isFormModalOpen = ref(false)
-const isDeleteModalOpen = ref(false)
 const selectedPromotion = ref<PromotionItem | null>(null)
 
 // 字典数据
@@ -57,7 +54,6 @@ async function loadData(page = 1) {
     const res: any = await apiClient.get(`/api/admin/promotions?${params.toString()}`)
     promotions.value = res.items || []
     totalCount.value = res.total || 0
-    totalPages.value = res.total_pages || 1
   } catch (e) {
   } finally {
     loading.value = false
@@ -74,11 +70,6 @@ function handleOpenEdit(item: PromotionItem) {
   isFormModalOpen.value = true
 }
 
-function handleOpenDelete(item: PromotionItem) {
-  selectedPromotion.value = item
-  isDeleteModalOpen.value = true
-}
-
 async function handleSavePromotion(data: Partial<PromotionItem>) {
   try {
     if (selectedPromotion.value) {
@@ -93,12 +84,17 @@ async function handleSavePromotion(data: Partial<PromotionItem>) {
   } catch (e) {}
 }
 
-async function handleDeleteConfirm() {
-  if (!selectedPromotion.value) return
+async function handleOpenDelete(item: PromotionItem) {
+  const confirmed = await showConfirm({
+    title: '删除活动确认',
+    message: `确定要删除优惠活动「${item.name}」吗？删除后正在进行的折扣将立即失效。`,
+    confirmText: '确认删除',
+    type: 'danger'
+  })
+  if (!confirmed) return
   try {
-    await apiClient.delete(`/api/admin/promotions/${selectedPromotion.value.id}`)
+    await apiClient.delete(`/api/admin/promotions/${item.id}`)
     showToast('优惠活动已删除', 'success')
-    isDeleteModalOpen.value = false
     loadData(currentPage.value)
   } catch (e) {}
 }
@@ -110,8 +106,8 @@ async function handleToggleStatus(item: PromotionItem) {
     })
     item.is_active = res.is_active
     showToast(item.is_active ? '活动已启用' : '活动已停用', 'success')
-  } catch (err: any) {
-    showToast(err.response?.data?.detail || '切换状态失败', 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   }
 }
 
@@ -226,16 +222,6 @@ onMounted(() => {
       v-model="isFormModalOpen"
       :promotion-data="selectedPromotion"
       @save="handleSavePromotion"
-    />
-
-    <!-- 删除确认弹窗 -->
-    <ConfirmModal
-      v-model="isDeleteModalOpen"
-      title="删除活动确认"
-      :message="`确定要删除优惠活动「${selectedPromotion?.name}」吗？删除后正在进行的折扣将立即失效。`"
-      confirm-text="确认删除"
-      type="danger"
-      @confirm="handleDeleteConfirm"
     />
   </div>
 </template>

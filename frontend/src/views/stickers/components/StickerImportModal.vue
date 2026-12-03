@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 interface ImportStickerItem {
   name: string
@@ -39,19 +40,6 @@ watch(
   },
   { immediate: true }
 )
-
-let mouseDownOnBackdrop = false
-
-function onBackdropMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === e.currentTarget
-}
-
-function onBackdropClick(e: MouseEvent) {
-  if (mouseDownOnBackdrop && e.target === e.currentTarget) {
-    handleClose()
-  }
-  mouseDownOnBackdrop = false
-}
 
 function toggleImportSeriesSelect(name: string) {
   if (selectedImportSeriesNames.value.includes(name)) {
@@ -91,34 +79,21 @@ async function handleConfirmImportSubmit() {
     showToast(res?.message || '贴纸包批量导入成功！', 'success')
     emit('update:open', false)
     emit('import-success')
-  } catch (err: any) {
-    const errMsg = err.response?.data?.detail || err.message || '导入落库失败，请重试'
-    showToast(errMsg, 'error')
+  } catch {
+    // 错误已由 apiClient 全局拦截器统一提示
   } finally {
     isImporting.value = false
   }
 }
-
-function handleKeyDown(e: KeyboardEvent) {
-  if (props.open && e.key === 'Escape') {
-    handleClose()
-  }
-}
-
-onMounted(() => window.addEventListener('keydown', handleKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="modal"
-      style="display: flex; z-index: 1250;"
-      @mousedown="onBackdropMouseDown"
-      @click="onBackdropClick"
-    >
-      <div class="modal-dialog-custom" style="max-width: 820px; width: 95%; padding: 25px 30px;" @click.stop>
+  <BaseModal
+    :open="open"
+    :z-index="1250"
+    dialog-style="max-width: 820px; width: 95%; padding: 25px 30px;"
+    @close="handleClose"
+  >
         <div class="modal-header" style="border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
           <span style="font-weight: 800; font-size: 1.15rem; color: var(--text-main);">📥 贴纸包导入确认</span>
           <span style="font-size: 0.8rem; color: var(--text-muted);">{{ zipFileName }}</span>
@@ -185,7 +160,5 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeyDown))
             {{ isImporting ? '⏳ 正在写入落库...' : '🚀 确认导入已选系列' }}
           </button>
         </div>
-      </div>
-    </div>
-  </Teleport>
+  </BaseModal>
 </template>

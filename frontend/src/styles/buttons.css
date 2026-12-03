@@ -1,0 +1,232 @@
+        .btn-primary-purple {
+            background: #8b5cf6 !important;
+            border: 1px solid #8b5cf6 !important;
+            color: white !important;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+        .btn-primary-purple:hover {
+            opacity: 0.9;
+            box-shadow: 0 0 10px rgba(139, 92, 246, 0.35);
+        }
+
+        .btn-primary-green {
+            background: #10b981 !important;
+            border: 1px solid #10b981 !important;
+            color: white !important;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s ease;
+        }
+        .btn-primary-green:hover {
+            opacity: 0.9;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+        }
+
+/* 3. Reusable Buttons with modern styles */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    cursor: pointer;
+    border: none;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.btn:active {
+    transform: scale(0.97);
+}
+
+.btn-primary-purple {
+    background: #8b5cf6 !important;
+    border: 1px solid #8b5cf6 !important;
+    color: white !important;
+}
+
+.btn-primary-purple:hover {
+    background: #a78bfa !important;
+    border-color: #a78bfa !important;
+    box-shadow: 0 4px 15px rgba(139, 92, 246, 0.4);
+    transform: translateY(-1px);
+}
+
+.btn-danger {
+    background: var(--dino-red) !important;
+    border: 1px solid var(--dino-red) !important;
+    color: white !important;
+}
+
+.btn-danger:hover {
+    background: #ef4444 !important;
+    border-color: #ef4444 !important;
+    box-shadow: 0 4px 15px rgba(239, 68, 68, 0.4);
+    transform: translateY(-1px);
+}
+
+.btn-primary-purple:active {
+    transform: translateY(0) scale(0.97);
+}
+
+/* Emoji action buttons for tables */
+.btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 12px;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-main);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+
+.btn-sm-primary {
+    background: rgba(139, 92, 246, 0.15) !important;
+    color: #c084fc !important;
+    border: 1px solid rgba(139, 92, 246, 0.25) !important;
+}
+
+.btn-sm-primary:hover {
+    background: #8b5cf6 !important;
+    color: white !important;
+    border-color: #8b5cf6 !important;
+    box-shadow: 0 4px 10px rgba(139, 92, 246, 0.35);
+    transform: translateY(-1px);
+}
+
+.btn-sm-warning {
+    background: rgba(245, 158, 11, 0.15) !important;
+    color: #fbbf24 !important;
+    border: 1px solid rgba(245, 158, 11, 0.25) !important;
+}
+
+.btn-sm-warning:hover {
+    background: #ea580c !important;
+    color: white !important;
+    border-color: #ea580c !important;
+    box-shadow: 0 4px 10px rgba(245, 158, 11, 0.35);
+    transform: translateY(-1px);
+}
+
+.btn-sm-danger, .btn-danger {
+  background: #ef4444 !important;
+  border: 1px solid #ef4444 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-sm-danger:hover, .btn-danger:hover {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
+}
+
+.btn-sm:active {
+    transform: translateY(0) scale(0.95);
+}
+
+/* Light themes overrides for action buttons */
+:root.theme-light-warm .btn-sm,
+:root.theme-nordic-cool .btn-sm,
+:root.theme-sakura-peach .btn-sm,
+:root.theme-autumn-maple .btn-sm,
+:root.theme-macaron-pink .btn-sm,
+:root.theme-macaron-blue .btn-sm,
+:root.theme-macaron-green .btn-sm,
+:root.theme-macaron-yellow .btn-sm,
+:root.theme-macaron-purple .btn-sm,
+:root.theme-macaron-orange .btn-sm {
+    background: rgba(0, 0, 0, 0.04);
+    border-color: rgba(0, 0, 0, 0.08);
+    color: var(--text-main);
+}
+
+:root.theme-light-warm .btn-sm-primary,
+:root.theme-nordic-cool .btn-sm-primary,
+:root.theme-sakura-peach .btn-sm-primary,
+:root.theme-autumn-maple .btn-sm-primary,
+:root.theme-macaron-pink .btn-sm-primary,
+:root.theme-macaron-blue .btn-sm-primary,
+:root.theme-macaron-green .btn-sm-primary,
+:root.theme-macaron-yellow .btn-sm-primary,
+:root.theme-macaron-purple .btn-sm-primary,
+:root.theme-macaron-orange .btn-sm-primary {
+    background: rgba(139, 92, 246, 0.08) !important;
+    color: #8b5cf6 !important;
+    border-color: rgba(139, 92, 246, 0.15) !important;
+}
+
+:root.theme-light-warm .btn-sm-warning,
+:root.theme-nordic-cool .btn-sm-warning,
+:root.theme-sakura-peach .btn-sm-warning,
+:root.theme-autumn-maple .btn-sm-warning,
+:root.theme-macaron-pink .btn-sm-warning,
+:root.theme-macaron-blue .btn-sm-warning,
+:root.theme-macaron-green .btn-sm-warning,
+:root.theme-macaron-yellow .btn-sm-warning,
+:root.theme-macaron-purple .btn-sm-warning,
+:root.theme-macaron-orange .btn-sm-warning {
+    background: rgba(245, 158, 11, 0.08) !important;
+    color: #d97706 !important;
+    border-color: rgba(245, 158, 11, 0.15) !important;
+}
+
+:root.theme-light-warm .btn-sm-danger,
+:root.theme-nordic-cool .btn-sm-danger,
+:root.theme-sakura-peach .btn-sm-danger,
+:root.theme-autumn-maple .btn-sm-danger,
+:root.theme-macaron-pink .btn-sm-danger,
+:root.theme-macaron-blue .btn-sm-danger,
+:root.theme-macaron-green .btn-sm-danger,
+:root.theme-macaron-yellow .btn-sm-danger,
+:root.theme-macaron-purple .btn-sm-danger,
+:root.theme-macaron-orange .btn-sm-danger {
+    background: #ef4444 !important;
+    color: #ffffff !important;
+    border-color: #ef4444 !important;
+}
+
+/* 统一的紫色边框按钮样式 */
+.btn-outline-purple {
+    background: rgba(124, 58, 237, 0.08) !important;
+    border: 1px solid rgba(124, 58, 237, 0.4) !important;
+    color: #7c3aed !important;
+    font-weight: 700;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.btn-outline-purple:hover {
+    background: rgba(124, 58, 237, 0.16) !important;
+    border-color: #7c3aed !important;
+    box-shadow: 0 2px 8px rgba(124, 58, 237, 0.2);
+}

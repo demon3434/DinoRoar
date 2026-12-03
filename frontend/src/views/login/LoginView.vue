@@ -30,7 +30,8 @@ async function handleLogin() {
     formData.append('password', password.value.trim())
 
     const res: any = await apiClient.post('/api/auth/login', formData, {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      silentError: true
     })
 
     if (res.access_token) {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import SidebarNav from './SidebarNav.vue'
-import ToastContainer from '@/components/common/ToastContainer.vue'
 </script>
 
 <template>
@@ -11,7 +10,6 @@ import ToastContainer from '@/components/common/ToastContainer.vue'
         <router-view />
       </main>
     </div>
-    <ToastContainer />
   </div>
 </template>
 

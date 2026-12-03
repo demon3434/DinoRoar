@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { useBackdropClose, useModalStack } from '@/composables/useModalStack'
 
 const props = withDefaults(
   defineProps<{
@@ -25,20 +25,6 @@ const emit = defineEmits<{
   (e: 'cancel'): void
 }>()
 
-const modalRef = ref<HTMLElement | null>(null)
-let mouseDownOnBackdrop = false
-
-function handleMouseDown(e: MouseEvent) {
-  mouseDownOnBackdrop = e.target === modalRef.value
-}
-
-function handleClick(e: MouseEvent) {
-  if (e.target === modalRef.value && mouseDownOnBackdrop) {
-    handleClose()
-  }
-  mouseDownOnBackdrop = false
-}
-
 function handleClose() {
   emit('update:modelValue', false)
   emit('cancel')
@@ -49,29 +35,17 @@ function handleConfirm() {
   emit('update:modelValue', false)
 }
 
-function handleKeyDown(e: KeyboardEvent) {
-  if (props.modelValue && e.key === 'Escape') {
-    handleClose()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeyDown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeyDown)
-})
+useModalStack(() => props.modelValue, handleClose)
+const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="modelValue"
-      ref="modalRef"
       class="modal-backdrop-custom"
-      @mousedown="handleMouseDown"
-      @click="handleClick"
+      @mousedown="onBackdropMouseDown"
+      @click="onBackdropClick"
     >
       <div class="modal-dialog-custom confirm-box" @click.stop>
         <div class="modal-header-confirm">
