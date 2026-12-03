@@ -21,7 +21,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dinoroar.theme.LocalAppColors
-import com.example.dinoroar.data.local.ActivityStateTracker
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.PromotionSummaryDto
 import com.example.dinoroar.ui.diary.CanvasExchangeActivity
@@ -164,7 +163,6 @@ fun HandcraftShopMenuScreen(
                 .fillMaxWidth()
                 .height(130.dp)
                 .clickable {
-                    ActivityStateTracker.isExternalActivityActive = true
                     val intent = Intent(context, CanvasExchangeActivity::class.java)
                     context.startActivity(intent)
                 }

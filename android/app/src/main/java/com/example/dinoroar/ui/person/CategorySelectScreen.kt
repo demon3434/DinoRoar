@@ -27,11 +27,10 @@ import com.example.dinoroar.CategorySelectorState
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.sync.SyncManager
+import com.example.dinoroar.ui.person.components.CategoryNameInputDialog
+import com.example.dinoroar.utils.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,7 +51,6 @@ fun CategorySelectScreen(
     // UI States
     var searchKeyword by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
-    var newCategoryName by remember { mutableStateOf("") }
 
     // Filtered list (Always include "Unclassified" first)
     val filteredCategories = remember(allCategories, searchKeyword) {
@@ -140,48 +138,25 @@ fun CategorySelectScreen(
 
     // Add Category Dialog
     if (showAddDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("新建分组/分类", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = newCategoryName,
-                    onValueChange = { newCategoryName = it },
-                    label = { Text("分类名称 (例如: 家人, 死党)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (newCategoryName.isNotBlank()) {
-                            coroutineScope.launch {
-                                val cat = PersonCategoryEntity(
-                                    uuid = "cat-" + UUID.randomUUID().toString(),
-                                    name = newCategoryName.trim(),
-                                    sortOrder = allCategories.size,
-                                    createdAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
-                                )
-                                repository.insertCategory(cat)
-                                showAddDialog = false
-                                newCategoryName = ""
-                                Toast.makeText(context, "分类已创建", Toast.LENGTH_SHORT).show()
-                                
-                                // Auto-select the newly created category and return!
-                                CategorySelectorState.onCategorySelected?.invoke(cat.uuid, cat.name)
-                                launch(Dispatchers.IO) { syncManager.sync() }
-                                onNavigateBack()
-                            }
-                        }
-                    }
-                ) {
-                    Text("创建并选择")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showAddDialog = false }) {
-                    Text("取消")
+        CategoryNameInputDialog(
+            title = "新建分组/分类",
+            label = "分类名称 (例如: 家人, 死党)",
+            confirmText = "创建并选择",
+            onDismiss = { showAddDialog = false },
+            onConfirm = { trimmedName ->
+                coroutineScope.launch {
+                    val cat = PersonCategoryEntity(
+                        uuid = "cat-" + UUID.randomUUID().toString(),
+                        name = trimmedName,
+                        sortOrder = allCategories.size,
+                        createdAt = DateUtils.nowIsoLocal()
+                    )
+                    repository.insertCategory(cat)
+                    showAddDialog = false
+                    Toast.makeText(context, "分类已创建", Toast.LENGTH_SHORT).show()
+                    CategorySelectorState.onCategorySelected?.invoke(cat.uuid, cat.name)
+                    launch(Dispatchers.IO) { syncManager.sync() }
+                    onNavigateBack()
                 }
             }
         )

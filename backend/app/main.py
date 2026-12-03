@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import engine, Base, SessionLocal
 from .services.mdns_discovery import broadcaster, get_mdns_settings_and_start
+from .services.server_identity import get_server_id
 from .services.system_init import init_system_data
 
 # Configure root logger
@@ -28,6 +29,10 @@ logger.addHandler(console_handler)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 确保服务器实例指纹就绪并记录日志
+    server_id = get_server_id()
+    logger.info(f"Server Identity: Active server_id={server_id}")
+
     # Initialize DB tables & seed default data
     try:
         from . import models
@@ -138,6 +143,7 @@ def health_check():
     return {
         "status": "healthy",
         "app": settings.app_name,
+        "server_id": get_server_id(),
         "mdns_active": broadcaster.zc is not None,
         "advertised_address": f"{broadcaster.active_host}:{broadcaster.active_port}" if broadcaster.active_host else None
     }

@@ -37,7 +37,8 @@ fun EnergyLedgerScreen(
     modifier: Modifier = Modifier,
     viewModel: EnergyLedgerViewModel = viewModel()
 ) {
-    val serverBaseUrl = remember { securePrefs.serverUrl?.removeSuffix("/") ?: "" }
+    val rawServerUrl by securePrefs.serverUrlFlow.collectAsStateWithLifecycle()
+    val serverBaseUrl = remember(rawServerUrl) { rawServerUrl?.trim()?.removeSuffix("/").orEmpty() }
     val appColors = LocalAppColors.current
 
     LaunchedEffect(Unit) {

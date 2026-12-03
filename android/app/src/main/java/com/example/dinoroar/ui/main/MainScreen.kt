@@ -69,6 +69,7 @@ fun MainScreen(
     val logPersonMap by viewModel.logPersonMap.collectAsStateWithLifecycle()
     val logAttachmentsMap by viewModel.logAttachmentsMap.collectAsStateWithLifecycle()
     val stickerConfigMap by viewModel.stickerConfigMap.collectAsStateWithLifecycle()
+    val serverBaseUrl by viewModel.serverBaseUrl.collectAsStateWithLifecycle()
     val filteredLogs by viewModel.filteredLogs.collectAsStateWithLifecycle()
     val availableMonths by viewModel.availableMonths.collectAsStateWithLifecycle()
     val sortedPersonsForFilter by viewModel.sortedPersonsForFilter.collectAsStateWithLifecycle()
@@ -232,7 +233,7 @@ fun MainScreen(
                     isCheckingIn = isCheckingIn,
                     onCheckInClick = { handleCheckInAction() },
                     onNavigateToEnergyLedger = onNavigateToEnergyLedger,
-                    currentServerUrl = securePrefs.serverUrl ?: "",
+                    currentServerUrl = serverBaseUrl,
                     intranetUrl = securePrefs.intranetUrl ?: "",
                     extranetUrl = securePrefs.extranetUrl ?: "",
                     syncState = syncState,
@@ -303,7 +304,7 @@ fun MainScreen(
                             logPersonMap = logPersonMap,
                             logAttachmentsMap = logAttachmentsMap,
                             stickerConfigMap = stickerConfigMap,
-                            serverBaseUrl = viewModel.serverBaseUrl,
+                            serverBaseUrl = serverBaseUrl,
                             allPersons = allPersons,
                             allCategories = allCategories,
                             allDinoConfigs = allDinoConfigs,

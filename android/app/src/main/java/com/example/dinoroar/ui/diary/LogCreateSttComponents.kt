@@ -3,21 +3,36 @@ package com.example.dinoroar.ui.diary
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,143 +42,93 @@ import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.stt.SttCoordinator
 import com.example.dinoroar.stt.SttStartOutcome
 import com.example.dinoroar.stt.TooShortAudioException
+import com.example.dinoroar.theme.LocalAppColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.hypot
 
-private object Log {
+private object SttUiLog {
     fun i(tag: String, msg: String) { DiagnosticLogger.log(tag, "I", msg) }
     fun w(tag: String, msg: String, tr: Throwable? = null) { DiagnosticLogger.log(tag, "W", msg, tr) }
     fun e(tag: String, msg: String, tr: Throwable? = null) { DiagnosticLogger.log(tag, "E", msg, tr) }
 }
 
-enum class SttTargetField {
-    TITLE,
-    CONTENT,
-    OWN_THOUGHTS
+private enum class GestureReleaseIntent {
+    NONE,
+    CANCEL,
+    LOCK_HANDS_FREE,
+    STOP_AND_TRANSCRIBE
 }
 
 /**
- * 屏幕中央半透明音浪与手势提示 HUD (Center Wave HUD)
+ * 挂载在日记编辑页底部的「右下角双拼灵动胶囊 ↔ 底部主题恐龙语音岛」：
+ * - 仅包裹底部实际区域且绝不在兄弟节点挂全屏 pointerInput，100% 不干扰底层表单滚动、文本框唤起输入法与保存按钮；
+ * - 目标选择小舱独立悬浮于主胶囊正上方，主胶囊固定双字宽度，0 横向伸缩跳变；
+ * - 支持 <250ms 轻点免提锁定、≥250ms 长按对讲（↑ 上滑取消 + ← 左滑向屏幕内侧锁定免提）。
  */
 @Composable
-fun CenterWaveHud(
-    isRecording: Boolean,
-    isTranscribing: Boolean,
-    isCancelHovered: Boolean,
-    amplitude: Float = 0.5f,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = if (isCancelHovered) Color(0xD98B0000) else Color(0xD91E2235),
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isCancelHovered) Color(0xFFFF5555) else Color(0xFF00E5FF)
-            ),
-            shadowElevation = 8.dp,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = when {
-                        isTranscribing -> "🦖 小恐龙正在识别中..."
-                        isCancelHovered -> "⚠️ 松开手指，取消识别"
-                        else -> "🎙️ 小恐龙正在倾听..."
-                    },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (isTranscribing) {
-                    CircularProgressIndicator(
-                        color = Color(0xFF00E5FF),
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(36.dp)
-                    )
-                } else {
-                    val scale = (0.35f + amplitude.coerceIn(0f, 1f) * 0.85f)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        val baseHeights = if (isCancelHovered) {
-                            listOf(8f, 12f, 8f, 12f, 8f)
-                        } else {
-                            listOf(14f * scale, 26f * scale, 20f * scale, 30f * scale, 16f * scale)
-                        }
-                        baseHeights.forEach { h ->
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .height(h.coerceIn(6f, 34f).dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (isCancelHovered) Color(0xFFFF5555) else Color(0xFF00E5FF))
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = when {
-                        isTranscribing -> "请稍等片刻，文字即将呈现"
-                        isCancelHovered -> "释放后将直接丢弃本次录音"
-                        else -> "💡 向上滑动手指可取消语音录制"
-                    },
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.8f)
-                )
-            }
-        }
-    }
-}
-
-/**
- * 带着 🎙️ 图标的语音转写交互胶囊按钮（底层由 SttCoordinator 自动调度云端 / 本地离线 / 系统语音）
- */
-@Composable
-fun VoiceInputButton(
-    targetField: SttTargetField,
+fun BoxScope.NeonDinoVoiceIslandOverlay(
+    voiceController: LogCreateVoiceFormController,
     sttCoordinator: SttCoordinator,
-    onAppendText: (SttTargetField, String) -> Unit,
-    onHudStateChange: (active: Boolean, recording: Boolean, transcribing: Boolean, cancel: Boolean) -> Unit,
-    onPressStart: ((SttTargetField) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    val sttUiState by sttCoordinator.uiState.collectAsStateWithLifecycle()
 
-    // 若用户在设置菜单关闭了语音输入总开关，直接隐藏麦克风按钮
+    val themeColors = LocalAppColors.current
+    val palette = remember(themeColors) { buildVoiceIslandPalette(themeColors) }
+
+    val sttUiState by sttCoordinator.uiState.collectAsStateWithLifecycle()
+    val liveAmplitude by sttCoordinator.liveAmplitudeFlow.collectAsStateWithLifecycle()
+
     if (!sttUiState.isFeatureEnabled) {
         return
     }
 
-    var isRecording by remember { mutableStateOf(false) }
-    var isTranscribing by remember { mutableStateOf(false) }
-    var isCancelHovered by remember { mutableStateOf(false) }
+    val activeTargetField = voiceController.activeTargetField
+    val targetSelectorExpanded = voiceController.targetSelectorExpanded
 
+    var mode by remember { mutableStateOf(VoiceIslandMode.IDLE) }
+    var hoverTarget by remember { mutableStateOf(VoiceHoverTarget.NONE) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var lockedSessionTarget by remember { mutableStateOf(activeTargetField) }
+
+    val currentTargetRef by rememberUpdatedState(activeTargetField)
+
+    // 展开目标选择器时支持系统返回键分层优先收起
+    BackHandler(enabled = targetSelectorExpanded) {
+        voiceController.targetSelectorExpanded = false
+    }
+
+    // 录音计时秒表
+    val isTimerRunning = mode == VoiceIslandMode.PRESSING_WARMUP ||
+        mode == VoiceIslandMode.HOLD_TALKING ||
+        mode == VoiceIslandMode.LOCKED_HANDS_FREE
+
+    LaunchedEffect(isTimerRunning) {
+        if (isTimerRunning) {
+            elapsedSeconds = 0
+            while (true) {
+                delay(1000L)
+                elapsedSeconds += 1
+            }
+        } else {
+            elapsedSeconds = 0
+        }
+    }
+
+    // 页面退出时兜底清理活跃录音会话
     DisposableEffect(Unit) {
         onDispose {
-            if (isRecording) {
-                scope.launch {
-                    sttCoordinator.cancelSession()
-                }
+            voiceController.targetSelectorExpanded = false
+            scope.launch {
+                sttCoordinator.cancelSession()
             }
         }
     }
@@ -172,158 +137,337 @@ fun VoiceInputButton(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            Toast.makeText(context, "已获取麦克风权限，请长按按钮开始说话～", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已获取麦克风权限，轻点或按住即可说话～", Toast.LENGTH_SHORT).show()
         } else {
-            Log.w("VoiceInputButton", "RECORD_AUDIO permission denied by user")
-            Toast.makeText(context, "语音功能需要麦克风录音权限哦！", Toast.LENGTH_SHORT).show()
+            SttUiLog.w("VoiceIsland", "RECORD_AUDIO permission denied by user")
+            Toast.makeText(context, "语音输入需要麦克风录音权限哦！", Toast.LENGTH_SHORT).show()
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = when {
-            isTranscribing -> Color(0xFF1E2A38)
-            isRecording && isCancelHovered -> Color(0xFF8B0000)
-            isRecording -> Color(0xFFD32F2F)
-            else -> Color(0xFF2A2D3E)
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isRecording) Color(0xFFFF5555) else Color(0xFF3F445D)
-        ),
-        modifier = modifier.pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    if (isTranscribing) continue
+    fun cancelActiveVoiceSession() {
+        scope.launch {
+            SttUiLog.i("VoiceIsland", "Voice session cancelled by user")
+            sttCoordinator.cancelSession()
+            hoverTarget = VoiceHoverTarget.NONE
+            mode = VoiceIslandMode.IDLE
+        }
+    }
 
-                    onPressStart?.invoke(targetField)
-
-                    val hasPerm = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.RECORD_AUDIO
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (!hasPerm) {
-                        Log.i("VoiceInputButton", "Requesting RECORD_AUDIO permission...")
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        continue
-                    }
-
-                    // 异步启动选定的 STT 会话
-                    isCancelHovered = false
-                    var sessionStarted = false
-                    scope.launch {
-                        when (sttCoordinator.startSession()) {
-                            SttStartOutcome.STARTED -> {
-                                sessionStarted = true
-                                isRecording = true
-                                onHudStateChange(true, true, false, false)
+    fun finishAndTranscribeSession(targetFieldForSession: SttTargetField) {
+        scope.launch {
+            hoverTarget = VoiceHoverTarget.NONE
+            mode = VoiceIslandMode.TRANSCRIBING
+            try {
+                val outcome = sttCoordinator.stopAndTranscribe()
+                withContext(Dispatchers.Main) {
+                    outcome.onSuccess { res ->
+                        val rawText = res.text.trim()
+                        val cleanText = rawText.replace(Regex("^[?。.,！!？\\s]+$"), "")
+                        if (cleanText.isNotBlank()) {
+                            voiceController.appendVoiceText(targetFieldForSession, rawText)
+                            if (res.fallbackNotice != null) {
+                                Toast.makeText(context, res.fallbackNotice, Toast.LENGTH_LONG).show()
                             }
-                            SttStartOutcome.NO_AVAILABLE_ENGINE -> {
-                                Toast.makeText(
-                                    context,
-                                    "当前未配置可用语音引擎，请前往「设置 → 语音识别设置」下载启用离线模型",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            SttStartOutcome.FEATURE_DISABLED -> {}
-                            SttStartOutcome.DEVICE_START_FAILED -> {
-                                Toast.makeText(context, "无法启动录音或语音服务", Toast.LENGTH_SHORT).show()
-                            }
+                        } else {
+                            val msg = res.fallbackNotice ?: "没听清，再说一次试试吧～"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure { err ->
+                        if (err is TooShortAudioException) {
+                            Toast.makeText(context, "说话时间太短啦，轻点可免提长录、按住可对讲哦～", Toast.LENGTH_SHORT).show()
+                        } else {
+                            SttUiLog.e("VoiceIsland", "STT failed: ${err.message}", err)
+                            Toast.makeText(context, "语音识别失败: ${err.message}", Toast.LENGTH_SHORT).show()
                         }
                     }
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    mode = VoiceIslandMode.IDLE
+                }
+            }
+        }
+    }
 
-                    var isCancelled = false
-                    val startY = down.position.y
+    // 仅贴合底部边缘渲染，绝不覆盖上方表单内容区
+    Box(
+        modifier = modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding(),
+        contentAlignment = Alignment.BottomEnd
+    ) {
+        // 展开态：底部居中的主题恐龙语音岛与上方空间双靶心（← 左滑免提 | ↑ 上滑取消）
+        AnimatedVisibility(
+            visible = mode != VoiceIslandMode.IDLE,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AnimatedVisibility(
+                    visible = mode == VoiceIslandMode.HOLD_TALKING,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 3 }),
+                    exit = fadeOut()
+                ) {
+                    VoiceSpatialTargetsRow(
+                        hoverTarget = hoverTarget,
+                        palette = palette
+                    )
+                }
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val pointerChange = event.changes.firstOrNull { it.id == down.id }
-                        if (pointerChange == null || !pointerChange.pressed) {
-                            break
-                        }
-                        pointerChange.consume()
-
-                        val dragDistanceY: Float = pointerChange.position.y - startY
-                        val currentCancelled = dragDistanceY < -200.0f
-                        if (isCancelHovered != currentCancelled && (isRecording || sessionStarted)) {
-                            isCancelHovered = currentCancelled
-                            onHudStateChange(true, true, false, currentCancelled)
-                        }
-                        isCancelled = currentCancelled
+                ExpandedVoiceIslandBar(
+                    mode = mode,
+                    activeTarget = lockedSessionTarget,
+                    hoverTarget = hoverTarget,
+                    palette = palette,
+                    amplitude = liveAmplitude,
+                    elapsedSeconds = elapsedSeconds,
+                    onCancelLocked = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        cancelActiveVoiceSession()
+                    },
+                    onFinishLocked = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        finishAndTranscribeSession(lockedSessionTarget)
                     }
+                )
+            }
+        }
 
-                    scope.launch {
-                        if (!isRecording && !sessionStarted) {
-                            sttCoordinator.cancelSession()
-                            onHudStateChange(false, false, false, false)
-                            return@launch
-                        }
+        // 待命态：右下角双拼撞色灵动胶囊 + 正上方独立悬浮选择小舱（0 横向跳变）
+        if (mode == VoiceIslandMode.IDLE ||
+            mode == VoiceIslandMode.PRESSING_WARMUP ||
+            mode == VoiceIslandMode.HOLD_TALKING
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier
+                    .padding(end = 18.dp, bottom = 14.dp)
+                    .onGloballyPositioned { coords ->
+                        voiceController.selectorSafeBoundsInRoot = coords.boundsInRoot()
+                    }
+                    .alpha(if (mode == VoiceIslandMode.IDLE) 1f else 0f)
+            ) {
+                FloatingTargetPickerBubble(
+                    visible = targetSelectorExpanded && mode == VoiceIslandMode.IDLE,
+                    activeTarget = activeTargetField,
+                    palette = palette,
+                    onSelectTarget = { selected ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        voiceController.selectTargetSilently(selected)
+                    },
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
 
-                        isRecording = false
-                        if (isCancelled) {
-                            Log.i("VoiceInputButton", "STT recording cancelled by swipe-up")
-                            sttCoordinator.cancelSession()
-                            onHudStateChange(false, false, false, false)
-                            return@launch
-                        }
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = palette.islandBg,
+                    border = BorderStroke(1.5.dp, palette.islandBorder),
+                    shadowElevation = 10.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        SilentTargetFieldTrigger(
+                            activeTarget = activeTargetField,
+                            expanded = targetSelectorExpanded,
+                            palette = palette,
+                            onToggleExpand = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                voiceController.targetSelectorExpanded = !targetSelectorExpanded
+                            }
+                        )
 
-                        isTranscribing = true
-                        onHudStateChange(true, false, true, false)
+                        // 右侧实心高亮宝石触发键（0ms 热启动 + 轻点免提 / 长按对讲双模手势）
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = palette.actionPillBg,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .padding(vertical = 4.dp)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        if (mode != VoiceIslandMode.IDLE) {
+                                            return@awaitEachGesture
+                                        }
+                                        down.consume()
 
-                        try {
-                            val outcome = sttCoordinator.stopAndTranscribe()
-                            withContext(Dispatchers.Main) {
-                                outcome.onSuccess { res ->
-                                    val rawText = res.text.trim()
-                                    val cleanText = rawText.replace(Regex("^[?。.,！!？\\s]+$"), "")
-                                    if (cleanText.isNotBlank()) {
-                                        onAppendText(targetField, rawText)
-                                        val toastMsg = res.fallbackNotice ?: "✨ 语音转换成功！"
-                                        val duration = if (res.fallbackNotice != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-                                        Toast.makeText(context, toastMsg, duration).show()
-                                    } else {
-                                        val toastMsg = res.fallbackNotice ?: "没听清，请长按说话再试一次哦～"
-                                        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
-                                    }
-                                }.onFailure { err ->
-                                    if (err is TooShortAudioException) {
-                                        Toast.makeText(context, err.message ?: "说话时间太短啦，请长按说话哦～", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Log.e("VoiceInputButton", "STT failed: ${err.message}", err)
-                                        Toast.makeText(context, "语音识别失败: ${err.message}", Toast.LENGTH_SHORT).show()
+                                        // 1. 先锁存原文本框光标位置，再释放焦点并收起软键盘（保证后续再点同一文本框能正常重唤输入法）
+                                        voiceController.targetSelectorExpanded = false
+                                        val sessionTarget = currentTargetRef
+                                        lockedSessionTarget = sessionTarget
+                                        voiceController.captureLatch(sessionTarget)
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+
+                                        // 2. 校验麦克风录音权限
+                                        val hasPerm = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasPerm) {
+                                            SttUiLog.i("VoiceIsland", "Requesting RECORD_AUDIO permission")
+                                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            return@awaitEachGesture
+                                        }
+
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val downTimeMs = System.currentTimeMillis()
+                                        hoverTarget = VoiceHoverTarget.NONE
+                                        mode = VoiceIslandMode.PRESSING_WARMUP
+
+                                        var startOutcome: SttStartOutcome? = null
+                                        var gestureReleased = false
+                                        var releaseIntent = GestureReleaseIntent.NONE
+
+                                        val startJob = scope.launch {
+                                            val outcome = sttCoordinator.startSession()
+                                            startOutcome = outcome
+                                            when (outcome) {
+                                                SttStartOutcome.STARTED -> {
+                                                    if (gestureReleased) {
+                                                        when (releaseIntent) {
+                                                            GestureReleaseIntent.CANCEL -> cancelActiveVoiceSession()
+                                                            GestureReleaseIntent.STOP_AND_TRANSCRIBE -> {
+                                                                finishAndTranscribeSession(sessionTarget)
+                                                            }
+                                                            GestureReleaseIntent.LOCK_HANDS_FREE,
+                                                            GestureReleaseIntent.NONE -> {
+                                                                mode = VoiceIslandMode.LOCKED_HANDS_FREE
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                SttStartOutcome.NO_AVAILABLE_ENGINE -> {
+                                                    mode = VoiceIslandMode.IDLE
+                                                    Toast.makeText(
+                                                        context,
+                                                        "当前未配置可用语音引擎，请前往「设置 → 语音识别设置」下载启用离线模型",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                                SttStartOutcome.FEATURE_DISABLED -> {
+                                                    mode = VoiceIslandMode.IDLE
+                                                }
+                                                SttStartOutcome.DEVICE_START_FAILED -> {
+                                                    mode = VoiceIslandMode.IDLE
+                                                    Toast.makeText(context, "无法启动录音或语音服务", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+
+                                        val warmupJob = scope.launch {
+                                            delay(250L)
+                                            if (!gestureReleased && mode == VoiceIslandMode.PRESSING_WARMUP) {
+                                                mode = VoiceIslandMode.HOLD_TALKING
+                                            }
+                                        }
+
+                                        var totalDragPx = Offset.Zero
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null || !change.pressed) {
+                                                break
+                                            }
+                                            totalDragPx += change.positionChange()
+                                            change.consume()
+
+                                            val dragDpX = with(density) { totalDragPx.x.toDp().value }
+                                            val dragDpY = with(density) { totalDragPx.y.toDp().value }
+
+                                            if (mode == VoiceIslandMode.PRESSING_WARMUP &&
+                                                (dragDpY < -34f || dragDpX <= -34f)
+                                            ) {
+                                                mode = VoiceIslandMode.HOLD_TALKING
+                                            }
+
+                                            val detectedHover = when {
+                                                dragDpX <= -44f && dragDpY > -95f -> VoiceHoverTarget.LOCK
+                                                dragDpY < -46f -> VoiceHoverTarget.CANCEL
+                                                else -> VoiceHoverTarget.NONE
+                                            }
+                                            if (detectedHover != hoverTarget) {
+                                                hoverTarget = detectedHover
+                                                if (detectedHover != VoiceHoverTarget.NONE) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                            }
+                                        }
+
+                                        gestureReleased = true
+                                        warmupJob.cancel()
+
+                                        val pressDurationMs = System.currentTimeMillis() - downTimeMs
+                                        val totalDragDpX = with(density) { totalDragPx.x.toDp().value }
+                                        val totalDragDpY = with(density) { totalDragPx.y.toDp().value }
+                                        val totalMoveDp = hypot(totalDragDpX, totalDragDpY)
+
+                                        if (startOutcome != null && startOutcome != SttStartOutcome.STARTED) {
+                                            startJob.cancel()
+                                            hoverTarget = VoiceHoverTarget.NONE
+                                            mode = VoiceIslandMode.IDLE
+                                            return@awaitEachGesture
+                                        }
+
+                                        when {
+                                            hoverTarget == VoiceHoverTarget.CANCEL -> {
+                                                releaseIntent = GestureReleaseIntent.CANCEL
+                                                if (startOutcome == SttStartOutcome.STARTED) {
+                                                    cancelActiveVoiceSession()
+                                                } else {
+                                                    mode = VoiceIslandMode.IDLE
+                                                }
+                                            }
+
+                                            hoverTarget == VoiceHoverTarget.LOCK ||
+                                                (pressDurationMs < 250L && totalMoveDp < 18f) -> {
+                                                releaseIntent = GestureReleaseIntent.LOCK_HANDS_FREE
+                                                hoverTarget = VoiceHoverTarget.NONE
+                                                mode = VoiceIslandMode.LOCKED_HANDS_FREE
+                                            }
+
+                                            else -> {
+                                                releaseIntent = GestureReleaseIntent.STOP_AND_TRANSCRIBE
+                                                if (startOutcome == SttStartOutcome.STARTED) {
+                                                    finishAndTranscribeSession(sessionTarget)
+                                                } else {
+                                                    mode = VoiceIslandMode.TRANSCRIBING
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                        } finally {
-                            withContext(Dispatchers.Main) {
-                                isTranscribing = false
-                                onHudStateChange(false, false, false, false)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                            ) {
+                                Text(text = "🎙️", fontSize = 13.sp)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "说话",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.onActionPill
+                                )
                             }
                         }
                     }
                 }
             }
-        }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "🎙️", fontSize = 13.sp)
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = when {
-                    isTranscribing -> "识别中..."
-                    isRecording -> "松开结束"
-                    else -> "按住说话"
-                },
-                fontSize = 12.sp,
-                color = if (isRecording) Color.White else Color(0xFFB0BEC5),
-                fontWeight = if (isRecording) FontWeight.Bold else FontWeight.Normal
-            )
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import com.example.dinoroar.data.local.StorageDirs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -28,7 +29,7 @@ class AudioRecorder @Inject constructor(
             return null
         }
 
-        val cacheDir = context.cacheDir
+        val cacheDir = StorageDirs.userMediaCacheDir(context)
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val audioFile = File(cacheDir, "REC_$timeStamp.m4a")
         currentOutputFile = audioFile

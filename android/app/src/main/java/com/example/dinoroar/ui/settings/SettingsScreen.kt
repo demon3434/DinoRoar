@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.network.DualEndpointProbeDecision
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.theme.LocalAppColors
@@ -50,6 +52,7 @@ enum class SettingMenuState {
 @Composable
 fun SettingsScreen(
     nsdHelper: NsdHelper,
+    connectionManager: ConnectionManager,
     securePrefs: SecurePrefs,
     repository: DataRepository,
     apiService: DinoApiService,
@@ -59,6 +62,12 @@ fun SettingsScreen(
     onNavigateToEditPattern: () -> Unit,
     onLogout: () -> Unit,
     onDisconnect: () -> Unit,
+    onConfirmServerSwitchReset: suspend (
+        intranetUrl: String,
+        extranetUrl: String,
+        preferredUrl: String,
+        probeDecision: DualEndpointProbeDecision?
+    ) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -311,13 +320,18 @@ fun SettingsScreen(
                         ServerAddressSettingsSection(
                             securePrefs = securePrefs,
                             nsdHelper = nsdHelper,
+                            connectionManager = connectionManager,
+                            repository = repository,
+                            coroutineScope = coroutineScope,
                             textPrimary = textPrimary,
                             textSecondary = textSecondary,
                             neonBlue = neonBlue,
                             neonGreen = neonGreen,
                             neonAmber = neonAmber,
+                            neonRed = neonRed,
                             cardBg = cardBg,
-                            onSaveComplete = { menuState = SettingMenuState.MAIN }
+                            onSaveComplete = { menuState = SettingMenuState.MAIN },
+                            onConfirmServerSwitchReset = onConfirmServerSwitchReset
                         )
                     }
 

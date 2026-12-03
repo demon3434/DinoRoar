@@ -34,7 +34,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.geometry.Offset
-import com.example.dinoroar.ui.person.DinoColorPalette
+import com.example.dinoroar.theme.DinoColorPalette
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

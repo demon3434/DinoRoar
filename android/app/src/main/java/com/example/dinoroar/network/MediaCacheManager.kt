@@ -90,4 +90,27 @@ object MediaCacheManager {
             .setUpstreamDataSourceFactory(defaultDataSourceFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
+
+    /**
+     * 安全清空 ExoPlayer 本地媒体分片缓存。
+     *
+     * 基于已初始化的 [SimpleCache] 逐个 key 调用 [SimpleCache.removeResource]，
+     * 避免直接物理删目录导致与正在读写的缓存索引锁冲突。
+     */
+    @Synchronized
+    fun clearCache(context: Context) {
+        val cache = try {
+            getCache(context)
+        } catch (e: Exception) {
+            android.util.Log.w("MediaCacheManager", "clearCache 初始化缓存实例失败，跳过清理", e)
+            return
+        }
+        try {
+            cache.keys.toList().forEach { key ->
+                cache.removeResource(key)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("MediaCacheManager", "clearCache 逐项释放媒体缓存资源失败", e)
+        }
+    }
 }

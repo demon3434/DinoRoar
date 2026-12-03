@@ -34,6 +34,9 @@ class Settings(BaseSettings):
 
 
 
+    # 服务实例指纹 (留空时自动在 data_dir/.server_instance_id 生成并持久化唯一 UUID)
+    server_instance_id: str = ""
+
     # Uploads Dir
     upload_dir: str = "./uploads"
 

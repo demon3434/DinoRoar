@@ -44,6 +44,7 @@ data class DinoInfo(
 @Composable
 fun NineGridLockScreen(
     correctPattern: String, // e.g. "2,2,4"
+    securePrefs: com.example.dinoroar.data.local.SecurePrefs,
     syncManager: com.example.dinoroar.data.sync.SyncManager? = null,
     onUnlockSuccess: () -> Unit,
     onBackToGame: () -> Unit,
@@ -51,7 +52,6 @@ fun NineGridLockScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    val securePrefs = remember { com.example.dinoroar.data.local.SecurePrefs(context) }
 
     // 强行拦截手势与物理返回事件，彻底禁止物理返回退栈绕过密码保护
     BackHandler(enabled = true) {

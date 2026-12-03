@@ -8,6 +8,7 @@ import com.example.dinoroar.data.local.LogEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.LogPersonCrossRef
 import com.example.dinoroar.data.local.PersonCategoryEntity
+import com.example.dinoroar.network.StickerConfigCache
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -49,30 +50,24 @@ class MainScreenViewModel(
         list.filter { !it.isDeleted && !it.logUuid.isNullOrBlank() }.groupBy { it.logUuid!! }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    // 3.2 贴纸配置映射与服务器基准 URL (避免卡片内重复反序列化)
-    private val _stickerConfigMap = MutableStateFlow(parseStickerConfig(securePrefs?.stickerConfigCache.orEmpty()))
-    val stickerConfigMap: StateFlow<Map<String, String>> = _stickerConfigMap.asStateFlow()
-    val serverBaseUrl: String = securePrefs?.serverUrl?.removeSuffix("/").orEmpty()
+    // 3.2 贴纸配置映射与服务器基准 URL（响应式订阅 SecurePrefs StateFlow，切线/切服即时生效）
+    val stickerConfigMap: StateFlow<Map<String, String>> = (securePrefs?.stickerConfigCacheFlow ?: flowOf(""))
+        .map { StickerConfigCache.parseStickerConfigMap(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = StickerConfigCache.parseStickerConfigMap(securePrefs?.stickerConfigCache.orEmpty())
+        )
 
-    fun refreshStickerConfig() {
-        _stickerConfigMap.value = parseStickerConfig(securePrefs?.stickerConfigCache.orEmpty())
-    }
+    val serverBaseUrl: StateFlow<String> = (securePrefs?.serverUrlFlow ?: flowOf(null))
+        .map { it?.trim()?.removeSuffix("/").orEmpty() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = securePrefs?.serverUrl?.trim()?.removeSuffix("/").orEmpty()
+        )
 
-    private companion object {
-        fun parseStickerConfig(cacheStr: String): Map<String, String> {
-            if (cacheStr.isBlank()) return emptyMap()
-            val map = mutableMapOf<String, String>()
-            cacheStr.split(",").filter { it.isNotBlank() }.forEach { item ->
-                val parts = item.split(":")
-                if (parts.size >= 2) {
-                    val id = parts[0].trim()
-                    val url = parts.subList(1, parts.size).joinToString(":")
-                    map[id] = url
-                }
-            }
-            return map
-        }
-    }
+    fun refreshStickerConfig() = Unit
 
     private data class LogFilters(
         val persons: Set<String>,

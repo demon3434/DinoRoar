@@ -4,43 +4,62 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.dinoroar.CategorySelectorState
 import com.example.dinoroar.data.DataRepository
-import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.sync.SyncManager
+import com.example.dinoroar.ui.person.components.PersonActionConfirmDialog
+import com.example.dinoroar.ui.person.components.PersonColorDotSelector
+import com.example.dinoroar.ui.person.components.PersonNameAbbrevFields
+import com.example.dinoroar.ui.person.components.PersonRelationField
+import com.example.dinoroar.utils.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.UUID
-
-import androidx.compose.runtime.saveable.rememberSaveable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,11 +76,9 @@ fun PersonEditScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    // Query states
     val allCategories by repository.allCategories.collectAsStateWithLifecycle(initialValue = emptyList())
     val deletedCategories by repository.deletedCategories.collectAsStateWithLifecycle(initialValue = emptyList())
-    
-    // Form States with rememberSaveable to survive navigation
+
     var personName by rememberSaveable { mutableStateOf("") }
     var personAbbrev by rememberSaveable { mutableStateOf("") }
     var personRelation by rememberSaveable { mutableStateOf("") }
@@ -72,7 +89,6 @@ fun PersonEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var hasLoadedInitial by rememberSaveable { mutableStateOf(false) }
 
-    // 1. 仅在初次进入生命周期时，从数据库加载数据并初始化表单状态
     LaunchedEffect(personUuid, defaultCategoryUuid) {
         if (!hasLoadedInitial) {
             if (personUuid != "NEW") {
@@ -93,31 +109,22 @@ fun PersonEditScreen(
         }
     }
 
-    // 2. 持续追踪并恢复 existingPerson 实体，不受 hasLoadedInitial 限制
-    // 确保在页面导航返回重建时，能安全恢复 existingPerson 状态而不破坏用户已填写的表单输入
+    // 独立持续追踪 existingPerson，防止从分类选择器返回重建时丢失原有实体
     LaunchedEffect(personUuid) {
         if (personUuid != "NEW") {
             existingPerson = repository.getPersonByUuid(personUuid)
         }
     }
 
-    val relationSuggestions = listOf("好朋友", "普通同学", "老师", "家长", "邻居")
-
-    // macOS Finder tags colors
-    val macOSColorMap = mapOf(
-        "red" to Color(0xFFFF3B30),
-        "orange" to Color(0xFFFF9500),
-        "yellow" to Color(0xFFFFCC00),
-        "green" to Color(0xFF34C759),
-        "blue" to Color(0xFF007AFF),
-        "purple" to Color(0xFFAF52DE),
-        "gray" to Color(0xFF8E8E93)
-    )
-
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isNewMode) "新增关系人" else if (isTemp) "🌟 临时路人转正" else "编辑人物属性", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = if (isNewMode) "新增关系人" else if (isTemp) "🌟 临时路人转正" else "编辑人物属性",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -152,85 +159,50 @@ fun PersonEditScreen(
                 }
             }
 
-            // Name & Abbreviation Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OutlinedTextField(
-                        value = personName,
-                        onValueChange = {
-                            personName = it
-                            personAbbrev = PinyinUtils.getAbbreviation(it)
-                        },
-                        label = { Text("姓名") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = personAbbrev,
-                        onValueChange = { personAbbrev = it },
-                        label = { Text("拼音首字母缩写") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // Relationship & Suggestions Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = personRelation,
-                        onValueChange = { personRelation = it },
-                        label = { Text("关系描述") },
-                        placeholder = { Text("例如: 爸爸, 英语老师, 同桌") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text("常用快捷推荐:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        relationSuggestions.forEach { suggestion ->
-                            val isChosen = personRelation == suggestion
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isChosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    .border(1.dp, if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-                                    .clickable { personRelation = suggestion }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = suggestion,
-                                    fontSize = 11.sp,
-                                    color = if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Category Selection (Click to jump to separate screen)
+            // 姓名与拼音缩写卡片
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
-                        RoundedCornerShape(16.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    PersonNameAbbrevFields(
+                        name = personName,
+                        abbrev = personAbbrev,
+                        onNameChange = { personName = it },
+                        onAbbrevChange = { personAbbrev = it },
+                        abbrevLabel = "拼音首字母缩写",
+                        spacing = 14.dp
                     )
+                }
+            }
+
+            // 关系描述与快捷推荐卡片
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PersonRelationField(
+                        relation = personRelation,
+                        onRelationChange = { personRelation = it },
+                        labelText = "关系描述",
+                        placeholderText = "例如: 爸爸, 英语老师, 同桌",
+                        suggestionTitle = "常用快捷推荐:",
+                        highlightSelected = true
+                    )
+                }
+            }
+
+            // 所属分类卡片
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -244,33 +216,22 @@ fun PersonEditScreen(
                             activeCat.name
                         } else {
                             val deletedCat = deletedCategories.find { it.uuid == personCategoryUuid }
-                            if (deletedCat != null) {
-                                "${deletedCat.name} (已停用)"
-                            } else {
-                                "无分类"
-                            }
+                            if (deletedCat != null) "${deletedCat.name} (已停用)" else "无分类"
                         }
                     }
 
-
                     Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                        ),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable {
-                                com.example.dinoroar.CategorySelectorState.onCategorySelected = { uuid, _ ->
+                                CategorySelectorState.onCategorySelected = { uuid, _ ->
                                     personCategoryUuid = uuid
                                 }
                                 onNavigateToCategorySelect(personCategoryUuid)
                             }
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.15f),
-                                RoundedCornerShape(12.dp)
-                            )
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
                     ) {
                         Row(
                             modifier = Modifier
@@ -290,87 +251,48 @@ fun PersonEditScreen(
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "点击修改",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Text(text = "点击修改", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "➔",
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Text(text = "➔", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
             }
 
-            // macOS Finder Circle tag selectors
+            // macOS Finder 圆形标色卡片
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("高亮色彩标签 (仿 macOS 标色):", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                    ) {
-                        macOSColorMap.forEach { (tag, color) ->
-                            val isSelected = personColor == tag
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) color.copy(alpha = 0.15f) else Color.Transparent)
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.dp,
-                                        color = if (isSelected) color else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { personColor = tag },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                // Inner solid circle
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .shadow(1.dp, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "checked",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        "高亮色彩标签 (仿 macOS 标色):",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    PersonColorDotSelector(
+                        selectedColor = personColor,
+                        onSelectColor = { personColor = it }
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Bottom Actions Row (All buttons in ONE single row!)
+            // 底部单行操作按钮组
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Disable/Enable button (Only show if in edit mode)
                 if (!isNewMode) {
                     val isCurrentlyDeleted = existingPerson?.isDeleted == true
                     Button(
-                        onClick = { 
+                        onClick = {
                             if (isCurrentlyDeleted) {
                                 coroutineScope.launch {
                                     existingPerson?.let { p ->
@@ -384,7 +306,7 @@ fun PersonEditScreen(
                                     }
                                 }
                             } else {
-                                showDeleteConfirm = true 
+                                showDeleteConfirm = true
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -413,15 +335,11 @@ fun PersonEditScreen(
                             return@Button
                         }
                         coroutineScope.launch {
-                            val timeStamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date())
-                            
-                            // 校验如果分类为空，但分类列表有数据，默认选择第一个分类
                             var targetCategoryUuid = personCategoryUuid
                             if (targetCategoryUuid == null && allCategories.isNotEmpty()) {
-                                targetCategoryUuid = allCategories.firstOrNull { !it.isDeleted }?.uuid 
+                                targetCategoryUuid = allCategories.firstOrNull { !it.isDeleted }?.uuid
                                     ?: allCategories.firstOrNull()?.uuid
                             }
-
                             if (targetCategoryUuid == null) {
                                 Toast.makeText(context, "请先创建人物分类！所有正式关系人必须落座分类。", Toast.LENGTH_LONG).show()
                                 return@launch
@@ -430,7 +348,7 @@ fun PersonEditScreen(
                             val activePersons = repository.getAllActivePersons()
                             val personsInCategory = activePersons.filter { it.categoryUuid == targetCategoryUuid && !it.isDeleted }
                             val maxSort = if (personsInCategory.isEmpty()) -1 else personsInCategory.maxOf { it.sortOrder }
-                            
+
                             val p = existingPerson?.copy(
                                 name = personName.trim(),
                                 abbreviation = personAbbrev.uppercase(Locale.US),
@@ -438,7 +356,7 @@ fun PersonEditScreen(
                                 categoryUuid = targetCategoryUuid,
                                 sortOrder = if (existingPerson?.isTemporary == true) (maxSort + 1) else (existingPerson?.sortOrder ?: (maxSort + 1)),
                                 colorTag = personColor,
-                                isTemporary = false, // 转正/新建正式
+                                isTemporary = false,
                                 isSynced = false
                             ) ?: PersonEntity(
                                 uuid = UUID.randomUUID().toString(),
@@ -449,7 +367,7 @@ fun PersonEditScreen(
                                 sortOrder = maxSort + 1,
                                 colorTag = personColor,
                                 isTemporary = false,
-                                createdAt = timeStamp,
+                                createdAt = DateUtils.nowIsoLocal(),
                                 isDeleted = false,
                                 isSynced = false
                             )
@@ -470,33 +388,21 @@ fun PersonEditScreen(
         }
     }
 
-    // Disable Confirmation Dialog
     if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("确认停用该关系人？", fontWeight = FontWeight.Bold) },
-            text = { Text("停用后，他们将不再出现在选择名单中。您以前的日记记录依然会挂着他们的名字标签，且您可以随时在“已停用名单”中恢复他们。") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        coroutineScope.launch {
-                            existingPerson?.let {
-                                repository.softDeletePerson(it.uuid)
-                                Toast.makeText(context, "人物已停用", Toast.LENGTH_SHORT).show()
-                                launch(Dispatchers.IO) { syncManager.sync() }
-                                onNavigateBack()
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("确认停用")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showDeleteConfirm = false }) {
-                    Text("取消")
+        PersonActionConfirmDialog(
+            title = "确认停用该关系人？",
+            message = "停用后，他们将不再出现在选择名单中。您以前的日记记录依然会挂着他们的名字标签，且您可以随时在“已停用名单”中恢复他们。",
+            confirmText = "确认停用",
+            onDismiss = { showDeleteConfirm = false },
+            onConfirm = {
+                showDeleteConfirm = false
+                coroutineScope.launch {
+                    existingPerson?.let {
+                        repository.softDeletePerson(it.uuid)
+                        Toast.makeText(context, "人物已停用", Toast.LENGTH_SHORT).show()
+                        launch(Dispatchers.IO) { syncManager.sync() }
+                        onNavigateBack()
+                    }
                 }
             }
         )

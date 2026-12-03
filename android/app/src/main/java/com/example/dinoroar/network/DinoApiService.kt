@@ -8,6 +8,15 @@ import retrofit2.Response
 import retrofit2.http.*
 
 @Serializable
+data class HealthCheckResponse(
+    val status: String = "ok",
+    val app: String? = null,
+    val server_id: String? = null,
+    val mdns_active: Boolean = false,
+    val advertised_address: String? = null
+)
+
+@Serializable
 data class TokenResponse(
     val access_token: String,
     val token_type: String
@@ -150,6 +159,9 @@ data class DinoConfigDto(
 )
 
 interface DinoApiService {
+    @GET("api/health")
+    suspend fun getHealth(): HealthCheckResponse
+
     @GET("api/dino/config")
     suspend fun getDinoConfig(): List<DinoConfigDto>
 

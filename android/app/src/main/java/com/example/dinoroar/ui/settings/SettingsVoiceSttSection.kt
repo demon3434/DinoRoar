@@ -15,6 +15,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.dinoroar.stt.SttDownloadUiEvent
+import com.example.dinoroar.stt.SttModelDownloadHelper
 import com.example.dinoroar.stt.SttModelItemUi
 import com.example.dinoroar.stt.SttModelManager
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +43,24 @@ fun VoiceSttSettingsSection(
         sttModelManager.refreshServerStatus(forceRefresh = true)
     }
 
+    // 订阅单例后台下载完成 / 取消 / 失败事件反馈
+    LaunchedEffect(sttModelManager) {
+        sttModelManager.downloadEvents.collect { evt ->
+            when (evt) {
+                is SttDownloadUiEvent.Completed -> {
+                    val tip = if (evt.isUpdate) "${evt.modelName} 已更新至最新版本！" else "${evt.modelName} 下载并启用成功！"
+                    Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                }
+                is SttDownloadUiEvent.Cancelled -> {
+                    Toast.makeText(context, "已取消下载并清理临时缓存文件", Toast.LENGTH_SHORT).show()
+                }
+                is SttDownloadUiEvent.Failed -> {
+                    Toast.makeText(context, "下载失败: ${evt.reason}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     // 1. 顶部全局启停开关卡片
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -63,7 +83,7 @@ fun VoiceSttSettingsSection(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "关闭后将隐藏写日记页面的麦克风按钮，并立即释放已加载的语音模型内存",
+                        text = "关闭后将隐藏写日记页面的语音灵动岛，并立即释放已加载的语音模型内存",
                         color = textSecondary,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace
@@ -158,7 +178,7 @@ fun VoiceSttSettingsSection(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
-                    StatusTag(
+                    VoiceSttStatusTag(
                         text = if (uiState.serverStt.online) "在线就绪" else "暂不可达",
                         color = if (uiState.serverStt.online) neonGreen else neonAmber
                     )
@@ -182,7 +202,9 @@ fun VoiceSttSettingsSection(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isServerSelected) neonGreen.copy(alpha = 0.25f) else neonBlue
                     ),
-                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
                 ) {
                     Text(
                         text = if (isServerSelected) "✓ 当前启用中" else "切换使用服务器识别",
@@ -195,197 +217,103 @@ fun VoiceSttSettingsSection(
         }
     }
 
-    // 3. 手机本地中文离线模型列表
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "📱 手机本地离线模型（极速 · 断网可用）",
-            color = neonAmber,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-        if (uiState.models.any { !it.availableOnServer && it.serverStatus != "downloading" }) {
-            TextButton(
-                onClick = {
-                    coroutineScope.launch {
-                        sttModelManager.triggerServerModelSync()
-                            .onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
-                            .onFailure { e -> Toast.makeText(context, "同步触发失败: ${e.message}", Toast.LENGTH_SHORT).show() }
-                    }
-                },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-            ) {
-                Text("通知基地拉取", color = neonBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    // 3. 手机本地中文离线模型列表与存储透明看板
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "📱 手机本地离线模型（极速 · 断网可用）",
+                color = neonAmber,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            if (uiState.models.any { !it.availableOnServer && it.serverStatus != "downloading" }) {
+                TextButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            sttModelManager.triggerServerModelSync()
+                                .onSuccess { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                .onFailure { e -> Toast.makeText(context, "同步触发失败: ${e.message}", Toast.LENGTH_SHORT).show() }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text("通知基地拉取", color = neonBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+
+        // 存储空间占用与一键巡检残留栏
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val diskText = SttModelDownloadHelper.formatStorageSize(uiState.totalLocalDiskBytes)
+            Text(
+                text = "💾 本地模型目录占用: $diskText",
+                color = textSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            if (uiState.downloadingModelId == null) {
+                TextButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            val freed = sttModelManager.cleanupResidualsIfIdle()
+                            sttModelManager.reloadLocalState()
+                            val msg = if (freed > 0L) {
+                                "已清理 ${SttModelDownloadHelper.formatStorageSize(freed)} 未完成的残留临时文件"
+                            } else {
+                                "检查完毕，手机本地无任何残留临时文件"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text("🧹 检查残留", color = neonBlue, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                }
             }
         }
     }
 
     uiState.models.forEach { model ->
-        val isActive = uiState.effectiveEngineId == model.id
-        val isDownloadingThis = uiState.downloadingModelId == model.id
-        val sizeDesc = when {
-            model.localSizeBytes > 0 -> "${model.localSizeBytes / (1024 * 1024)} MB · 已下载至手机本地"
-            model.serverSizeBytes > 0 -> "${model.serverSizeBytes / (1024 * 1024)} MB · 可从服务器高速下载"
-            model.serverStatus == "downloading" -> "约 ${model.approxSizeMb} MB · 服务器正在后台缓存 (${model.serverDownloadProgress}%)"
-            model.serverStatus == "failed" -> "约 ${model.approxSizeMb} MB · 服务器拉取失败，可点右上角重试"
-            else -> "约 ${model.approxSizeMb} MB · 待服务器准备模型归档"
-        }
-
-        Card(
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(
-                width = if (isActive) 1.5.dp else 1.dp,
-                color = if (isActive) neonGreen else textSecondary.copy(alpha = 0.2f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = model.name,
-                        color = textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    if (model.hasUpdate) {
-                        StatusTag(text = "有新版本", color = neonAmber)
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    StatusTag(
-                        text = model.badge.ifBlank { "离线中文" },
-                        color = if (model.recommended) neonAmber else neonBlue
-                    )
+        LocalSttModelItemCard(
+            model = model,
+            isActive = uiState.effectiveEngineId == model.id,
+            isDownloadingThis = uiState.downloadingModelId == model.id,
+            anyModelDownloading = uiState.downloadingModelId != null,
+            downloadProgress = uiState.downloadProgress,
+            downloadStageText = uiState.downloadStageText,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            neonBlue = neonBlue,
+            neonGreen = neonGreen,
+            neonAmber = neonAmber,
+            neonRed = neonRed,
+            cardBg = cardBg,
+            onActivate = {
+                coroutineScope.launch {
+                    sttModelManager.selectEngine(model.id)
+                    Toast.makeText(context, "已启用本地模型：${model.name}", Toast.LENGTH_SHORT).show()
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = model.description,
-                    color = textSecondary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = sizeDesc,
-                    color = if (model.isDownloadedLocally) neonGreen else textSecondary.copy(alpha = 0.85f),
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-
-                if (isDownloadingThis) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { uiState.downloadProgress },
-                        color = neonBlue,
-                        trackColor = textSecondary.copy(alpha = 0.2f),
-                        modifier = Modifier.fillMaxWidth().height(6.dp)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${uiState.downloadStageText} ${(uiState.downloadProgress * 100).toInt()}%",
-                        color = neonBlue,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    if (model.isDownloadedLocally) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                enabled = !isActive && uiState.downloadingModelId == null,
-                                onClick = {
-                                    coroutineScope.launch {
-                                        sttModelManager.selectEngine(model.id)
-                                        Toast.makeText(context, "已启用本地模型：${model.name}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isActive) neonGreen.copy(alpha = 0.25f) else neonBlue
-                                ),
-                                modifier = Modifier.weight(1f).height(40.dp)
-                            ) {
-                                Text(
-                                    text = if (isActive) "✓ 当前启用中" else "切换启用",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            if (model.hasUpdate) {
-                                Button(
-                                    enabled = uiState.downloadingModelId == null,
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            sttModelManager.downloadAndActivateModel(model)
-                                                .onSuccess {
-                                                    Toast.makeText(context, "${model.name} 已更新至最新版本！", Toast.LENGTH_SHORT).show()
-                                                }
-                                                .onFailure { err ->
-                                                    Toast.makeText(context, "更新失败: ${err.message}", Toast.LENGTH_LONG).show()
-                                                }
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    Text("⬆ 更新", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            OutlinedButton(
-                                enabled = uiState.downloadingModelId == null,
-                                onClick = { pendingDeleteModel = model },
-                                border = BorderStroke(1.dp, neonRed.copy(alpha = 0.7f)),
-                                modifier = Modifier.height(40.dp)
-                            ) {
-                                Text("清理缓存", color = neonRed, fontSize = 12.sp)
-                            }
-                        }
-                    } else {
-                        Button(
-                            enabled = model.availableOnServer && uiState.downloadingModelId == null,
-                            onClick = {
-                                coroutineScope.launch {
-                                    sttModelManager.downloadAndActivateModel(model)
-                                        .onSuccess {
-                                            Toast.makeText(context, "${model.name} 下载并启用成功！", Toast.LENGTH_SHORT).show()
-                                        }
-                                        .onFailure { err ->
-                                            Toast.makeText(context, "下载失败: ${err.message}", Toast.LENGTH_LONG).show()
-                                        }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = neonBlue),
-                            modifier = Modifier.fillMaxWidth().height(40.dp)
-                        ) {
-                            val btnLabel = when {
-                                model.availableOnServer -> "⬇ 从服务器下载并启用"
-                                model.serverStatus == "downloading" -> "服务器正在缓存 (${model.serverDownloadProgress}%)..."
-                                else -> "服务器暂未就绪该模型"
-                            }
-                            Text(btnLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
+            },
+            onStartDownload = { isUpdate ->
+                sttModelManager.startModelDownload(model, isUpdate = isUpdate)
+            },
+            onCancelDownload = {
+                sttModelManager.cancelCurrentDownload()
+            },
+            onRequestDelete = { pendingDeleteModel = model }
+        )
     }
 
-    // 4. 免下载兜底：Android 系统自带语音识别（带国产手机兼容性预检保护）
+    // 4. 免下载兜底：Android 系统自带语音识别
     Text(
         text = "🤖 系统免下载兜底",
         color = neonAmber,
@@ -418,7 +346,7 @@ fun VoiceSttSettingsSection(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
-                StatusTag(
+                VoiceSttStatusTag(
                     text = if (isSysSupported) "免下载" else "系统不支持",
                     color = if (isSysSupported) neonBlue else textSecondary
                 )
@@ -446,7 +374,9 @@ fun VoiceSttSettingsSection(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isSysActive) neonGreen.copy(alpha = 0.25f) else neonBlue
                 ),
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
             ) {
                 val sysBtnText = when {
                     !isSysSupported -> "当前手机系统不支持此服务"
@@ -469,7 +399,7 @@ fun VoiceSttSettingsSection(
             text = {
                 val mb = (target.localSizeBytes / (1024 * 1024)).coerceAtLeast(1)
                 Text(
-                    "确定从手机删除「${target.name}」（约 $mb MB）吗？删除后可随时在局域网内从服务器重新下载。",
+                    "确定从手机删除「${target.name}」（约 $mb MB）吗？删除后可随时重新从服务器下载。",
                     color = textSecondary,
                     fontSize = 13.sp
                 )
@@ -496,22 +426,3 @@ fun VoiceSttSettingsSection(
         )
     }
 }
-
-@Composable
-private fun StatusTag(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = color.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f))
-    ) {
-        Text(
-            text = text,
-            color = color,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-        )
-    }
-}
-

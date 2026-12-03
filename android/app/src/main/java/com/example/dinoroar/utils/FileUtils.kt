@@ -5,14 +5,42 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.example.dinoroar.data.local.StorageDirs
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.Locale
 import kotlin.math.roundToInt
 
 object FileUtils {
     private const val TAG = "FileUtils"
+
+    /**
+     * 格式化文件字节数为人类可读字符串（B / KB / MB / GB）。
+     *
+     * @param bytes    文件字节大小
+     * @param decimals 小数保留位数（默认 1 位；设置页统计使用 2 位）
+     */
+    fun formatFileSize(bytes: Long, decimals: Int = 1): String {
+        val safeDecimals = decimals.coerceAtLeast(0)
+        if (bytes <= 0L) {
+            return if (safeDecimals >= 2) "0.00 B" else "0 B"
+        }
+        if (bytes < 1024L) {
+            return "$bytes B"
+        }
+        val kb = bytes / 1024.0
+        if (kb < 1024.0) {
+            return String.format(Locale.US, "%.${safeDecimals}f KB", kb)
+        }
+        val mb = kb / 1024.0
+        if (mb < 1024.0) {
+            return String.format(Locale.US, "%.${safeDecimals}f MB", mb)
+        }
+        val gb = mb / 1024.0
+        return String.format(Locale.US, "%.${safeDecimals}f GB", gb)
+    }
 
     fun compressImage(context: Context, inputUri: Uri): File? {
         var inputStream: InputStream? = null
@@ -45,8 +73,8 @@ object FileUtils {
 
             if (bitmap == null) return null
 
-            // Write compressed file to cache
-            val cacheDir = context.cacheDir
+            // 压缩图片写入 L3 用户临时媒体隔离目录
+            val cacheDir = StorageDirs.userMediaCacheDir(context)
             val compressedFile = File(cacheDir, "IMG_${System.currentTimeMillis()}.jpg")
             val outputStream = FileOutputStream(compressedFile)
 

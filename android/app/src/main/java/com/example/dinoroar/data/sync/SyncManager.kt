@@ -4,9 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.dinoroar.data.local.DinoConfigDao
 import com.example.dinoroar.data.local.DinoConfigEntity
+import com.example.dinoroar.data.local.DinoDatabase
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.data.repository.CanvasRepository
 import com.example.dinoroar.network.DinoApiService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -24,13 +27,19 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.BackoffPolicy
 import androidx.work.WorkRequest
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
+import kotlin.coroutines.coroutineContext
 
 sealed interface SyncState {
     object Idle : SyncState
@@ -42,6 +51,7 @@ sealed interface SyncState {
 @Singleton
 class SyncManager @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val database: DinoDatabase,
     private val apiService: DinoApiService,
     private val securePrefs: SecurePrefs,
     private val dinoConfigDao: DinoConfigDao,
@@ -49,6 +59,8 @@ class SyncManager @Inject constructor(
     private val diaryLogSyncer: DiaryLogSyncer,
     private val attachmentFileSyncer: AttachmentFileSyncer,
     private val stickerAssetSyncer: StickerAssetSyncer,
+    private val canvasRepository: CanvasRepository,
+    private val syncSessionGate: SyncSessionGate,
     private val okHttpClient: okhttp3.OkHttpClient
 ) {
     private val TAG = "SyncManager"
@@ -62,6 +74,11 @@ class SyncManager @Inject constructor(
     private val triggerChannel = Channel<Unit>(Channel.CONFLATED)
     private val pendingRequests = mutableListOf<SyncRequest>()
     private val requestLock = Any()
+    private val pipelineMutex = Mutex()
+    @Volatile
+    private var isResetting: Boolean = false
+    @Volatile
+    private var activePipelineJob: Job? = null
     private var idleResetJob: Job? = null
 
     private val _syncState = MutableStateFlow<SyncState>(SyncState.Idle)
@@ -86,14 +103,42 @@ class SyncManager @Inject constructor(
                         }
                     } ?: break
 
+                    if (isResetting) {
+                        batch.forEach { req ->
+                            runCatching { req.deferred.complete(SyncState.Idle) }
+                        }
+                        continue
+                    }
+
                     val isManual = batch.any { it.isManual }
-                    val result = try {
-                        doSyncPipeline(isManual)
-                    } catch (t: Throwable) {
-                        Log.e(TAG, "Fatal error in sync consumer pipeline: ${t.message}", t)
-                        val err = SyncState.Error("同步遇到未预期异常: ${t.message ?: "未知错误"}")
-                        _syncState.value = err
-                        err
+                    var result: SyncState = SyncState.Idle
+                    pipelineMutex.withLock {
+                        if (isResetting) {
+                            result = SyncState.Idle
+                        } else {
+                            val job = coroutineScope.launch(start = CoroutineStart.LAZY) {
+                                result = try {
+                                    doSyncPipeline(isManual)
+                                } catch (ce: CancellationException) {
+                                    Log.i(TAG, "同步流水线已因会话重置被取消: ${ce.message}")
+                                    _syncState.value = SyncState.Idle
+                                    SyncState.Idle
+                                } catch (t: Throwable) {
+                                    Log.e(TAG, "Fatal error in sync consumer pipeline: ${t.message}", t)
+                                    val err = SyncState.Error("同步遇到未预期异常: ${t.message ?: "未知错误"}")
+                                    _syncState.value = err
+                                    err
+                                }
+                            }
+                            activePipelineJob = job
+                            if (isResetting) {
+                                job.cancel()
+                            } else {
+                                job.start()
+                                job.join()
+                            }
+                            activePipelineJob = null
+                        }
                     }
                     for (req in batch) {
                         try {
@@ -146,8 +191,10 @@ class SyncManager @Inject constructor(
     }
 
     suspend fun syncDinoConfig() = withContext(Dispatchers.IO) {
+        val sessionToken = syncSessionGate.captureToken()
         try {
             val serverConfigs = apiService.getDinoConfig()
+            syncSessionGate.ensureValid(sessionToken)
             val entities = serverConfigs.map { dto ->
                 DinoConfigEntity(
                     id = dto.id,
@@ -161,16 +208,21 @@ class SyncManager @Inject constructor(
                     isActive = dto.is_active
                 )
             }
-            dinoConfigDao.insertOrUpdateAll(entities)
+            database.withTransaction {
+                dinoConfigDao.deleteAll()
+                dinoConfigDao.insertOrUpdateAll(entities)
+            }
             Log.i(TAG, "Dinosaur configs synced successfully.")
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Dinosaur config synchronization failed: ${e.message}", e)
         }
     }
 
     suspend fun syncUserProfile(): Boolean = withContext(Dispatchers.IO) {
+        val sessionToken = syncSessionGate.captureToken()
         val token = securePrefs.token ?: return@withContext false
-        
+
         val primaryUrl = securePrefs.serverUrl
         val intranetUrl = securePrefs.intranetUrl
         val extranetUrl = securePrefs.extranetUrl
@@ -188,6 +240,8 @@ class SyncManager @Inject constructor(
             .build()
 
         for (baseUrl in urlsToTry) {
+            coroutineContext.ensureActive()
+            syncSessionGate.ensureValid(sessionToken)
             try {
                 val cleanUrl = baseUrl.removeSuffix("/")
                 val request = Request.Builder()
@@ -195,42 +249,55 @@ class SyncManager @Inject constructor(
                     .header("Authorization", "Bearer $token")
                     .build()
 
-                shortClient.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val bodyStr = response.body?.string() ?: ""
-                        if (bodyStr.contains("lock_pattern")) {
-                            val patternMatcher = java.util.regex.Pattern.compile("\"lock_pattern\"\\s*:\\s*\"([^\"]+)\"")
-                            val matcher = patternMatcher.matcher(bodyStr)
-                            if (matcher.find()) {
-                                val remotePattern = matcher.group(1)
-                                if (!remotePattern.isNullOrBlank()) {
-                                    if (securePrefs.serverUrl != baseUrl) {
-                                        Log.i(TAG, "Switching active serverUrl to working URL: $baseUrl")
-                                        securePrefs.serverUrl = baseUrl
-                                    }
-                                    val isPatternChanged = remotePattern != securePrefs.lockPattern
-                                    if (isPatternChanged) {
-                                        Log.i(TAG, "Lock pattern updated remotely: $remotePattern (was ${securePrefs.lockPattern})")
-                                        securePrefs.lockPattern = remotePattern
-                                        securePrefs.lockVersion = securePrefs.lockVersion + 1
-                                    }
-
-                                    if (bodyStr.contains("lock_reset_flag") && bodyStr.contains("default_requested")) {
-                                        try {
-                                            apiService.updateLockPattern(com.example.dinoroar.network.UserUpdateLock(lock_pattern = securePrefs.lockPattern))
-                                            Log.i(TAG, "Confirmed lock reset to server. lock_reset_flag cleared.")
-                                        } catch (e: Exception) {
-                                            Log.w(TAG, "Failed to confirm lock reset to server: ${e.message}")
+                val call = shortClient.newCall(request)
+                val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                    if (cause != null) call.cancel()
+                }
+                try {
+                    call.execute().use { response ->
+                        syncSessionGate.ensureValid(sessionToken)
+                        if (response.isSuccessful) {
+                            val bodyStr = response.body?.string() ?: ""
+                            if (bodyStr.contains("lock_pattern")) {
+                                val patternMatcher = java.util.regex.Pattern.compile("\"lock_pattern\"\\s*:\\s*\"([^\"]+)\"")
+                                val matcher = patternMatcher.matcher(bodyStr)
+                                if (matcher.find()) {
+                                    val remotePattern = matcher.group(1)
+                                    if (!remotePattern.isNullOrBlank()) {
+                                        syncSessionGate.ensureValid(sessionToken)
+                                        if (securePrefs.serverUrl != baseUrl) {
+                                            Log.i(TAG, "Switching active serverUrl to working URL: $baseUrl")
+                                            securePrefs.serverUrl = baseUrl
                                         }
-                                    }
+                                        val isPatternChanged = remotePattern != securePrefs.lockPattern
+                                        if (isPatternChanged) {
+                                            Log.i(TAG, "Lock pattern updated remotely: $remotePattern (was ${securePrefs.lockPattern})")
+                                            securePrefs.lockPattern = remotePattern
+                                            securePrefs.lockVersion = securePrefs.lockVersion + 1
+                                        }
 
-                                    return@withContext isPatternChanged
+                                        if (bodyStr.contains("lock_reset_flag") && bodyStr.contains("default_requested")) {
+                                            try {
+                                                syncSessionGate.ensureValid(sessionToken)
+                                                apiService.updateLockPattern(com.example.dinoroar.network.UserUpdateLock(lock_pattern = securePrefs.lockPattern))
+                                                Log.i(TAG, "Confirmed lock reset to server. lock_reset_flag cleared.")
+                                            } catch (e: Exception) {
+                                                if (e is CancellationException) throw e
+                                                Log.w(TAG, "Failed to confirm lock reset to server: ${e.message}")
+                                            }
+                                        }
+
+                                        return@withContext isPatternChanged
+                                    }
                                 }
                             }
                         }
                     }
+                } finally {
+                    cancelHandle?.dispose()
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.w(TAG, "syncUserProfile fast probe failed for $baseUrl: ${e.message}")
             }
         }
@@ -238,12 +305,52 @@ class SyncManager @Inject constructor(
     }
 
     /**
+     * 中断全部进行中的同步协程并挂起等待至空闲，防止清库过程发生旧响应异步回写。
+     */
+    suspend fun cancelAndAwaitIdle() {
+        try {
+            beginResetAndAwaitIdle()
+        } finally {
+            endReset()
+        }
+    }
+
+    internal suspend fun beginResetAndAwaitIdle() {
+        isResetting = true
+        syncSessionGate.advanceGeneration()
+        val dropped = synchronized(requestLock) {
+            val copy = ArrayList(pendingRequests)
+            pendingRequests.clear()
+            copy
+        }
+        dropped.forEach { req ->
+            runCatching { req.deferred.complete(SyncState.Idle) }
+        }
+        idleResetJob?.cancel()
+        activePipelineJob?.cancel()
+        pipelineMutex.withLock {
+            activePipelineJob?.join()
+        }
+        if (_syncState.value is SyncState.Syncing) {
+            _syncState.value = SyncState.Idle
+        }
+    }
+
+    internal fun endReset() {
+        isResetting = false
+    }
+
+    /**
      * 外部调用的统一同步入口：非阻塞发起、零竞态、绝对不丢更新
      * 所有并发触发自动合并批处理，每个调用方准确挂起等待当前批次执行完成并返回终态
      */
     suspend fun sync(isManual: Boolean = false): SyncState {
+        if (isResetting) {
+            return SyncState.Idle
+        }
         val deferred = CompletableDeferred<SyncState>()
         synchronized(requestLock) {
+            if (isResetting) return SyncState.Idle
             pendingRequests.add(SyncRequest(isManual, deferred))
         }
         triggerChannel.trySend(Unit)
@@ -252,6 +359,11 @@ class SyncManager @Inject constructor(
 
     private suspend fun doSyncPipeline(isManual: Boolean): SyncState = withContext(Dispatchers.IO) {
         idleResetJob?.cancel()
+        if (isResetting) {
+            _syncState.value = SyncState.Idle
+            return@withContext SyncState.Idle
+        }
+        val sessionToken = syncSessionGate.captureToken()
 
         if (securePrefs.token == null) {
             val err = "Cannot sync: User not authenticated."
@@ -272,22 +384,37 @@ class SyncManager @Inject constructor(
         _syncState.value = SyncState.Syncing
 
         try {
+            syncSessionGate.ensureValid(sessionToken)
             // 阶段0：用户个人信息与解锁序列拉取，配置与贴纸拉取
             syncUserProfile()
+            syncSessionGate.ensureValid(sessionToken)
             syncDinoConfig()
+            syncSessionGate.ensureValid(sessionToken)
             stickerAssetSyncer.syncStickerInventoryDown()
+            syncSessionGate.ensureValid(sessionToken)
+            try {
+                canvasRepository.syncCanvasesAndInventory()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.e(TAG, "Canvas sync failed gracefully in main pipeline: ${e.message}", e)
+            }
 
+            syncSessionGate.ensureValid(sessionToken)
             // 阶段1：关系人/分类同步（优雅降级内部消化，不腰斩主干数据）
             relationshipSyncer.syncRelationship()
 
+            syncSessionGate.ensureValid(sessionToken)
             // 阶段2：日志同步（受 Room withTransaction 事务保护）
             diaryLogSyncer.syncLogs(isManual)
 
+            syncSessionGate.ensureValid(sessionToken)
             // 阶段3：附件物理文件上传与MD5秒传同步
             val attachmentResult = attachmentFileSyncer.syncAttachments(isManual)
 
+            syncSessionGate.ensureValid(sessionToken)
             // 阶段4：贴纸与蛋能量库存资产同步上报
             stickerAssetSyncer.syncStickerInventoryUp()
+            syncSessionGate.ensureValid(sessionToken)
 
             if (!attachmentResult.isAllSuccess) {
                 val partialErrMsg = "日记已同步，但有 ${attachmentResult.failedCount} 个多媒体附件未能上传"
@@ -309,6 +436,8 @@ class SyncManager @Inject constructor(
             }
 
             SyncState.Success
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             val errMsg = "Sync exception: ${e.message ?: "Unknown error"}"
             Log.e(TAG, errMsg, e)

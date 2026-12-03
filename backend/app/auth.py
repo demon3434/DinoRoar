@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
 from .models import User
+from .services.server_identity import get_server_id
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
@@ -38,6 +39,7 @@ def get_password_hash(password: str) -> str:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
+    to_encode.setdefault("iss", get_server_id())
     if expires_delta:
         expire = datetime.utcnow() + expires_delta
     else:
@@ -62,6 +64,9 @@ async def get_current_user(
         raise credentials_exception
     try:
         payload = jwt.decode(resolved_token, settings.secret_key, algorithms=[settings.algorithm])
+        token_iss = payload.get("iss")
+        if token_iss is not None and token_iss != get_server_id():
+            raise credentials_exception
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
@@ -88,6 +93,9 @@ async def get_optional_current_user(
         return None
     try:
         payload = jwt.decode(resolved_token, settings.secret_key, algorithms=[settings.algorithm])
+        token_iss = payload.get("iss")
+        if token_iss is not None and token_iss != get_server_id():
+            return None
         username: str = payload.get("sub")
         if username is None:
             return None

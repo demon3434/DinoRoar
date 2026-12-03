@@ -15,17 +15,35 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 import com.example.dinoroar.data.local.SecurePrefs
+import kotlinx.coroutines.CancellationException
 
 @Singleton
 class RelationshipSyncer @Inject constructor(
     private val personDao: PersonDao,
     private val apiService: DinoApiService,
-    private val securePrefs: SecurePrefs
+    private val securePrefs: SecurePrefs,
+    private val syncSessionGate: SyncSessionGate
 ) {
-    private val TAG = "RelationshipSyncer"
+    companion object {
+        private const val TAG = "RelationshipSyncer"
+
+        /**
+         * 计算在云端已删除或转正清理、需在本地标记为软删的已同步人物集合（涵盖临时路人）。
+         */
+        internal fun findStaleLocalPersonsToSoftDelete(
+            localPersonsWithTemporary: List<PersonEntity>,
+            serverActiveUuids: Set<String>,
+            userId: String
+        ): List<PersonEntity> {
+            return localPersonsWithTemporary
+                .filter { it.isSynced && !serverActiveUuids.contains(it.uuid) }
+                .map { it.copy(isDeleted = true, isSynced = true, userId = userId) }
+        }
+    }
 
     suspend fun syncRelationship(): Boolean = withContext(Dispatchers.IO) {
-        val userId = securePrefs.currentUserId
+        val sessionToken = syncSessionGate.captureToken()
+        val userId = sessionToken.userId
         var isSuccess = true
         // ==================== 阶段〇：同步关系人分类库 ====================
         Log.i(TAG, "Syncing person categories for user $userId...")
@@ -43,7 +61,8 @@ class RelationshipSyncer @Inject constructor(
         
         try {
             val activeServerCategories = apiService.syncCategories(categoryPayload)
-            
+            syncSessionGate.ensureValid(sessionToken)
+
             // 标记本地已上报分类已同步
             unsyncedCategories.forEach {
                 personDao.markCategorySynced(it.uuid)
@@ -72,6 +91,7 @@ class RelationshipSyncer @Inject constructor(
                 personDao.insertOrUpdateCategories(toDeleteCategories)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Category synchronization failed gracefully: ${e.message}", e)
             isSuccess = false
         }
@@ -97,7 +117,8 @@ class RelationshipSyncer @Inject constructor(
         
         try {
             val activeServerPersons = apiService.syncPersons(personPayload)
-            
+            syncSessionGate.ensureValid(sessionToken)
+
             // 标记本地人物已同步
             unsyncedPersons.forEach {
                 personDao.markSynced(it.uuid)
@@ -122,15 +143,19 @@ class RelationshipSyncer @Inject constructor(
             }
             personDao.insertOrUpdateAll(personEntities)
 
-            // 逻辑同步：若本地是活跃状态且已同步，但不在云端活跃人物列表中，我们将其设为已删除
+            // 逻辑同步：覆盖正式人物与临时路人全集；若本地已同步但云端已缺失（删除或转正合并），标记为已逻辑删除
             val serverPersonUuids = activeServerPersons.map { it.uuid }.toSet()
-            val allLocalPersons = personDao.getAllActivePersons(userId)
-            val toDeletePersons = allLocalPersons.filter { it.isSynced && !serverPersonUuids.contains(it.uuid) }
-                .map { it.copy(isDeleted = true, isSynced = true) }
+            val allLocalPersons = personDao.getAllPersonsWithTemporary(userId)
+            val toDeletePersons = findStaleLocalPersonsToSoftDelete(
+                localPersonsWithTemporary = allLocalPersons,
+                serverActiveUuids = serverPersonUuids,
+                userId = userId
+            )
             if (toDeletePersons.isNotEmpty()) {
                 personDao.insertOrUpdateAll(toDeletePersons)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Person synchronization failed gracefully: ${e.message}", e)
             isSuccess = false
         }

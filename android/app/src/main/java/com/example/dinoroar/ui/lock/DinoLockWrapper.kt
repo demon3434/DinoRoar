@@ -21,6 +21,7 @@ import com.example.dinoroar.data.sync.SyncManager
 fun DinoLockWrapper(
     securePrefs: SecurePrefs,
     syncManager: SyncManager? = null,
+    hostActivityDepth: Int = 1,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -30,8 +31,10 @@ fun DinoLockWrapper(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                if (ActivityStateTracker.isCameraActive || ActivityStateTracker.isExternalActivityActive) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ActivityStateTracker.consumeOneShotSystemExternalJump()
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                if (ActivityStateTracker.shouldSkipLockOnStop(hostDepth = hostActivityDepth)) {
                     return@LifecycleEventObserver
                 }
                 val activity = context as? Activity
@@ -57,6 +60,7 @@ fun DinoLockWrapper(
             if (showNineGrid || !securePrefs.isCamouflageEnabled) {
                 NineGridLockScreen(
                     correctPattern = securePrefs.lockPattern,
+                    securePrefs = securePrefs,
                     syncManager = syncManager,
                     onUnlockSuccess = {
                         isAppLocked = false

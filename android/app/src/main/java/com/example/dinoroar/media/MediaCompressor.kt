@@ -12,6 +12,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import com.example.dinoroar.data.local.StorageDirs
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
@@ -63,7 +64,7 @@ class MediaCompressor @Inject constructor(
     }
 
     fun compressVideo(inputUri: Uri, resolution: String): File? {
-        val cacheDir = context.cacheDir
+        val cacheDir = StorageDirs.userMediaCacheDir(context)
         val finalOutputFile = File(cacheDir, "VID_${System.currentTimeMillis()}.mp4")
 
         if (resolution == "original") {

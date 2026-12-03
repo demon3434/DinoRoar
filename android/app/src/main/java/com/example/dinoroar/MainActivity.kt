@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
   @Inject lateinit var mediaCompressor: MediaCompressor
   @Inject lateinit var sessionManager: com.example.dinoroar.network.SessionManager
   @Inject lateinit var networkRouteManager: com.example.dinoroar.network.NetworkRouteManager
+  @Inject lateinit var sessionResetCoordinator: com.example.dinoroar.data.sync.SessionResetCoordinator
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
             sttCoordinator = sttCoordinator,
             mediaCompressor = mediaCompressor,
             sessionManager = sessionManager,
+            sessionResetCoordinator = sessionResetCoordinator,
             onThemeChanged = { themeId = it }
           )
         }

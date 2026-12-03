@@ -40,8 +40,15 @@ data class SttUiState(
     val models: List<SttModelItemUi> = emptyList(),
     val downloadingModelId: String? = null,
     val downloadProgress: Float = 0f,
-    val downloadStageText: String = ""
+    val downloadStageText: String = "",
+    val totalLocalDiskBytes: Long = 0L
 )
+
+sealed interface SttDownloadUiEvent {
+    data class Completed(val modelName: String, val isUpdate: Boolean) : SttDownloadUiEvent
+    data class Cancelled(val modelName: String) : SttDownloadUiEvent
+    data class Failed(val modelName: String, val reason: String) : SttDownloadUiEvent
+}
 
 internal object SttArchiveHelper {
 
@@ -71,14 +78,19 @@ internal object SttArchiveHelper {
     )
 
     /**
-     * 带防目录穿越校验的 16KB 缓冲流式 ZIP 解压
+     * 带防目录穿越校验与取消中断响应的 16KB 缓冲流式 ZIP 解压
      */
-    fun extractZipSafely(zipFile: File, targetDir: File) {
+    fun extractZipSafely(
+        zipFile: File,
+        targetDir: File,
+        checkCancelled: (() -> Unit)? = null
+    ) {
         targetDir.mkdirs()
         val canonicalRoot = targetDir.canonicalPath + File.separator
         ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
             val buf = ByteArray(16 * 1024)
             while (true) {
+                checkCancelled?.invoke()
                 val entry = zis.nextEntry ?: break
                 val cleanName = File(entry.name).name
                 if (!entry.isDirectory && cleanName.isNotEmpty()) {
@@ -88,6 +100,7 @@ internal object SttArchiveHelper {
                     }
                     FileOutputStream(outFile).use { fos ->
                         while (true) {
+                            checkCancelled?.invoke()
                             val n = zis.read(buf)
                             if (n <= 0) break
                             fos.write(buf, 0, n)

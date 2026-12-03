@@ -14,11 +14,47 @@ import com.example.dinoroar.data.local.DinoConfigEntity
 import com.example.dinoroar.data.local.DinoConfigDao
 import com.example.dinoroar.data.local.SecurePrefs
 import androidx.room.withTransaction
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * 全维度本地未同步数据统计，用于退登、切服及换号覆盖前的防丢提示。
+ */
+data class UnsyncedDataSummary(
+    val activeLogsCount: Int = 0,
+    val pendingDeleteLogsCount: Int = 0,
+    val unsyncedAttachmentsCount: Int = 0,
+    val pendingDeleteAttachmentsCount: Int = 0,
+    val unsyncedPersonsCount: Int = 0,
+    val unsyncedCategoriesCount: Int = 0
+) {
+    val totalPendingCount: Int
+        get() = activeLogsCount +
+            pendingDeleteLogsCount +
+            unsyncedAttachmentsCount +
+            pendingDeleteAttachmentsCount +
+            unsyncedPersonsCount +
+            unsyncedCategoriesCount
+
+    val hasAnyUnsyncedData: Boolean
+        get() = totalPendingCount > 0
+
+    fun toDisplaySummary(): String {
+        val parts = mutableListOf<String>()
+        if (activeLogsCount > 0) parts.add("未上传日记 $activeLogsCount 篇")
+        if (pendingDeleteLogsCount > 0) parts.add("待同步删除日记 $pendingDeleteLogsCount 篇")
+        val totalAttachments = unsyncedAttachmentsCount + pendingDeleteAttachmentsCount
+        if (totalAttachments > 0) parts.add("待同步多媒体附件 $totalAttachments 个")
+        val totalRelations = unsyncedPersonsCount + unsyncedCategoriesCount
+        if (totalRelations > 0) parts.add("待同步人物/分组 $totalRelations 项")
+        return parts.joinToString("、")
+    }
+}
 
 interface DataRepository {
     val allLogs: Flow<List<LogEntity>>
@@ -63,6 +99,7 @@ interface DataRepository {
     suspend fun syncDinoConfig(dinoConfigs: List<DinoConfigEntity>)
     suspend fun clearAllData()
     suspend fun getUnsyncedLogsCount(): Int
+    suspend fun getUnsyncedDataSummary(): UnsyncedDataSummary
     suspend fun getLogCanvasByUuid(logUuid: String): com.example.dinoroar.data.local.LogCanvasEntity?
     fun getLogCanvasByUuidFlow(logUuid: String): Flow<com.example.dinoroar.data.local.LogCanvasEntity?>
     fun getCanvasImageUrlFlow(logUuid: String): Flow<String?>
@@ -266,18 +303,37 @@ class DefaultDataRepository @Inject constructor(
 
     override suspend fun syncDinoConfig(dinoConfigs: List<DinoConfigEntity>) {
         database.withTransaction {
+            dinoConfigDao.deleteAll()
             dinoConfigDao.insertOrUpdateAll(dinoConfigs)
         }
     }
 
     override suspend fun clearAllData() {
-        database.withTransaction {
-            database.clearAllTables()
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                database.clearAllTables()
+            }
         }
     }
 
     override suspend fun getUnsyncedLogsCount(): Int {
-        return logDao.getUnsyncedLogs(currentUserId).count { !it.isDeleted }
+        return withContext(Dispatchers.IO) {
+            logDao.countUnsyncedActiveLogs(currentUserId)
+        }
+    }
+
+    override suspend fun getUnsyncedDataSummary(): UnsyncedDataSummary {
+        return withContext(Dispatchers.IO) {
+            val userId = currentUserId
+            UnsyncedDataSummary(
+                activeLogsCount = logDao.countUnsyncedActiveLogs(userId),
+                pendingDeleteLogsCount = logDao.countPendingDeleteLogs(userId),
+                unsyncedAttachmentsCount = attachmentDao.countUnsyncedAttachments(userId),
+                pendingDeleteAttachmentsCount = attachmentDao.countPendingDeleteAttachments(userId),
+                unsyncedPersonsCount = personDao.countUnsyncedPersons(userId),
+                unsyncedCategoriesCount = personDao.countUnsyncedCategories(userId)
+            )
+        }
     }
 
     override suspend fun getLogCanvasByUuid(logUuid: String): com.example.dinoroar.data.local.LogCanvasEntity? {

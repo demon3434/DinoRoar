@@ -1,5 +1,6 @@
 package com.example.dinoroar.ui.sticker
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -24,10 +28,105 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.dinoroar.R
 import com.example.dinoroar.network.StickerConfigDto
+import com.example.dinoroar.ui.common.StickerCountBadge
+import com.example.dinoroar.ui.main.getStickerLocalResource
+
+private fun resolveStickerModelData(imageUrl: String, serverBaseUrl: String): Any {
+    val localRes = getStickerLocalResource(imageUrl)
+    if (localRes != null) return localRes
+    return if (imageUrl.startsWith("/static/")) serverBaseUrl + imageUrl else imageUrl
+}
 
 /**
- * 贴纸选择器的底部托盘，展示当前已选的贴纸列表，并支持滑轨查看、删除单张、清空及确定添加带回编辑页。
+ * 贴纸选择器网格单项卡片：展示贴纸缩略图、名称与右上角实时剩余库存角标。
+ * 强制校验单篇日记最多 6 张贴纸上限。
+ */
+@Composable
+fun StickerPickerGridCard(
+    sticker: StickerConfigDto,
+    currentCount: Int,
+    selectedCount: Int,
+    serverBaseUrl: String,
+    cardBg: Color,
+    neonGreen: Color,
+    textPrimary: Color,
+    textSecondary: Color,
+    modifier: Modifier = Modifier,
+    onAddSticker: (StickerConfigDto) -> Unit
+) {
+    val context = LocalContext.current
+    val isAvailable = currentCount > 0
+
+    Box(
+        modifier = modifier.padding(top = 6.dp, end = 6.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    1.dp,
+                    if (isAvailable) neonGreen.copy(alpha = 0.25f) else Color.Gray.copy(alpha = 0.15f),
+                    RoundedCornerShape(12.dp)
+                )
+                .clickable {
+                    if (!isAvailable) {
+                        Toast.makeText(context, "该贴纸暂无库存，请先前往贴纸商店兑换哦 🥚", Toast.LENGTH_SHORT).show()
+                    } else if (selectedCount >= 6) {
+                        Toast.makeText(context, "一次最多只能添加 6 张贴纸哦！", Toast.LENGTH_SHORT).show()
+                    } else {
+                        onAddSticker(sticker)
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(resolveStickerModelData(sticker.image_url, serverBaseUrl))
+                        .crossfade(true)
+                        .error(R.drawable.sticker_fallback_logo)
+                        .build(),
+                    contentDescription = sticker.name,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = if (!isAvailable) {
+                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                    } else null,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer(alpha = if (isAvailable) 1f else 0.4f)
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = sticker.name,
+                    color = if (isAvailable) textPrimary else textSecondary.copy(alpha = 0.6f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        StickerCountBadge(
+            count = currentCount,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 3.dp, y = (-3).dp)
+        )
+    }
+}
+
+/**
+ * 贴纸选择器的底部托盘，展示当前已选的贴纸列表（最多 6 张），支持单张移除、清空及确定添加带回编辑页。
  */
 @Composable
 fun StickerPickerBottomTray(
@@ -97,15 +196,11 @@ fun StickerPickerBottomTray(
                                 .border(1.dp, neonAmber.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                                 .padding(4.dp)
                         ) {
-                            val localRes = com.example.dinoroar.ui.main.getStickerLocalResource(sticker.image_url)
-                            val modelData: Any = if (localRes != null) localRes else {
-                                if (sticker.image_url.startsWith("/static/")) serverBaseUrl + sticker.image_url else sticker.image_url
-                            }
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalContext.current)
-                                    .data(modelData)
+                                    .data(resolveStickerModelData(sticker.image_url, serverBaseUrl))
                                     .crossfade(true)
-                                    .error(com.example.dinoroar.R.drawable.mood_triceratops)
+                                    .error(R.drawable.mood_triceratops)
                                     .build(),
                                 contentDescription = sticker.name,
                                 contentScale = ContentScale.Fit,

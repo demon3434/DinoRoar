@@ -9,6 +9,7 @@ import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.CheckMd5Payload
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -33,7 +34,8 @@ class AttachmentFileSyncer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val attachmentDao: AttachmentDao,
     private val apiService: DinoApiService,
-    private val securePrefs: SecurePrefs
+    private val securePrefs: SecurePrefs,
+    private val syncSessionGate: SyncSessionGate
 ) {
     private val TAG = "AttachmentFileSyncer"
 
@@ -45,13 +47,16 @@ class AttachmentFileSyncer @Inject constructor(
     }
 
     suspend fun syncAttachments(isManual: Boolean): AttachmentSyncResult = withContext(Dispatchers.IO) {
-        val userId = securePrefs.currentUserId
+        val sessionToken = syncSessionGate.captureToken()
+        val userId = sessionToken.userId
         // ==================== 阶段六：同步已删除的附件到云端 (物理删除) ====================
         try {
             val pendingDeletes = attachmentDao.getPendingDeleteAttachments(userId)
             for (att in pendingDeletes) {
+                syncSessionGate.ensureValid(sessionToken)
                 try {
                     val response = apiService.deleteAttachment(att.uuid)
+                    syncSessionGate.ensureValid(sessionToken)
                     if (response.isSuccessful || response.code() == 404) {
                         // 服务器已删除，或本身就不存在。现在可以物理删除本地文件并清理数据库了！
                         att.localFilePath?.let { path ->
@@ -66,10 +71,12 @@ class AttachmentFileSyncer @Inject constructor(
                         Log.e(TAG, "Server delete failed for ${att.uuid}: code=${response.code()}")
                     }
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     Log.e(TAG, "Failed to sync delete attachment ${att.uuid}: ${e.message}")
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Error processing pending deletes attachments: ${e.message}", e)
         }
 
@@ -132,6 +139,7 @@ class AttachmentFileSyncer @Inject constructor(
                         )
                         val downloadUrl = "api/attachments/download/${att.uuid}"
                         val checkResponse = apiService.checkMd5(checkPayload)
+                        syncSessionGate.ensureValid(sessionToken)
                         if (checkResponse.hit) {
                             Log.i(TAG, "MD5 hit! Fast attachment sync (秒传) successful for ${att.uuid}")
                             attachmentDao.markSyncedWithRemoteUrl(att.uuid, downloadUrl)
@@ -139,12 +147,14 @@ class AttachmentFileSyncer @Inject constructor(
                             successCount++
                         }
                     } catch (checkEx: Exception) {
+                        if (checkEx is CancellationException) throw checkEx
                         Log.w(TAG, "check-md5 lookup failed for ${att.uuid}, fallback to binary upload: ${checkEx.message}")
                     }
                 }
 
                 // 2. 秒传未命中，则进行实际物理二进制上传
                 if (!isUploaded) {
+                    syncSessionGate.ensureValid(sessionToken)
                     val downloadUrl = "api/attachments/download/${att.uuid}"
                     val fileBody = file.asRequestBody(att.mimeType.toMediaTypeOrNull())
                     val filePart = MultipartBody.Part.createFormData("file", att.fileName, fileBody)
@@ -154,12 +164,14 @@ class AttachmentFileSyncer @Inject constructor(
                     val titlePart = att.title?.toRequestBody("text/plain".toMediaTypeOrNull())
 
                     apiService.uploadAttachment(filePart, uuidPart, logUuidPart, titlePart)
+                    syncSessionGate.ensureValid(sessionToken)
                     
                     attachmentDao.markSyncedWithRemoteUrl(att.uuid, downloadUrl)
                     Log.i(TAG, "Uploaded attachment successfully: ${att.uuid}")
                     successCount++
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 failedCount++
                 Log.e(TAG, "Failed to upload/register attachment ${att.uuid}: ${e.message}")
             }

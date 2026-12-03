@@ -211,9 +211,9 @@ fun DiaryListTab(
                                     item(key = person.uuid) {
                                         val colorPair = remember(person.colorTag, person.isTemporary) {
                                             if (person.isTemporary) {
-                                                com.example.dinoroar.ui.person.DinoColorPalette.getColorByTag("gray")
+                                                com.example.dinoroar.theme.DinoColorPalette.getColorByTag("gray")
                                             } else {
-                                                com.example.dinoroar.ui.person.DinoColorPalette.getColorByTag(person.colorTag)
+                                                com.example.dinoroar.theme.DinoColorPalette.getColorByTag(person.colorTag)
                                             }
                                         }
                                         val labelText = if (!person.relationship.isNullOrEmpty()) {

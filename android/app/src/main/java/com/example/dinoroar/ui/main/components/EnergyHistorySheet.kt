@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.dinoroar.data.local.SecurePrefs
@@ -43,6 +45,7 @@ fun EnergyHistorySheet(
 ) {
     val appColors = LocalAppColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentServerUrl by securePrefs.serverUrlFlow.collectAsStateWithLifecycle()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -151,7 +154,7 @@ fun EnergyHistorySheet(
                     items(transactions, key = { it.id }) { tx ->
                         EnergyTransactionCard(
                             tx = tx,
-                            serverUrl = securePrefs.serverUrl ?: ""
+                            serverUrl = currentServerUrl.orEmpty()
                         )
                     }
                 }

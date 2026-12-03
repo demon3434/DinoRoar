@@ -7,6 +7,7 @@ from ..database import get_db
 from ..models import User
 from ..schemas import Token, UserResponse, UserCreate, UserUpdateLock
 from ..auth import verify_password, create_access_token, get_current_user
+from ..services.server_identity import get_server_id
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -34,7 +35,7 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    access_token = create_access_token(data={"sub": user.username})
+    access_token = create_access_token(data={"sub": user.username, "iss": get_server_id()})
     return {"access_token": access_token, "token_type": "bearer"}
 
 @router.get("/me", response_model=UserResponse)

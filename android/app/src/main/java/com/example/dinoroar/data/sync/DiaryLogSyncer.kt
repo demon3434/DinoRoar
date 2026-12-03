@@ -24,6 +24,7 @@ import com.example.dinoroar.data.local.LogCanvasDao
 import com.example.dinoroar.data.local.LogCanvasEntity
 import com.example.dinoroar.data.local.CanvasInstanceDao
 import com.example.dinoroar.data.local.CanvasInstanceEntity
+import kotlinx.coroutines.CancellationException
 
 @Singleton
 class DiaryLogSyncer @Inject constructor(
@@ -34,16 +35,58 @@ class DiaryLogSyncer @Inject constructor(
     private val logCanvasDao: LogCanvasDao,
     private val canvasInstanceDao: CanvasInstanceDao,
     private val apiService: DinoApiService,
-    private val securePrefs: SecurePrefs
+    private val securePrefs: SecurePrefs,
+    private val syncSessionGate: SyncSessionGate
 ) {
-    private val TAG = "DiaryLogSyncer"
+    companion object {
+        private const val TAG = "DiaryLogSyncer"
+
+        /**
+         * 计算日志下发画布实例缓存的更新实体：
+         * - 本地不存在时按服务端路径新建；
+         * - 本地已存在但 `imageUrl` 或 `aspectRatio` 发生变化时覆写校准，杜绝切服/更图后沿用旧路径。
+         */
+        internal fun resolveCanvasInstanceUpsert(
+            existing: CanvasInstanceEntity?,
+            canvasInstanceId: Int?,
+            serverImageUrl: String?,
+            serverAspectRatio: String,
+            createdAt: String
+        ): CanvasInstanceEntity? {
+            val cleanUrl = serverImageUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (canvasInstanceId == null) return null
+
+            return if (existing == null) {
+                CanvasInstanceEntity(
+                    id = canvasInstanceId,
+                    canvasSetId = 3001,
+                    aspectRatio = serverAspectRatio,
+                    imageUrl = cleanUrl,
+                    width = 1440,
+                    height = 720,
+                    isActive = true,
+                    isDeleted = false,
+                    createdAt = createdAt
+                )
+            } else if (existing.imageUrl != cleanUrl || existing.aspectRatio != serverAspectRatio) {
+                existing.copy(
+                    aspectRatio = serverAspectRatio,
+                    imageUrl = cleanUrl
+                )
+            } else {
+                null
+            }
+        }
+    }
 
     suspend fun syncLogs(isManual: Boolean): Set<String> = withContext(Dispatchers.IO) {
-        val userId = securePrefs.currentUserId
+        val sessionToken = syncSessionGate.captureToken()
+        val userId = sessionToken.userId
         // ==================== 阶段二：同步日志库 ====================
         Log.i(TAG, "Syncing log database for user $userId...")
         val unsyncedLocal = logDao.getUnsyncedLogs(userId)
-        
+
+        syncSessionGate.ensureValid(sessionToken)
         // 健壮性自愈：在本地将老数据中由于版本迁移遗留的空 updatedAt 字段自动订正
         database.withTransaction {
             unsyncedLocal.forEach {
@@ -82,9 +125,11 @@ class DiaryLogSyncer @Inject constructor(
         // 2. 发起日志同步请求
         val syncPayload = LogSyncPayload(logs = toSyncLogs, deleted_uuids = deletedUuids)
         val activeServerLogs = apiService.syncLogs(syncPayload)
+        syncSessionGate.ensureValid(sessionToken)
 
         // 3. 删除本地已成功上报的已删除日志及其关联关系（先物理删除附件，再清除数据库记录）
         healedUnsyncedLocal.forEach {
+            syncSessionGate.ensureValid(sessionToken)
             if (it.isDeleted) {
                 purgeLogAndAttachments(it.uuid)
             }
@@ -92,8 +137,9 @@ class DiaryLogSyncer @Inject constructor(
 
         // 4. 合并服务端日志（原子文档 LWW 规则：谁最新全量静默覆盖，0 弹窗打扰）
         val serverUuids = activeServerLogs.map { it.uuid }.toSet()
-        
+
         activeServerLogs.forEach { serverLog ->
+            syncSessionGate.ensureValid(sessionToken)
             val localLog = logDao.getLogByUuid(serverLog.uuid)
             
             if (localLog == null || localLog.isSynced) {
@@ -141,8 +187,10 @@ class DiaryLogSyncer @Inject constructor(
         }
 
         // 5. 层叠物理删除：删除本地不在服务端活跃列表中的日志
+        syncSessionGate.ensureValid(sessionToken)
         val allLocalLogs = logDao.getAllActiveLogs(userId)
         allLocalLogs.forEach { local ->
+            syncSessionGate.ensureValid(sessionToken)
             if (local.isSynced && !serverUuids.contains(local.uuid)) {
                 Log.i(TAG, "Cascading deletion for log: ${local.uuid}")
                 purgeLogAndAttachments(local.uuid)
@@ -201,22 +249,18 @@ class DiaryLogSyncer @Inject constructor(
 
         val canvasInstanceId = serverLog.canvas_instance_id
         val imageUrl = serverLog.canvas_image_url
-        val virtualInstance = if (canvasInstanceId != null && !imageUrl.isNullOrBlank()) {
-            val dbInstance = canvasInstanceDao.getInstanceById(canvasInstanceId)
-            if (dbInstance == null) {
-                CanvasInstanceEntity(
-                    id = canvasInstanceId,
-                    canvasSetId = 3001,
-                    aspectRatio = serverLog.canvas_aspect_ratio,
-                    imageUrl = imageUrl,
-                    width = 1440,
-                    height = 720,
-                    isActive = true,
-                    isDeleted = false,
-                    createdAt = serverLog.created_at
-                )
-            } else null
-        } else null
+        val existingInstance = if (canvasInstanceId != null && !imageUrl.isNullOrBlank()) {
+            canvasInstanceDao.getInstanceById(canvasInstanceId)
+        } else {
+            null
+        }
+        val canvasInstanceToUpsert = resolveCanvasInstanceUpsert(
+            existing = existingInstance,
+            canvasInstanceId = canvasInstanceId,
+            serverImageUrl = imageUrl,
+            serverAspectRatio = serverLog.canvas_aspect_ratio,
+            createdAt = serverLog.created_at
+        )
 
         val logCanvasEntity = LogCanvasEntity(
             logUuid = serverLog.uuid,
@@ -230,7 +274,7 @@ class DiaryLogSyncer @Inject constructor(
 
         database.withTransaction {
             logDao.insertOrUpdate(logEntity)
-            virtualInstance?.let { canvasInstanceDao.insertOrUpdateAll(listOf(it)) }
+            canvasInstanceToUpsert?.let { canvasInstanceDao.insertOrUpdateAll(listOf(it)) }
             logCanvasDao.insertOrUpdate(logCanvasEntity)
             logPersonDao.deleteCrossRefsForLog(serverLog.uuid)
             logPersonDao.insertCrossRefs(refs)
@@ -286,14 +330,16 @@ class DiaryLogSyncer @Inject constructor(
      * 自卫加固：若本地存在尚未同步上报的心血修改（!localLog.isSynced），绝不被陈旧的云端数据覆盖！
      */
     suspend fun fetchAndPersistLatestLog(uuid: String): Boolean = withContext(Dispatchers.IO) {
-        val userId = securePrefs.currentUserId
+        val sessionToken = syncSessionGate.captureToken()
+        val userId = sessionToken.userId
         val token = securePrefs.token ?: return@withContext false
         try {
             val localLog = logDao.getLogByUuid(uuid)
             val serverLog = apiService.getLogDetail(uuid)
+            syncSessionGate.ensureValid(sessionToken)
 
             if (localLog != null && !localLog.isSynced) {
-                val isServerReallyNewer = serverLog.version > localLog.version || 
+                val isServerReallyNewer = serverLog.version > localLog.version ||
                         serverLog.updated_at > localLog.updatedAt
 
                 if (!isServerReallyNewer) {
@@ -304,11 +350,13 @@ class DiaryLogSyncer @Inject constructor(
                 }
             }
 
+            syncSessionGate.ensureValid(sessionToken)
             persistServerLog(serverLog, userId)
             syncAttachmentsMetadata(serverLog, userId)
             Log.i(TAG, "Fetch-Before-Edit: Successfully fetched and persisted latest log $uuid (version ${serverLog.version}) from server.")
             true
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "Fetch-Before-Edit: Failed to fetch latest log $uuid from server, will fallback to local Room: ${e.message}")
             false
         }

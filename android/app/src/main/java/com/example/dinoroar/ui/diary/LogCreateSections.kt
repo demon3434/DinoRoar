@@ -1,37 +1,53 @@
 package com.example.dinoroar.ui.diary
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.style.TextAlign
 import com.example.dinoroar.data.local.PersonEntity
-import com.example.dinoroar.media.AudioRecorder
-import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.ui.main.StickerInfo
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import com.example.dinoroar.ui.person.components.PersonTagChip
 
 @Composable
 fun SectionHeaderTitle(
@@ -109,9 +125,7 @@ fun LogCreateMoodSection(
                     .background(Color.White.copy(alpha = 0.05f))
             )
             Spacer(modifier = Modifier.width(16.dp))
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 val parts = currentTitle.split(" ").filter { it.isNotBlank() }
                 val (moodPart, namePart) = parseMoodAndName(parts, currentTitle)
 
@@ -130,7 +144,6 @@ fun LogCreateMoodSection(
                     fontSize = 16.sp,
                     fontFamily = FontFamily.Monospace
                 )
-
 
                 if (currentSubtitle.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -208,297 +221,14 @@ fun LogCreatePersonSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             selectedPersons.forEach { person ->
-                val colorPair = remember(person.colorTag, person.isTemporary) {
-                    if (person.isTemporary) {
-                        com.example.dinoroar.ui.person.DinoColorPalette.getColorByTag("gray")
-                    } else {
-                        com.example.dinoroar.ui.person.DinoColorPalette.getColorByTag(person.colorTag)
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colorPair.bg)
-                        .border(1.dp, colorPair.text, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    val label = if (!person.relationship.isNullOrEmpty()) {
-                        "${person.name} (${person.relationship})"
-                    } else {
-                        person.name
-                    }
-                    Text(
-                        text = label,
-                        color = colorPair.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+                PersonTagChip(
+                    person = person,
+                    borderAlpha = 1.0f,
+                    horizontalPadding = 12.dp,
+                    verticalPadding = 6.dp
+                )
             }
         }
-    }
-}
-
-private data class VoiceInputLatch(
-    val buttonTargetField: SttTargetField,
-    val isFocusedTargetField: Boolean,
-    val cursorOffset: Int?
-)
-
-@Composable
-fun LogCreateFormSection(
-    title: String,
-    onTitleChange: (String) -> Unit,
-    content: String,
-    onContentChange: (String) -> Unit,
-    ownThoughts: String,
-    onOwnThoughtsChange: (String) -> Unit,
-    sttCoordinator: com.example.dinoroar.stt.SttCoordinator,
-    onHudStateChange: (active: Boolean, recording: Boolean, transcribing: Boolean, cancel: Boolean) -> Unit,
-    textPrimary: Color,
-    textSecondary: Color,
-    neonBlue: Color,
-    modifier: Modifier = Modifier
-) {
-    val titleFocusRequester = remember { FocusRequester() }
-    val contentFocusRequester = remember { FocusRequester() }
-    val ownThoughtsFocusRequester = remember { FocusRequester() }
-
-    var focusedField by remember { mutableStateOf<SttTargetField?>(null) }
-    var latchedVoiceInput by remember { mutableStateOf<VoiceInputLatch?>(null) }
-
-    var titleState by remember {
-        mutableStateOf(TextFieldValue(text = title, selection = TextRange(title.length)))
-    }
-    var contentState by remember {
-        mutableStateOf(TextFieldValue(text = content, selection = TextRange(content.length)))
-    }
-    var ownThoughtsState by remember {
-        mutableStateOf(TextFieldValue(text = ownThoughts, selection = TextRange(ownThoughts.length)))
-    }
-
-    LaunchedEffect(title) {
-        if (title != titleState.text) {
-            titleState = titleState.copy(text = title, selection = TextRange(title.length))
-        }
-    }
-    LaunchedEffect(content) {
-        if (content != contentState.text) {
-            contentState = contentState.copy(text = content, selection = TextRange(content.length))
-        }
-    }
-    LaunchedEffect(ownThoughts) {
-        if (ownThoughts != ownThoughtsState.text) {
-            ownThoughtsState = ownThoughtsState.copy(text = ownThoughts, selection = TextRange(ownThoughts.length))
-        }
-    }
-
-    fun handlePressStart(target: SttTargetField) {
-        val isSameFocused = (focusedField == target)
-        val offset = if (isSameFocused) {
-            when (target) {
-                SttTargetField.TITLE -> titleState.selection.min.coerceIn(0, titleState.text.length)
-                SttTargetField.CONTENT -> contentState.selection.min.coerceIn(0, contentState.text.length)
-                SttTargetField.OWN_THOUGHTS -> ownThoughtsState.selection.min.coerceIn(0, ownThoughtsState.text.length)
-            }
-        } else null
-
-        latchedVoiceInput = VoiceInputLatch(
-            buttonTargetField = target,
-            isFocusedTargetField = isSameFocused,
-            cursorOffset = offset
-        )
-    }
-
-    fun handleAppendText(target: SttTargetField, textToAppend: String) {
-        val latch = latchedVoiceInput
-        val shouldInsertAtCursor = (latch != null && latch.buttonTargetField == target && latch.isFocusedTargetField && latch.cursorOffset != null)
-
-        when (target) {
-            SttTargetField.TITLE -> {
-                val currentText = titleState.text
-                val (newText, newSelection) = if (shouldInsertAtCursor && latch != null && latch.cursorOffset != null) {
-                    val offset = latch.cursorOffset
-                    val updated = currentText.substring(0, offset) + textToAppend + currentText.substring(offset)
-                    Pair(updated, TextRange(offset + textToAppend.length))
-                } else {
-                    val updated = if (currentText.isBlank()) textToAppend else "$currentText $textToAppend"
-                    Pair(updated, TextRange(updated.length))
-                }
-                titleState = TextFieldValue(text = newText, selection = newSelection)
-                onTitleChange(newText)
-                try { titleFocusRequester.requestFocus() } catch (_: Exception) {}
-            }
-            SttTargetField.CONTENT -> {
-                val currentText = contentState.text
-                val (newText, newSelection) = if (shouldInsertAtCursor && latch != null && latch.cursorOffset != null) {
-                    val offset = latch.cursorOffset
-                    val updated = currentText.substring(0, offset) + textToAppend + currentText.substring(offset)
-                    Pair(updated, TextRange(offset + textToAppend.length))
-                } else {
-                    val updated = if (currentText.isBlank()) textToAppend else "$currentText\n$textToAppend"
-                    Pair(updated, TextRange(updated.length))
-                }
-                contentState = TextFieldValue(text = newText, selection = newSelection)
-                onContentChange(newText)
-                try { contentFocusRequester.requestFocus() } catch (_: Exception) {}
-            }
-            SttTargetField.OWN_THOUGHTS -> {
-                val currentText = ownThoughtsState.text
-                val (newText, newSelection) = if (shouldInsertAtCursor && latch != null && latch.cursorOffset != null) {
-                    val offset = latch.cursorOffset
-                    val updated = currentText.substring(0, offset) + textToAppend + currentText.substring(offset)
-                    Pair(updated, TextRange(offset + textToAppend.length))
-                } else {
-                    val updated = if (currentText.isBlank()) textToAppend else "$currentText\n$textToAppend"
-                    Pair(updated, TextRange(updated.length))
-                }
-                ownThoughtsState = TextFieldValue(text = newText, selection = newSelection)
-                onOwnThoughtsChange(newText)
-                try { ownThoughtsFocusRequester.requestFocus() } catch (_: Exception) {}
-            }
-        }
-        latchedVoiceInput = null
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        // 3. 日记标题 (必填)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeaderTitle(
-                title = "3. 日记标题",
-                isRequired = true,
-                textPrimary = textPrimary
-            )
-            VoiceInputButton(
-                targetField = SttTargetField.TITLE,
-                sttCoordinator = sttCoordinator,
-                onAppendText = ::handleAppendText,
-                onHudStateChange = onHudStateChange,
-                onPressStart = ::handlePressStart
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = titleState,
-            onValueChange = { newValue ->
-                titleState = newValue
-                onTitleChange(newValue.text)
-            },
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = textPrimary,
-                unfocusedTextColor = textPrimary,
-                focusedBorderColor = neonBlue,
-                unfocusedBorderColor = textSecondary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(titleFocusRequester)
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        focusedField = SttTargetField.TITLE
-                    } else if (focusedField == SttTargetField.TITLE) {
-                        focusedField = null
-                    }
-                }
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 4. 事情经过 (必填)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeaderTitle(
-                title = "4. 事情经过",
-                isRequired = true,
-                textPrimary = textPrimary
-            )
-            VoiceInputButton(
-                targetField = SttTargetField.CONTENT,
-                sttCoordinator = sttCoordinator,
-                onAppendText = ::handleAppendText,
-                onHudStateChange = onHudStateChange,
-                onPressStart = ::handlePressStart
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = contentState,
-            onValueChange = { newValue ->
-                contentState = newValue
-                onContentChange(newValue.text)
-            },
-            minLines = 3,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = textPrimary,
-                unfocusedTextColor = textPrimary,
-                focusedBorderColor = neonBlue,
-                unfocusedBorderColor = textSecondary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(contentFocusRequester)
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        focusedField = SttTargetField.CONTENT
-                    } else if (focusedField == SttTargetField.CONTENT) {
-                        focusedField = null
-                    }
-                }
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 5. 我的感想 (可选)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeaderTitle(
-                title = "5. 我的感想",
-                isRequired = false,
-                textPrimary = textPrimary
-            )
-            VoiceInputButton(
-                targetField = SttTargetField.OWN_THOUGHTS,
-                sttCoordinator = sttCoordinator,
-                onAppendText = ::handleAppendText,
-                onHudStateChange = onHudStateChange,
-                onPressStart = ::handlePressStart
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = ownThoughtsState,
-            onValueChange = { newValue ->
-                ownThoughtsState = newValue
-                onOwnThoughtsChange(newValue.text)
-            },
-            minLines = 2,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = textPrimary,
-                unfocusedTextColor = textPrimary,
-                focusedBorderColor = neonBlue,
-                unfocusedBorderColor = textSecondary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(ownThoughtsFocusRequester)
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused) {
-                        focusedField = SttTargetField.OWN_THOUGHTS
-                    } else if (focusedField == SttTargetField.OWN_THOUGHTS) {
-                        focusedField = null
-                    }
-                }
-        )
     }
 }
 
@@ -562,18 +292,18 @@ fun LogCreateStickerSection(
             val context = LocalContext.current
             Button(
                 onClick = {
-                    val connectivityManager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                    val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                     val activeNetwork = connectivityManager?.activeNetwork
                     val caps = connectivityManager?.getNetworkCapabilities(activeNetwork)
-                    val isConnected = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    val isConnected = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
                     if (isConnected) {
                         onSelectStickerClick()
                     } else {
-                        android.widget.Toast.makeText(
+                        Toast.makeText(
                             context,
                             "🌐 当前处于离线状态，无法获取贴纸持有数量，暂不支持添加贴纸",
-                            android.widget.Toast.LENGTH_LONG
+                            Toast.LENGTH_LONG
                         ).show()
                     }
                 },
@@ -616,7 +346,6 @@ fun LogCreateMediaSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Row 1: 图片
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -645,7 +374,6 @@ fun LogCreateMediaSection(
                 )
             }
 
-            // Row 2: 视频
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -674,7 +402,6 @@ fun LogCreateMediaSection(
                 )
             }
 
-            // Row 3: 音频
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)

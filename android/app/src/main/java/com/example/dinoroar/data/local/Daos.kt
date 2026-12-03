@@ -32,6 +32,12 @@ interface LogDao {
     @Query("SELECT * FROM logs WHERE (userId = :userId OR userId = '') AND isSynced = 0")
     suspend fun getUnsyncedLogs(userId: String): List<LogEntity>
 
+    @Query("SELECT COUNT(*) FROM logs WHERE (userId = :userId OR userId = '') AND isSynced = 0 AND isDeleted = 0")
+    suspend fun countUnsyncedActiveLogs(userId: String): Int
+
+    @Query("SELECT COUNT(*) FROM logs WHERE (userId = :userId OR userId = '') AND isSynced = 0 AND isDeleted = 1")
+    suspend fun countPendingDeleteLogs(userId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(log: LogEntity)
 
@@ -71,6 +77,12 @@ interface AttachmentDao {
 
     @Query("SELECT * FROM attachments WHERE (userId = :userId OR userId = '') AND isDeleted = 1 AND isSynced = 0")
     suspend fun getPendingDeleteAttachments(userId: String): List<AttachmentEntity>
+
+    @Query("SELECT COUNT(*) FROM attachments WHERE (userId = :userId OR userId = '') AND isSynced = 0 AND isDeleted = 0")
+    suspend fun countUnsyncedAttachments(userId: String): Int
+
+    @Query("SELECT COUNT(*) FROM attachments WHERE (userId = :userId OR userId = '') AND isDeleted = 1 AND isSynced = 0")
+    suspend fun countPendingDeleteAttachments(userId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(attachment: AttachmentEntity)
@@ -115,6 +127,9 @@ interface PersonDao {
     @Query("SELECT * FROM persons WHERE (userId = :userId OR userId = '') AND isSynced = 0")
     suspend fun getUnsyncedPersons(userId: String): List<PersonEntity>
 
+    @Query("SELECT COUNT(*) FROM persons WHERE (userId = :userId OR userId = '') AND isSynced = 0")
+    suspend fun countUnsyncedPersons(userId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(person: PersonEntity)
 
@@ -146,6 +161,9 @@ interface PersonDao {
 
     @Query("SELECT * FROM person_categories WHERE (userId = :userId OR userId = '') AND isSynced = 0")
     suspend fun getUnsyncedCategories(userId: String): List<PersonCategoryEntity>
+
+    @Query("SELECT COUNT(*) FROM person_categories WHERE (userId = :userId OR userId = '') AND isSynced = 0")
+    suspend fun countUnsyncedCategories(userId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateCategory(category: PersonCategoryEntity)
