@@ -13,7 +13,7 @@
     <script src="/static/js/chart.umd.min.js"></script>
     
     <!-- Split Static Stylesheet -->
-    <link rel="stylesheet" href="/static/css/dashboard.css?v=202607142306">
+    <link rel="stylesheet" href="/static/css/dashboard.css?v=20261203">
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -356,26 +356,39 @@
             window.location.href = '/login';
         }
  
-        // Custom Confirm
+        // Custom Confirm (同时支持遮罩防拖拽误触与 Escape 键关闭)
         async function showCustomConfirm(title, message, confirmText = "确认") {
             const modal = document.getElementById('confirmModal');
             document.getElementById('confirmModalTitle').textContent = title;
             document.getElementById('confirmModalMessage').textContent = message;
-            
+
             const confirmBtn = document.getElementById('confirmModalConfirmBtn');
+            const cancelBtn = document.getElementById('confirmModalCancelBtn');
             confirmBtn.textContent = confirmText;
-            
             modal.style.display = 'flex';
-            
+
             return new Promise((resolve) => {
+                let mouseDownOnBackdrop = false;
+                const onMouseDown = (e) => { mouseDownOnBackdrop = (e.target === modal); };
+                const onClick = (e) => {
+                    if (e.target === modal && mouseDownOnBackdrop) cleanup(false);
+                    mouseDownOnBackdrop = false;
+                };
+                const onKeyDown = (e) => { if (e.key === 'Escape') cleanup(false); };
                 const cleanup = (result) => {
                     modal.style.display = 'none';
-                    document.getElementById('confirmModalCancelBtn').onclick = null;
+                    cancelBtn.onclick = null;
                     confirmBtn.onclick = null;
+                    modal.removeEventListener('mousedown', onMouseDown);
+                    modal.removeEventListener('click', onClick);
+                    document.removeEventListener('keydown', onKeyDown);
                     resolve(result);
                 };
-                document.getElementById('confirmModalCancelBtn').onclick = () => cleanup(false);
+                cancelBtn.onclick = () => cleanup(false);
                 confirmBtn.onclick = () => cleanup(true);
+                modal.addEventListener('mousedown', onMouseDown);
+                modal.addEventListener('click', onClick);
+                document.addEventListener('keydown', onKeyDown);
             });
         }
         // Global Toast Notification

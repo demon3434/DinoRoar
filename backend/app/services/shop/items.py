@@ -56,6 +56,56 @@ def sync_asset_shop_item(
     return item
 
 
+def get_shop_item_map(
+    db: Session,
+    item_type: str,
+    target_ids: List[int]
+) -> Dict[int, ShopItem]:
+    """
+    批量查询指定类型与目标 ID 集合的 ShopItem 映射，消除配置接口 N+1 查询
+    """
+    if not target_ids:
+        return {}
+    rows = db.query(ShopItem).filter(
+        ShopItem.item_type == item_type,
+        ShopItem.target_id.in_(target_ids)
+    ).all()
+    return {row.target_id: row for row in rows}
+
+
+def set_asset_shop_items_active(
+    db: Session,
+    item_type: str,
+    target_ids: List[int],
+    is_active: bool
+) -> None:
+    """
+    批量同步上下架关联的统一商品条目（由调用方统一 commit）
+    """
+    if not target_ids:
+        return
+    db.query(ShopItem).filter(
+        ShopItem.item_type == item_type,
+        ShopItem.target_id.in_(target_ids)
+    ).update({"is_active": is_active}, synchronize_session=False)
+
+
+def soft_delete_asset_shop_items(
+    db: Session,
+    item_type: str,
+    target_ids: List[int]
+) -> None:
+    """
+    批量软删除并下架关联的统一商品条目（由调用方统一 commit）
+    """
+    if not target_ids:
+        return
+    db.query(ShopItem).filter(
+        ShopItem.item_type == item_type,
+        ShopItem.target_id.in_(target_ids)
+    ).update({"is_deleted": True, "is_active": False}, synchronize_session=False)
+
+
 def list_shop_items(
     db: Session,
     item_type: Optional[str] = None,

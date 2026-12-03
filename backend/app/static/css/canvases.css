@@ -1,0 +1,193 @@
+/* 孩子端背景画布商城布局、多比例切换与卡片样式 */
+
+.canvases-layout {
+    display: flex;
+    gap: 25px;
+    max-width: 1200px;
+    margin: 0 auto;
+    min-height: calc(100vh - 120px);
+    align-items: stretch;
+}
+
+.canvas-main-panel {
+    flex: 1;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 20px;
+    padding: 25px 30px;
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: calc(100vh - 75px);
+}
+
+.canvases-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 30px;
+    margin-top: 10px;
+    flex: 1;
+    align-content: start;
+}
+
+.canvas-card {
+    border-radius: 20px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.01);
+    border: 1px solid var(--card-border);
+    display: flex;
+    flex-direction: column;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.canvas-card:hover {
+    transform: translateY(-5px);
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(192, 132, 252, 0.35);
+    box-shadow: 0 12px 25px rgba(0, 0, 0, 0.2);
+}
+
+.canvas-preview-box {
+    position: relative;
+    width: 100%;
+    height: 180px;
+    background-color: #121824;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 0);
+    background-size: 16px 16px;
+    overflow: hidden;
+    border-bottom: 1px solid var(--card-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.canvas-preview-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    transition: opacity 0.3s ease;
+}
+
+.ratio-switcher {
+    display: flex;
+    justify-content: space-around;
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid var(--card-border);
+    padding: 6px 8px;
+    gap: 6px;
+}
+
+.ratio-btn {
+    flex: 1;
+    text-align: center;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: var(--text-muted);
+    padding: 5px 2px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    border: 1px solid transparent;
+    user-select: none;
+}
+
+.ratio-btn:hover {
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.ratio-btn.active {
+    color: #111;
+    background: linear-gradient(135deg, #a78bfa, #c084fc);
+    box-shadow: 0 2px 8px rgba(192, 132, 252, 0.25);
+}
+
+.canvas-info {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.canvas-name {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--text-main);
+    margin-bottom: 4px;
+}
+
+.canvas-desc {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin-bottom: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+}
+
+.canvas-action-area {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.canvas-price {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: #60a5fa;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.canvas-btn {
+    padding: 8px 16px;
+    border-radius: 12px;
+    font-size: 0.82rem;
+    font-weight: 800;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.canvas-btn.exchange {
+    background: linear-gradient(135deg, #a78bfa, #c084fc);
+    color: #111;
+    box-shadow: 0 4px 10px rgba(192, 132, 252, 0.3);
+}
+
+.canvas-btn.exchange:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 15px rgba(192, 132, 252, 0.4);
+}
+
+.canvas-btn.owned {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: var(--card-border);
+    color: var(--text-muted);
+    cursor: default;
+}
+
+.canvas-btn.locked {
+    background: rgba(255, 255, 255, 0.02);
+    border-color: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.15);
+    cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+    .canvases-layout {
+        flex-direction: column;
+    }
+    .series-sidebar {
+        width: 100%;
+        min-height: auto;
+        max-height: 180px;
+        position: static;
+    }
+}
+

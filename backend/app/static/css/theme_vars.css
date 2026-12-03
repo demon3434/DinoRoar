@@ -1,0 +1,310 @@
+/* 孩子端基础变量与 12 套主题配色变量、下拉选择器主题适配 */
+
+:root {
+    --bg-gradient: linear-gradient(135deg, #070f1e 0%, #0d1e36 50%, #152b4a 100%);
+    --accent-sunny: #f59e0b;
+    --accent-cloudy: #60a5fa;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #a78bfa;
+
+    --dino-green: #22c55e;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+
+    --card-bg: rgba(13, 27, 49, 0.55);
+    --card-border: rgba(96, 165, 250, 0.15);
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --reflection-bg: rgba(34, 197, 94, 0.08);
+    --reflection-text: #bbf7d0;
+}
+
+:root.theme-light-warm {
+    --bg-gradient: linear-gradient(135deg, #fefaf6 0%, #f3e9dc 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(217, 119, 6, 0.2);
+    --text-main: #451a03;
+    --text-muted: #78350f;
+    --accent-sunny: #ea580c;
+    --accent-cloudy: #2563eb;
+    --accent-rainy: #4f46e5;
+    --accent-stormy: #7c3aed;
+    --dino-green: #16a34a;
+    --dino-orange: #ea580c;
+    --dino-red: #dc2626;
+    --reflection-bg: rgba(22, 163, 74, 0.06);
+    --reflection-text: #14532d;
+}
+
+:root.theme-nordic-cool {
+    --bg-gradient: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+    --card-bg: rgba(255, 255, 255, 0.9);
+    --card-border: rgba(2, 132, 199, 0.2);
+    --text-main: #0f172a;
+    --text-muted: #475569;
+    --accent-sunny: #ca8a04;
+    --accent-cloudy: #0284c7;
+    --accent-rainy: #2563eb;
+    --accent-stormy: #7c3aed;
+    --dino-green: #059669;
+    --dino-orange: #ea580c;
+    --dino-red: #e11d48;
+    --reflection-bg: rgba(5, 150, 105, 0.06);
+    --reflection-text: #064e3b;
+}
+
+:root.theme-deep-forest {
+    --bg-gradient: linear-gradient(135deg, #05160e 0%, #0a2f1d 100%);
+    --card-bg: rgba(6, 78, 59, 0.4);
+    --card-border: rgba(52, 211, 153, 0.15);
+    --text-main: #ecfdf5;
+    --text-muted: #6ee7b7;
+    --accent-sunny: #fb923c;
+    --accent-cloudy: #38bdf8;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #34d399;
+    --dino-orange: #fb923c;
+    --dino-red: #f43f5e;
+    --reflection-bg: rgba(52, 211, 153, 0.08);
+    --reflection-text: #a7f3d0;
+}
+
+:root.theme-aurora-night {
+    --bg-gradient: linear-gradient(135deg, #020617 0%, #0b1528 100%);
+    --card-bg: rgba(15, 23, 42, 0.45);
+    --card-border: rgba(6, 182, 212, 0.15);
+    --text-main: #ecfeff;
+    --text-muted: #22d3ee;
+    --accent-sunny: #06b6d4;
+    --accent-cloudy: #38bdf8;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(16, 185, 129, 0.08);
+    --reflection-text: #a7f3d0;
+}
+
+:root.theme-violet-dream {
+    --bg-gradient: linear-gradient(135deg, #0f0728 0%, #1c0e46 100%);
+    --card-bg: rgba(28, 14, 70, 0.4);
+    --card-border: rgba(168, 85, 247, 0.15);
+    --text-main: #f5f3ff;
+    --text-muted: #a78bfa;
+    --accent-sunny: #a855f7;
+    --accent-cloudy: #60a5fa;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #34d399;
+    --dino-orange: #f97316;
+    --dino-red: #f43f5e;
+    --reflection-bg: rgba(5, 211, 153, 0.08);
+    --reflection-text: #a7f3d0;
+}
+
+:root.theme-sakura-peach {
+    --bg-gradient: linear-gradient(135deg, #fff5f5 0%, #ffe3e3 100%);
+    --card-bg: rgba(255, 255, 255, 0.8);
+    --card-border: rgba(236, 72, 153, 0.2);
+    --text-main: #500e2e;
+    --text-muted: #9d174d;
+    --accent-sunny: #ec4899;
+    --accent-cloudy: #60a5fa;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(16, 185, 129, 0.05);
+    --reflection-text: #064e3b;
+}
+
+:root.theme-autumn-maple {
+    --bg-gradient: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    --card-bg: rgba(255, 255, 255, 0.8);
+    --card-border: rgba(194, 65, 12, 0.2);
+    --text-main: #451a03;
+    --text-muted: #7c2d12;
+    --accent-sunny: #c2410c;
+    --accent-cloudy: #60a5fa;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #16a34a;
+    --dino-orange: #c2410c;
+    --dino-red: #dc2626;
+    --reflection-bg: rgba(22, 163, 74, 0.06);
+    --reflection-text: #14532d;
+}
+
+:root.theme-macaron-pink {
+    --bg-gradient: linear-gradient(135deg, #fff0f5 0%, #ffd1dc 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(244, 114, 182, 0.2);
+    --text-main: #5c1d3c;
+    --text-muted: #833a62;
+    --accent-sunny: #ec4899;
+    --accent-cloudy: #3b82f6;
+    --accent-rainy: #6366f1;
+    --accent-stormy: #8b5cf6;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(236, 72, 153, 0.05);
+    --reflection-text: #831843;
+}
+
+:root.theme-macaron-blue {
+    --bg-gradient: linear-gradient(135deg, #f0f8ff 0%, #c4e1ff 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(96, 165, 250, 0.2);
+    --text-main: #0c325c;
+    --text-muted: #1d4ed8;
+    --accent-sunny: #3b82f6;
+    --accent-cloudy: #2563eb;
+    --accent-rainy: #4f46e5;
+    --accent-stormy: #7c3aed;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(59, 130, 246, 0.05);
+    --reflection-text: #1e3a8a;
+}
+
+:root.theme-macaron-green {
+    --bg-gradient: linear-gradient(135deg, #f0fff0 0%, #c2ffd2 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(52, 211, 153, 0.2);
+    --text-main: #0c5c32;
+    --text-muted: #047857;
+    --accent-sunny: #10b981;
+    --accent-cloudy: #3b82f6;
+    --accent-rainy: #6366f1;
+    --accent-stormy: #8b5cf6;
+    --dino-green: #059669;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(16, 185, 129, 0.05);
+    --reflection-text: #064e3b;
+}
+
+:root.theme-macaron-yellow {
+    --bg-gradient: linear-gradient(135deg, #fffff0 0%, #fff6c2 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(234, 179, 8, 0.2);
+    --text-main: #5c520c;
+    --text-muted: #7e6b04;
+    --accent-sunny: #ca8a04;
+    --accent-cloudy: #3b82f6;
+    --accent-rainy: #6366f1;
+    --accent-stormy: #8b5cf6;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(234, 179, 8, 0.05);
+    --reflection-text: #713f12;
+}
+
+:root.theme-macaron-purple {
+    --bg-gradient: linear-gradient(135deg, #faf0e6 0%, #e6cbff 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(192, 132, 252, 0.2);
+    --text-main: #4c055c;
+    --text-muted: #6d28d9;
+    --accent-sunny: #8b5cf6;
+    --accent-cloudy: #3b82f6;
+    --accent-rainy: #6366f1;
+    --accent-stormy: #a855f7;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(139, 92, 246, 0.05);
+    --reflection-text: #4c1d95;
+}
+
+:root.theme-macaron-orange {
+    --bg-gradient: linear-gradient(135deg, #fffaf0 0%, #ffd8b3 100%);
+    --card-bg: rgba(255, 255, 255, 0.85);
+    --card-border: rgba(251, 146, 60, 0.2);
+    --text-main: #5c2a0c;
+    --text-muted: #c2410c;
+    --accent-sunny: #f97316;
+    --accent-cloudy: #3b82f6;
+    --accent-rainy: #6366f1;
+    --accent-stormy: #8b5cf6;
+    --dino-green: #10b981;
+    --dino-orange: #ea580c;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(249, 115, 22, 0.05);
+    --reflection-text: #7c2d12;
+}
+
+:root.theme-dark-cyber {
+    --bg-gradient: linear-gradient(135deg, #09090b 0%, #030712 100%);
+    --card-bg: rgba(17, 24, 39, 0.5);
+    --card-border: rgba(244, 63, 94, 0.15);
+    --text-main: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --accent-sunny: #ec4899;
+    --accent-cloudy: #06b6d4;
+    --accent-rainy: #3b82f6;
+    --accent-stormy: #8b5cf6;
+    --dino-green: #10b981;
+    --dino-orange: #f97316;
+    --dino-red: #ef4444;
+    --reflection-bg: rgba(236, 72, 153, 0.08);
+    --reflection-text: #fbcfe8;
+}
+
+:root.theme-dark-obsidian {
+    --bg-gradient: linear-gradient(135deg, #18181b 0%, #09090b 100%);
+    --card-bg: rgba(24, 24, 27, 0.5);
+    --card-border: rgba(255, 255, 255, 0.05);
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --accent-sunny: #fbbf24;
+    --accent-cloudy: #60a5fa;
+    --accent-rainy: #818cf8;
+    --accent-stormy: #c084fc;
+    --dino-green: #34d399;
+    --dino-orange: #fb923c;
+    --dino-red: #f43f5e;
+    --reflection-bg: rgba(248, 250, 252, 0.04);
+    --reflection-text: #cbd5e1;
+}
+
+:root.theme-light-warm select#themeSelector,
+:root.theme-nordic-cool select#themeSelector,
+:root.theme-sakura-peach select#themeSelector,
+:root.theme-autumn-maple select#themeSelector,
+:root.theme-macaron-pink select#themeSelector,
+:root.theme-macaron-blue select#themeSelector,
+:root.theme-macaron-green select#themeSelector,
+:root.theme-macaron-yellow select#themeSelector,
+:root.theme-macaron-purple select#themeSelector,
+:root.theme-macaron-orange select#themeSelector {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: rgba(0, 0, 0, 0.15) !important;
+}
+
+select option {
+    background: #0d1b31 !important;
+    color: #ffffff !important;
+}
+
+:root.theme-light-warm select option,
+:root.theme-nordic-cool select option,
+:root.theme-sakura-peach select option,
+:root.theme-autumn-maple select option,
+:root.theme-macaron-pink select option,
+:root.theme-macaron-blue select option,
+:root.theme-macaron-green select option,
+:root.theme-macaron-yellow select option,
+:root.theme-macaron-purple select option,
+:root.theme-macaron-orange select option {
+    background: #ffffff !important;
+    color: #451a03 !important;
+}
+

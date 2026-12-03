@@ -1,6 +1,11 @@
+"""
+附件、画布与贴纸的磁盘孤立文件扫描及清理通用工具。
+"""
+
 import os
 import logging
 from datetime import datetime, timedelta
+from typing import Optional
 from sqlalchemy.orm import Session
 from ..models import Attachment, CanvasInstance
 from ..config import settings
@@ -8,62 +13,52 @@ from ..config import settings
 logger = logging.getLogger("DinoRoar.cleanup")
 cleanup_running = False
 
-def perform_orphan_cleanup(db: Session) -> dict:
+STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
+
+
+def resolve_static_url_to_path(url: Optional[str]) -> Optional[str]:
     """
-    Recursively scans the attachments directory (including YYYY/MM subdirectories)
-    and database records to identify and delete:
-    1. Files on disk that do not have a matching Attachment record in the DB.
-    2. Attachment records in the DB (and their disk files) that have no parent log_id
-       and were created more than 24 hours ago (stale/broken uploads).
-    3. Empty subdirectories left after file deletion.
+    将数据库记录的 /static/... 或 /static/uploads/... 相对 URL 解析为规范化的磁盘绝对路径
     """
-    attachments_dir = os.path.join(settings.upload_dir, "attachments")
-    if not os.path.exists(attachments_dir):
+    if not url:
+        return None
+    clean_url = url.split("?")[0]
+    if clean_url.startswith("/static/uploads/"):
+        rel_path = clean_url.replace("/static/uploads/", "", 1)
+        return os.path.realpath(os.path.join(settings.upload_dir, rel_path))
+    if clean_url.startswith("/static/"):
+        rel_path = clean_url.replace("/static/", "", 1)
+        return os.path.realpath(os.path.join(STATIC_DIR, rel_path))
+    return None
+
+
+def purge_untracked_files(scan_dir: str, valid_paths: set, log_label: str = "file") -> dict:
+    """
+    自底向上遍历 scan_dir，删除不在 valid_paths 集合中的孤立磁盘文件并清理空子目录
+    """
+    if not os.path.exists(scan_dir):
         return {"deleted_files": [], "freed_bytes": 0}
 
-    # Gather database files
-    all_db_attachments = db.query(Attachment).all()
-    db_file_paths = {os.path.normpath(os.path.abspath(att.file_path)) for att in all_db_attachments}
-    
-    # Gather canvas images
-    canvas_instances = db.query(CanvasInstance).all()
-    canvas_file_paths = set()
-    upload_root = os.path.abspath(settings.upload_dir)
-    for ci in canvas_instances:
-        if ci.image_url:
-            if ci.image_url.startswith("/static/uploads/"):
-                rel_path = ci.image_url.replace("/static/uploads/", "", 1)
-                canvas_file_paths.add(os.path.normpath(os.path.abspath(os.path.join(upload_root, rel_path))))
-            elif ci.image_url.startswith("/static/"):
-                rel_path = ci.image_url.replace("/static/", "", 1)
-                static_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
-                canvas_file_paths.add(os.path.normpath(os.path.abspath(os.path.join(static_dir, rel_path))))
-    
-    all_valid_paths = db_file_paths.union(canvas_file_paths)
-    
     deleted_files = []
     freed_bytes = 0
+    scan_dir_real = os.path.realpath(scan_dir)
 
-    # 1. Clean up untracked files recursively with os.walk
     try:
-        for root, dirs, files in os.walk(attachments_dir, topdown=False):
+        for root, _, files in os.walk(scan_dir, topdown=False):
             for filename in files:
-                file_path = os.path.normpath(os.path.abspath(os.path.join(root, filename)))
-                
-                # If not tracked in DB, it is an orphan
-                if file_path not in all_valid_paths:
+                file_path = os.path.realpath(os.path.join(root, filename))
+                if file_path not in valid_paths:
                     try:
                         file_size = os.path.getsize(file_path)
                         os.remove(file_path)
-                        rel_name = os.path.relpath(file_path, attachments_dir)
+                        rel_name = os.path.relpath(file_path, scan_dir)
                         deleted_files.append(rel_name)
                         freed_bytes += file_size
-                        logger.info(f"Cleanup: Removed untracked disk file {rel_name} ({file_size} bytes)")
+                        logger.info(f"Cleanup: Removed untracked {log_label} {rel_name} ({file_size} bytes)")
                     except Exception as e:
-                        logger.error(f"Cleanup: Failed to remove untracked disk file {file_path}: {e}")
+                        logger.error(f"Cleanup: Failed to remove {log_label} {file_path}: {e}")
 
-            # Clean up empty subdirectories
-            if root != attachments_dir and os.path.exists(root):
+            if os.path.realpath(root) != scan_dir_real and os.path.exists(root):
                 try:
                     if not os.listdir(root):
                         os.rmdir(root)
@@ -71,22 +66,40 @@ def perform_orphan_cleanup(db: Session) -> dict:
                 except Exception as dir_e:
                     logger.debug(f"Cleanup: Directory {root} not empty or cannot remove: {dir_e}")
     except Exception as e:
-        logger.error(f"Cleanup: Recursive directory scan failed: {e}")
+        logger.error(f"Cleanup: Directory scan failed for {scan_dir}: {e}")
 
-    # 2. Clean up database records with null log_id older than 24 hours (stale uploads)
+    return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
+
+def perform_orphan_cleanup(db: Session) -> dict:
+    """
+    清理未在数据库中注册的附件孤儿文件，以及超过 24 小时仍未关联日记的失效上传记录
+    """
+    attachments_dir = os.path.join(settings.upload_dir, "attachments")
+    if not os.path.exists(attachments_dir):
+        return {"deleted_files": [], "freed_bytes": 0}
+
+    db_file_paths = {os.path.realpath(att.file_path) for att in db.query(Attachment).all() if att.file_path}
+    canvas_paths = {
+        p for (url,) in db.query(CanvasInstance.image_url).all()
+        if (p := resolve_static_url_to_path(url)) is not None
+    }
+    res = purge_untracked_files(attachments_dir, db_file_paths | canvas_paths, log_label="attachment")
+    deleted_files = res["deleted_files"]
+    freed_bytes = res["freed_bytes"]
+
     stale_threshold = datetime.utcnow() - timedelta(hours=24)
     stale_attachments = db.query(Attachment).filter(
         Attachment.log_id.is_(None),
-        Attachment.created_at < stale_threshold
+        Attachment.created_at < stale_threshold,
     ).all()
 
     for att in stale_attachments:
         file_path = att.file_path
         filename = att.file_name
         file_size = att.file_size
-        
-        # Delete file from disk if it exists
-        if os.path.exists(file_path):
+
+        if file_path and os.path.exists(file_path):
             try:
                 parent_dir = os.path.dirname(file_path)
                 os.remove(file_path)
@@ -94,7 +107,6 @@ def perform_orphan_cleanup(db: Session) -> dict:
                 freed_bytes += file_size
                 logger.info(f"Cleanup: Removed stale file {filename} from disk")
 
-                # Remove parent directory if empty
                 if parent_dir != attachments_dir and os.path.exists(parent_dir) and not os.listdir(parent_dir):
                     try:
                         os.rmdir(parent_dir)
@@ -103,70 +115,25 @@ def perform_orphan_cleanup(db: Session) -> dict:
             except Exception as e:
                 logger.error(f"Cleanup: Failed to remove stale file {filename} from disk: {e}")
 
-        # Delete database record
         try:
             db.delete(att)
             logger.info(f"Cleanup: Deleted stale attachment database record: {att.uuid}")
         except Exception as e:
             logger.error(f"Cleanup: Failed to delete stale database record: {e}")
 
-    if deleted_files:
+    if stale_attachments:
         db.commit()
 
-    return {
-        "deleted_files": deleted_files,
-        "freed_bytes": freed_bytes
-    }
+    return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
 
 def cleanup_canvas_orphans(db: Session) -> dict:
     """
-    清理未被 CanvasInstance 记录引用的画布图片文件。
-    扫描 uploads/canvases/ 目录，删除孤立文件并返回删除列表及释放的字节数。
+    清理未被 CanvasInstance 记录引用的画布图片孤立文件
     """
     canvases_dir = os.path.join(settings.upload_dir, "canvases")
-    if not os.path.exists(canvases_dir):
-        return {"deleted_files": [], "freed_bytes": 0}
-
-    # 获取数据库中所有画布实例引用的文件路径
-    canvas_instances = db.query(CanvasInstance).all()
-    valid_paths = set()
-    upload_root = os.path.abspath(settings.upload_dir)
-    for ci in canvas_instances:
-        if ci.image_url:
-            if ci.image_url.startswith("/static/uploads/"):
-                rel_path = ci.image_url.replace("/static/uploads/", "", 1)
-                valid_paths.add(os.path.normpath(os.path.abspath(os.path.join(upload_root, rel_path))))
-            elif ci.image_url.startswith("/static/"):
-                rel_path = ci.image_url.replace("/static/", "", 1)
-                static_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
-                valid_paths.add(os.path.normpath(os.path.abspath(os.path.join(static_dir, rel_path))))
-
-    deleted_files = []
-    freed_bytes = 0
-
-    try:
-        for root, dirs, files in os.walk(canvases_dir, topdown=False):
-            for filename in files:
-                file_path = os.path.normpath(os.path.abspath(os.path.join(root, filename)))
-                if file_path not in valid_paths:
-                    try:
-                        file_size = os.path.getsize(file_path)
-                        os.remove(file_path)
-                        rel_name = os.path.relpath(file_path, canvases_dir)
-                        deleted_files.append(rel_name)
-                        freed_bytes += file_size
-                        logger.info(f"Cleanup: Removed orphan canvas file {rel_name} ({file_size} bytes)")
-                    except Exception as e:
-                        logger.error(f"Cleanup: Failed to remove orphan canvas file {file_path}: {e}")
-            # 清理空目录
-            if root != canvases_dir and os.path.exists(root):
-                try:
-                    if not os.listdir(root):
-                        os.rmdir(root)
-                        logger.info(f"Cleanup: Removed empty canvas directory {root}")
-                except Exception as dir_e:
-                    logger.debug(f"Cleanup: Canvas directory {root} not empty or cannot remove: {dir_e}")
-    except Exception as e:
-        logger.error(f"Cleanup: Canvas directory scan failed: {e}")
-
-    return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
+    valid_paths = {
+        p for (url,) in db.query(CanvasInstance.image_url).all()
+        if (p := resolve_static_url_to_path(url)) is not None
+    }
+    return purge_untracked_files(canvases_dir, valid_paths, log_label="canvas")

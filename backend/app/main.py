@@ -82,9 +82,11 @@ app = FastAPI(
 
 # Register Routers
 from .routers import (
-    auth, logs, attachments, admin_users, 
-    pages, persons, categories, dino_config, stickers, stt, canvases, shop,
-    checkin, energy
+    auth, logs, attachments, admin_users,
+    pages, persons, categories, dino_config,
+    stickers, admin_stickers_io, admin_stickers,
+    stt, canvases, admin_canvases_io, admin_canvases,
+    shop, checkin, energy
 )
 app.include_router(auth.router)
 app.include_router(logs.router)
@@ -94,8 +96,12 @@ app.include_router(pages.router)
 app.include_router(persons.router)
 app.include_router(categories.router)
 app.include_router(dino_config.router)
+app.include_router(admin_stickers_io.router)
+app.include_router(admin_stickers.router)
 app.include_router(stickers.router)
 app.include_router(stt.router)
+app.include_router(admin_canvases_io.router)
+app.include_router(admin_canvases.router)
 app.include_router(canvases.router)
 app.include_router(shop.router)
 app.include_router(checkin.router)
