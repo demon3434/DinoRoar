@@ -75,7 +75,8 @@ DinoRoar/
 │
 ├── docs/                            # 统一全栈文档中心
 │   ├── android/                     # Android 权威设计与接口对接文档
-│   ├── adr/                         # 关键架构决策记录 (ADR)
+│   ├── adr/                         # 关键架构决策记录 (ADR，含 0004 全栈模块化与复用标准)
+│   ├── reusable_modules_guide.md    # 全栈可复用模块与工具开发手册（开发前必查）
 │   └── ...                          # 部署与开发指南
 │
 ├── openspec/                        # 统一 OpenSpec 规格说明与变更归档

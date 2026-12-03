@@ -9,6 +9,12 @@
 # -------------------------------------------------------------------
 docs/*
 !docs/sqlite_high_performance_guide.md
+!docs/hybrid_stt_guide.md
+!docs/reusable_modules_guide.md
+!docs/adr/
+!docs/adr/**
+!docs/agents/
+!docs/agents/**
 /1001
 /logo
 *.bak
@@ -64,15 +70,12 @@ remote_*.log
 dinoroar_container*.log
 
 # -------------------------------------------------------------------
-# 3. AI Agent、OpenSpec 与测试缓存 (Agent & Testing Caches)
+# 3. 测试与临时缓存 (Testing & History Caches，AI Agent 与 OpenSpec 规则放行跟踪)
 # -------------------------------------------------------------------
-.agent/
-.agents/
-openspec/
+!openspec/
+!openspec/**
 .pytest_cache/
 .history/
-skills-lock.json
-CONTEXT.md
 
 # -------------------------------------------------------------------
 # 4. 后端 Python 与虚拟环境 (Python & Virtual Environments)

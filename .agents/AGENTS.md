@@ -1,0 +1,23 @@
+# DinoRoar 本地私有运维与 Agent 技能约定
+
+> **说明**：全栈通用研发规范、架构拆分解耦与 500 行上限约定已收口至仓库根目录 [`AGENTS.md`](../AGENTS.md)（随 Git 同步）；本文件仅保留本地私有部署规则与本地 Agent Skills 指引（所有服务器账号、密码与敏感凭证均独立保存在受 `.gitignore` 保护的 `docs/server_info.md` 与 `.env` 中）。
+
+- **Docker 容器部署与持久化挂载规范**：在 194 实机服务器上部署或重启 Docker 容器时，必须遵循 `docs/server_info.md` 中的规范。启动时**必须且只能使用**带 `.env` 的显式部署命令：`docker compose --env-file .env -f docker-compose.yaml up -d`，绝对禁止使用无参数的默认命令，以保证宿主机上传挂载目录（`/mnt/sata/dinoroar/uploads`）正常生效，防止贴纸文件丢失或读写失败。
+- **Docker 镜像按需构建与推送优化**：在 194 服务器进行部署时，**必须**对没有发生修改的子模块/微服务（例如 STT 语音输入模块）避免重复打包、重新构建 Docker 镜像与上传推送至云端。只有在特定子模块的物理源码目录（例如 `stt/`）发生实质文件内容修改时，才允许打包、重新构建并推送对应的 Docker 镜像，以缩短部署流程时间并节省服务器带宽和计算资源。
+- **默认测试部署（186 服务器）与生产部署（194 服务器）规范**：
+  - **默认测试部署**：修改程序或日常迭代后，**默认且一律部署到 186 测试服务器**（`192.168.7.186:8081`）。采用本地直连/SFTP 上传并在 186 宿主机直接完成 Docker 镜像本地构建与容器重启，**严禁**未经用户明确指定自动 push 镜像到阿里云镜像仓库（Aliyun CR），以极大缩短日常联调等待时间并节省云端带宽。
+  - **生产部署控制**：**只有且仅当用户明确指示“部署到 194”时**，才允许执行 194 服务器的生产环境部署流程及阿里云镜像构建推送。
+
+## Agent skills
+
+### Issue tracker
+
+本项目在 GitHub 上跟踪 Issues（使用 `gh` CLI）。参见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+本项目使用标准的 Triage 标签体系（如 `needs-triage`、`needs-info`、`ready-for-agent` 等）。参见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+本项目采用单上下文结构布局（即根目录下单个 `CONTEXT.md` 结合 `docs/adr/` 目录）。参见 `docs/agents/domain.md`。
