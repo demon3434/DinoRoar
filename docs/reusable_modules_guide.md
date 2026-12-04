@@ -111,6 +111,7 @@
 | `utils/DateUtils.kt` | 全局日期时间生成与多格式解析 | `nowIsoLocal`、`nowIsoUtc`、`nowFileTimestamp`、`parseLogDate`、`formatLogDateTime` | 统一替换散落的 `SimpleDateFormat` 手写逻辑 |
 | `utils/FileUtils.kt` | 文件体积格式化、图片压缩与 MD5 校验 | `formatFileSize(bytes, decimals)`、`compressImage`、`calculateMd5` | 统一处理字节数可读文本与 L3 目录图片压缩 |
 | `utils/PinyinUtils.kt` | 中文姓名拼音首字母缩写提取 | `PinyinUtils.getAbbreviation(input)` | 人物录入与搜索索引复用 |
+| `media/DiagnosticLogger.kt` | 应用内环形诊断与同步耗时日志（设置页可刷新/复制） | `DiagnosticLogger.log(...)`、`trace(tag, msg)`、`traceStage(tag, stageName) { ... }`、`getLogs()`、`clear()` | 默认仅记录 Error；关键生命周期/同步阶段耗时请调用 `trace` / `traceStage` 强制落盘 |
 
 ---
 

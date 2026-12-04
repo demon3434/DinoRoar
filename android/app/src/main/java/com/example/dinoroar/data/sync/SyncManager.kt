@@ -10,6 +10,7 @@ import com.example.dinoroar.data.local.DinoConfigEntity
 import com.example.dinoroar.data.local.DinoDatabase
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.repository.CanvasRepository
+import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.network.DinoApiService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -242,6 +243,7 @@ class SyncManager @Inject constructor(
         for (baseUrl in urlsToTry) {
             coroutineContext.ensureActive()
             syncSessionGate.ensureValid(sessionToken)
+            val probeStartMs = System.currentTimeMillis()
             try {
                 val cleanUrl = baseUrl.removeSuffix("/")
                 val request = Request.Builder()
@@ -256,6 +258,10 @@ class SyncManager @Inject constructor(
                 try {
                     call.execute().use { response ->
                         syncSessionGate.ensureValid(sessionToken)
+                        DiagnosticLogger.trace(
+                            TAG,
+                            "探测线路 $cleanUrl -> HTTP ${response.code} (${System.currentTimeMillis() - probeStartMs}ms)"
+                        )
                         if (response.isSuccessful) {
                             val bodyStr = response.body?.string() ?: ""
                             if (bodyStr.contains("lock_pattern")) {
@@ -299,6 +305,10 @@ class SyncManager @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "syncUserProfile fast probe failed for $baseUrl: ${e.message}")
+                DiagnosticLogger.trace(
+                    TAG,
+                    "探测线路失败 $baseUrl (${System.currentTimeMillis() - probeStartMs}ms): ${e.message}"
+                )
             }
         }
         return@withContext false
@@ -382,48 +392,54 @@ class SyncManager @Inject constructor(
         }
 
         _syncState.value = SyncState.Syncing
+        val pipelineStartMs = System.currentTimeMillis()
+        DiagnosticLogger.trace(TAG, "开始全量同步 isManual=$isManual server=${securePrefs.serverUrl}")
 
         try {
             syncSessionGate.ensureValid(sessionToken)
             // 阶段0：用户个人信息与解锁序列拉取，配置与贴纸拉取
-            syncUserProfile()
+            DiagnosticLogger.traceStage(TAG, "阶段0a-用户信息与线路探测") { syncUserProfile() }
             syncSessionGate.ensureValid(sessionToken)
-            syncDinoConfig()
+            DiagnosticLogger.traceStage(TAG, "阶段0b-恐龙配置") { syncDinoConfig() }
             syncSessionGate.ensureValid(sessionToken)
-            stickerAssetSyncer.syncStickerInventoryDown()
+            DiagnosticLogger.traceStage(TAG, "阶段0c-贴纸库存下行") { stickerAssetSyncer.syncStickerInventoryDown() }
             syncSessionGate.ensureValid(sessionToken)
-            try {
-                canvasRepository.syncCanvasesAndInventory()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "Canvas sync failed gracefully in main pipeline: ${e.message}", e)
+            DiagnosticLogger.traceStage(TAG, "阶段0d-画布配置与库存") {
+                try {
+                    canvasRepository.syncCanvasesAndInventory()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.e(TAG, "Canvas sync failed gracefully in main pipeline: ${e.message}", e)
+                }
             }
 
             syncSessionGate.ensureValid(sessionToken)
             // 阶段1：关系人/分类同步（优雅降级内部消化，不腰斩主干数据）
-            relationshipSyncer.syncRelationship()
+            DiagnosticLogger.traceStage(TAG, "阶段1-关系人与分类") { relationshipSyncer.syncRelationship() }
 
             syncSessionGate.ensureValid(sessionToken)
             // 阶段2：日志同步（受 Room withTransaction 事务保护）
-            diaryLogSyncer.syncLogs(isManual)
+            DiagnosticLogger.traceStage(TAG, "阶段2-日记正文同步") { diaryLogSyncer.syncLogs(isManual) }
 
             syncSessionGate.ensureValid(sessionToken)
             // 阶段3：附件物理文件上传与MD5秒传同步
-            val attachmentResult = attachmentFileSyncer.syncAttachments(isManual)
+            val attachmentResult = DiagnosticLogger.traceStage(TAG, "阶段3-附件同步") { attachmentFileSyncer.syncAttachments(isManual) }
 
             syncSessionGate.ensureValid(sessionToken)
             // 阶段4：贴纸与蛋能量库存资产同步上报
-            stickerAssetSyncer.syncStickerInventoryUp()
+            DiagnosticLogger.traceStage(TAG, "阶段4-贴纸库存上报") { stickerAssetSyncer.syncStickerInventoryUp() }
             syncSessionGate.ensureValid(sessionToken)
 
             if (!attachmentResult.isAllSuccess) {
                 val partialErrMsg = "日记已同步，但有 ${attachmentResult.failedCount} 个多媒体附件未能上传"
                 Log.w(TAG, partialErrMsg)
+                DiagnosticLogger.trace(TAG, "同步部分完成，总耗时 ${System.currentTimeMillis() - pipelineStartMs}ms: $partialErrMsg")
                 val partialErrState = SyncState.Error(partialErrMsg)
                 _syncState.value = partialErrState
                 return@withContext partialErrState
             }
 
+            DiagnosticLogger.trace(TAG, "全量同步成功，总耗时 ${System.currentTimeMillis() - pipelineStartMs}ms")
             _syncState.value = SyncState.Success
 
             // 成功后 3 秒自动平滑复位为 Idle 状态

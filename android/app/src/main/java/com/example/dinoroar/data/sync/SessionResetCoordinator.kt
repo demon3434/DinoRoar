@@ -7,6 +7,7 @@ import coil.imageLoader
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
+import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.network.MediaCacheManager
 import com.example.dinoroar.network.StickerConfigCache
 import com.example.dinoroar.stt.SttModelManager
@@ -124,6 +125,8 @@ class SessionResetCoordinator @Inject constructor(
         clearActiveServerUrl: Boolean = false
     ) {
         resetMutex.withLock {
+            val resetStartMs = System.currentTimeMillis()
+            DiagnosticLogger.trace("SessionReset", "开始会话重置 scope=$scope clearUrl=$clearActiveServerUrl")
             val actions = ResetPipelineActions(
                 advanceSyncGeneration = { syncSessionGate.advanceGeneration() },
                 cancelWorkManager = {
@@ -136,10 +139,18 @@ class SessionResetCoordinator @Inject constructor(
                         }
                     }
                 },
-                beginSyncResetAndAwaitIdle = { syncManager.beginResetAndAwaitIdle() },
+                beginSyncResetAndAwaitIdle = {
+                    val t0 = System.currentTimeMillis()
+                    syncManager.beginResetAndAwaitIdle()
+                    DiagnosticLogger.trace("SessionReset", "等待旧同步任务结束耗时 ${System.currentTimeMillis() - t0}ms")
+                },
                 endSyncReset = { syncManager.endReset() },
                 cancelSttDownload = { sttModelManager.cancelCurrentDownload() },
-                clearDatabase = { repository.clearAllData() },
+                clearDatabase = {
+                    val t0 = System.currentTimeMillis()
+                    repository.clearAllData()
+                    DiagnosticLogger.trace("SessionReset", "清理 Room 数据库耗时 ${System.currentTimeMillis() - t0}ms")
+                },
                 clearSessionPrefs = { securePrefs.clearSessionPrefs() },
                 clearStickerMemoryCache = { StickerConfigCache.clear() },
                 clearActiveServerUrl = { securePrefs.clearActiveServerUrl() },
@@ -154,17 +165,21 @@ class SessionResetCoordinator @Inject constructor(
                     }
                 },
                 clearServerScopedCache = {
+                    val t0 = System.currentTimeMillis()
                     withContext(Dispatchers.IO) {
                         StorageDirs.clearServerScopedCache(context)
                     }
+                    DiagnosticLogger.trace("SessionReset", "清理 L2 公共素材缓存耗时 ${System.currentTimeMillis() - t0}ms")
                 },
                 clearImageCache = {
+                    val t0 = System.currentTimeMillis()
                     withContext(Dispatchers.Main.immediate) {
                         runCatching { context.imageLoader.memoryCache?.clear() }
                     }
                     withContext(Dispatchers.IO) {
                         runCatching { context.imageLoader.diskCache?.clear() }
                     }
+                    DiagnosticLogger.trace("SessionReset", "清理 Coil 图片缓存耗时 ${System.currentTimeMillis() - t0}ms")
                 }
             )
             executeResetPipeline(
@@ -172,6 +187,7 @@ class SessionResetCoordinator @Inject constructor(
                 clearActiveServerUrl = clearActiveServerUrl,
                 actions = actions
             )
+            DiagnosticLogger.trace("SessionReset", "会话重置完成，总耗时 ${System.currentTimeMillis() - resetStartMs}ms")
         }
     }
 }

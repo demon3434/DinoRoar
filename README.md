@@ -125,6 +125,9 @@ docker compose --env-file .env -f docker-compose.yml up -d --build
 
 # 或使用阿里云预构建镜像直接拉取启动
 docker compose --env-file .env -f docker-compose.aliyun.yml up -d
+
+# 或使用玩客云（OneCloud）等弱性能主机专用无 STT 参考模板
+docker compose --env-file .env -f docker-compose.onecloud.yml up -d
 ```
 
 📖 完整部署步骤、阿里云镜像配置、STT 可选模式对照及跨架构轻量主机说明，请查阅专门文档：

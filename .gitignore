@@ -31,6 +31,7 @@ docs/*
 # -------------------------------------------------------------------
 # 根目录与任意子目录下涉及部署、运维、同步与服务器专用的脚本
 *deploy*
+!docs/deployment_guide.md
 *sftp*
 *aliyun*
 *check_ssh*
@@ -61,9 +62,10 @@ backup_*.py
 scripts/*
 !scripts/build_apk.bat
 
-# Docker 多环境与服务器私有 Compose 配置 (仅保留基础模板 docker-compose.yml)
+# Docker 多环境与服务器私有 Compose 配置 (仅保留基础模板 docker-compose.yml 与玩客云参考模板)
 docker-compose.*.yml
 docker-compose.*.yaml
+!docker-compose.onecloud.yml
 
 # 远程日志与容器日志
 remote_*.log

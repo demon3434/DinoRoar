@@ -1,0 +1,53 @@
+# ===================================================================
+# DinoRoar 玩客云 / ARMv7 轻量主机部署参考配置 (无 STT 容器版)
+# 使用方式：
+#   1. 复制 .env.example 为 .env，按需调整 HOST_DATA_DIR / HOST_UPLOADS_DIR
+#   2. 将 STT_ENABLED=false、STT_AUTO_DOWNLOAD_MODELS=false
+#   3. 执行：docker compose --env-file .env -f docker-compose.onecloud.yml up -d
+# ===================================================================
+
+services:
+  # DinoRoar 主后端服务（使用支持 linux/arm/v7 的多架构镜像，免本地编译）
+  app:
+    image: crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-app:0.2
+    container_name: dinoroar-app
+    restart: unless-stopped
+    ports:
+      # 宿主机 HTTP 单端口映射（Web 页面与 API 共用）
+      - "${APP_HTTP_PORT:-8080}:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      # 宿主机局域网通告 IP（留空时自动探测，多网卡/容器环境建议在 .env 中显式指定）
+      - SERVICE_ADVERTISE_HOST=${SERVICE_ADVERTISE_HOST:-}
+      - DATABASE_URL=sqlite:////workspace/data/dinoroar.db
+      # 玩客云轻量模式：关闭服务端 STT 语音转写与模型自动下载
+      - STT_ENABLED=${STT_ENABLED:-false}
+      - STT_AUTO_DOWNLOAD_MODELS=${STT_AUTO_DOWNLOAD_MODELS:-false}
+      - STT_MODELS_DIR=/workspace/data/stt_models
+      - UPLOAD_DIR=/workspace/uploads
+      - DATA_DIR=/workspace/data
+    volumes:
+      # 建议将持久化目录挂载至外接 USB 存储，避免占用机身小容量 eMMC
+      - ${HOST_DATA_DIR:-/mnt/usb/dinoroar/data}:/workspace/data
+      - ${HOST_UPLOADS_DIR:-/mnt/usb/dinoroar/uploads}:/workspace/uploads
+      # 挂载宿主机时区文件，保证日志与日记时间一致
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+        max-file: "${DOCKER_LOG_MAX_FILE:-3}"
+    networks:
+      - dinoroar_net
+      - dinoroar_mdns
+
+networks:
+  dinoroar_net:
+    name: dinoroar_net
+    driver: bridge
+  dinoroar_mdns:
+    name: dinoroar_mdns
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-dinoroar
+

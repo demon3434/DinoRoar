@@ -145,7 +145,7 @@ fun DiagnosticLogSettingsSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "📋 压缩诊断日志",
+            text = "📋 诊断与同步日志",
             color = textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
