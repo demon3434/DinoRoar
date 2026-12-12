@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +39,7 @@ import com.example.dinoroar.ui.main.getDinoResource
 import com.example.dinoroar.data.local.SecurePrefs
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Scale
 import kotlinx.coroutines.launch
 
 import com.example.dinoroar.ui.main.getDinoResourceByLegacyKey
@@ -240,64 +243,112 @@ fun DiaryLogCard(
                             color = neonAmber,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = dinoMood,
                             color = textSecondary,
                             fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
                 if (stickers.isNotEmpty()) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val stickerScrollState = rememberScrollState()
+                    Box(
                         modifier = Modifier
-                            .height(48.dp)
-                            .widthIn(max = 160.dp)
+                            .weight(1f)
+                            .padding(start = 10.dp)
+                            .height(48.dp),
+                        contentAlignment = Alignment.CenterEnd
                     ) {
-                        stickers.forEach { stickerDinoId ->
-                            val finalStickerId = stickerDinoId.trim()
-                            val fallbackResId = com.example.dinoroar.R.drawable.sticker_fallback_logo
-                            val imgUrl = configMap[finalStickerId]
+                        // 固定最多展示 4 枚（4*38dp + 3*6dp = 170dp），窄屏下自动收缩不挤占左侧恐龙信息，多图支持横滑浏览
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 170.dp)
+                                .height(40.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .horizontalScroll(stickerScrollState)
+                            ) {
+                                stickers.forEach { stickerDinoId ->
+                                    val finalStickerId = stickerDinoId.trim()
+                                    val fallbackResId = com.example.dinoroar.R.drawable.sticker_fallback_logo
+                                    val imgUrl = configMap[finalStickerId]
 
-                            val modelData: Any? = if (imgUrl != null) {
-                                val localRes = com.example.dinoroar.ui.main.getStickerLocalResource(imgUrl)
-                                if (localRes != null) localRes else {
-                                    if (imgUrl.startsWith("/static/")) serverBaseUrl + imgUrl else imgUrl
+                                    val modelData: Any? = if (imgUrl != null) {
+                                        val localRes = com.example.dinoroar.ui.main.getStickerLocalResource(imgUrl)
+                                        if (localRes != null) localRes else {
+                                            if (imgUrl.startsWith("/static/")) serverBaseUrl + imgUrl else imgUrl
+                                        }
+                                    } else null
+
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White.copy(alpha = 0.05f))
+                                            .border(1.dp, Color.Gray.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                                            .padding(2.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (modelData != null) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(LocalContext.current)
+                                                    .data(modelData)
+                                                    .scale(Scale.FIT)
+                                                    .crossfade(true)
+                                                    .error(fallbackResId)
+                                                    .build(),
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Fit
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(id = fallbackResId),
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Fit
+                                            )
+                                        }
+                                    }
                                 }
-                            } else null
-
-                            if (modelData != null) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(modelData)
-                                        .crossfade(true)
-                                        .error(fallbackResId)
-                                        .build(),
-                                    contentDescription = null,
+                            }
+                            if (stickerScrollState.canScrollBackward) {
+                                Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.White.copy(alpha = 0.05f))
-                                        .border(1.dp, Color.Gray.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                    contentScale = ContentScale.Crop
+                                        .align(Alignment.CenterStart)
+                                        .fillMaxHeight()
+                                        .width(12.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(appColors.cardBg, Color.Transparent)
+                                            )
+                                        )
                                 )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = fallbackResId),
-                                    contentDescription = null,
+                            }
+                            if (stickerScrollState.canScrollForward) {
+                                Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.White.copy(alpha = 0.05f))
-                                        .border(1.dp, Color.Gray.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                    contentScale = ContentScale.Crop
+                                        .align(Alignment.CenterEnd)
+                                        .fillMaxHeight()
+                                        .width(12.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color.Transparent, appColors.cardBg)
+                                            )
+                                        )
                                 )
                             }
                         }

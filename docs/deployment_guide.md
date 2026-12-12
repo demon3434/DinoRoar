@@ -17,10 +17,12 @@ DinoRoar 采用 **「云端可选 + 服务端模型托管 + 手机端离线推�
 
 ### 预构建镜像支持架构矩阵
 
-| 镜像服务 | `linux/amd64` (x86_64) | `linux/arm64` (ARMv8) | `linux/arm/v7` (ARMv7 / 玩客云) | 说明 |
-| :--- | :---: | :---: | :---: | :--- |
-| **`dinoroar-app:0.2`**（主服务） | ✅ 支持 | ✅ 支持 | ✅ 支持 | 全架构覆盖，支持 PC / NAS / 树莓派 / 玩客云直接拉取运行 |
-| **`dinoroar-stt:0.1`**（服务端 STT） | ✅ 支持 | ✅ 支持 | ❌ **不提供** | **ARMv7 部署不提供 ARMv7 版本的 STT 服务** |
+| 镜像服务 | 阿里云预构建镜像地址 | `linux/amd64` (x86_64) | `linux/arm64` (ARMv8) | `linux/arm/v7` (ARMv7 / 玩客云) | 说明 |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **`dinoroar-app`**（主服务） | `crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-app:latest`（同 `:0.2`） | ✅ 支持 | ✅ 支持 | ✅ 支持 | 全架构覆盖，支持 PC / NAS / 树莓派 / 玩客云直接拉取运行 |
+| **`dinoroar-stt`**（服务端 STT） | `crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-stt:latest`（同 `:0.1`） | ✅ 支持 | ✅ 支持 | ❌ **不提供** | **ARMv7 部署不提供 ARMv7 版本的 STT 服务** |
+
+> 🏷️ **镜像标签说明**：阿里云镜像仓库同时维护明确版本号标签（`dinoroar-app:0.2`、`dinoroar-stt:0.1`）与指向最新版本的 `:latest` 标签，可按需直接使用 `:latest` 追新或锁定具体版本号。
 
 > ⚠️ **ARMv7（如玩客云 S805 等 32 位 ARM 设备）部署特别说明**：
 > 鉴于 ARMv7 设备的内存与算力限制，本项目**不提供 ARMv7 版本的 `dinoroar-stt` 镜像**。在 ARMv7 设备上部署时，请**务必使用轻量模式**（在 `.env` 中将 `COMPOSE_PROFILES=` 留空，并设置 `STT_ENABLED=false`），仅部署 `dinoroar-app` 主服务。手机端语音输入可直接从主服务局域网下载离线中文模型，在手机本地极速完成识别。
@@ -75,12 +77,75 @@ STT_AUTO_DOWNLOAD_MODELS=true
 
 ## 四、方式一：使用阿里云预构建镜像快速部署（推荐）
 
-无需本地拉取源码或安装 Node.js / Python 构建环境，直接通过仓库中的 [docker-compose.aliyun.yml](../docker-compose.aliyun.yml) 拉取多架构镜像运行（Docker 会自动根据宿主机 CPU 架构拉取 `amd64`、`arm64` 或 `arm/v7` 镜像）。
+无需本地拉取源码或安装 Node.js / Python 构建环境，直接通过阿里云多架构镜像（`dinoroar-app:latest` / `:0.2` 与 `dinoroar-stt:latest` / `:0.1`）拉取运行，Docker 会自动根据宿主机 CPU 架构匹配 `amd64`、`arm64` 或 `arm/v7` 镜像。
 
 > ⚠️ 再次提醒：**ARMv7（如玩客云）环境不提供 ARMv7 版本的 STT 镜像**，请确认 `.env` 中 `COMPOSE_PROFILES=` 已留空且 `STT_ENABLED=false`，仅拉取启动 `dinoroar-app`。
 
-### 1. 准备配置文件
-在服务器部署目录（如 `/opt/docker/dinoroar`）下放置 `.env` 与 `docker-compose.aliyun.yml`（可改名为 `docker-compose.yml`）。
+### 1. 准备 `docker-compose.aliyun.yml` 与 `.env`
+在服务器部署目录（如 `/opt/docker/dinoroar`）下复制仓库 `.env.example` 为 `.env` 并按需修改（或保存如下 `docker-compose.aliyun.yml` 模板）：
+
+```yaml
+services:
+  # DinoRoar 主后端服务（amd64 / arm64 / arm/v7 全架构）
+  app:
+    image: crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-app:0.2
+    container_name: dinoroar-app
+    restart: unless-stopped
+    ports:
+      - "${APP_HTTP_PORT:-8080}:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SERVICE_ADVERTISE_HOST=${SERVICE_ADVERTISE_HOST:-}
+      - DATABASE_URL=sqlite:////workspace/data/dinoroar.db
+      - STT_ENABLED=${STT_ENABLED:-true}
+      - STT_API_URL=http://stt:18000/api/transcribe
+      - STT_MODELS_DIR=/workspace/data/stt_models
+      - STT_AUTO_DOWNLOAD_MODELS=${STT_AUTO_DOWNLOAD_MODELS:-true}
+      - UPLOAD_DIR=/workspace/uploads
+      - DATA_DIR=/workspace/data
+    volumes:
+      - ${HOST_DATA_DIR:-/opt/docker/dinoroar/data}:/workspace/data
+      - ${HOST_UPLOADS_DIR:-/opt/docker/dinoroar/uploads}:/workspace/uploads
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+        max-file: "${DOCKER_LOG_MAX_FILE:-3}"
+    networks:
+      - dinoroar_net
+      - dinoroar_mdns
+
+  # DinoRoar STT 语音识别服务（仅 amd64 / arm64，通过 COMPOSE_PROFILES=stt 按需启用）
+  stt:
+    profiles:
+      - stt
+    image: crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-stt:0.1
+    container_name: dinoroar-stt
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    volumes:
+      - ${HOST_STT_MODELS_DIR:-/opt/docker/dinoroar/stt_models}:/app/models
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+        max-file: "${DOCKER_LOG_MAX_FILE:-3}"
+    networks:
+      - dinoroar_net
+
+networks:
+  dinoroar_net:
+    name: dinoroar_net
+    driver: bridge
+  dinoroar_mdns:
+    name: dinoroar_mdns
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-dinoroar
+```
 
 ### 2. 启动服务
 > ⚠️ 请务必显式传入 `--env-file .env`，确保持久化挂载路径与 `COMPOSE_PROFILES` 准确生效：
@@ -118,13 +183,20 @@ docker compose --env-file .env -f docker-compose.aliyun.yml up -d
      sudo sed -i 's/^#*enable-reflector=.*/enable-reflector=yes/' /etc/avahi/avahi-daemon.conf
      sudo systemctl enable --now avahi-daemon
      ```
-4. **一键拉取启动**：
+4. **一键拉取启动与原地升级**：
    ```bash
    cd /mnt/usb/dinoroar
+   # 首次启动（使用仓库根目录 docker-compose.onecloud.yml，内置 dinoroar-app:0.2）
    docker compose --env-file .env -f docker-compose.onecloud.yml up -d
    # 验证局域网 mDNS 广播是否成功反射
    avahi-browse -r -t _dinoroar._tcp
+
+   # 后续版本更新时：拉取最新 0.2 镜像、重建容器并务必清理旧悬空层，避免撑爆机身 8GB eMMC
+   docker compose --env-file .env -f docker-compose.onecloud.yml pull app
+   docker compose --env-file .env -f docker-compose.onecloud.yml up -d app
+   docker image prune -f
    ```
+   > ⏱️ **冷启动提示**：玩客云 ARMv7 硬件初始化 Uvicorn 约需 `15–20` 秒，容器显示 `Up` 后稍等片刻再访问 `/api/health`。
 
 ---
 
@@ -133,21 +205,17 @@ docker compose --env-file .env -f docker-compose.aliyun.yml up -d
 适合二次开发、自定义修改或目标主机架构需本地构建（如 `arm64` / `armv7`）的场景。
 
 ### 1. 克隆仓库并构建 Web 管理端静态产物
-主后端容器会直接托管 `backend/app/static/dist` 中的 Vue 3 管理端页面，源码构建前需先编译前端（需 Node.js 18+）：
+主后端容器会直接托管 `backend/app/static/dist` 中的 Vue 3 管理端页面（`frontend/vite.config.ts` 已配置 `npm run build` 自动清空并直接输出至 `../backend/app/static/dist`），源码构建前需先编译前端（需 Node.js 18+）：
 
 ```bash
 git clone <仓库地址> DinoRoar
 cd DinoRoar
 
-# 编译 Vue 3 前端管理台
+# 编译 Vue 3 前端管理台（自动直接输出至 backend/app/static/dist）
 cd frontend
 npm install
 npm run build
 cd ..
-
-# 同步前端构建产物至后端静态资源目录
-rm -rf backend/app/static/dist
-cp -r frontend/dist backend/app/static/dist
 ```
 
 ### 2. 配置 `.env` 并构建启动容器
@@ -156,12 +224,12 @@ cp -r frontend/dist backend/app/static/dist
 # 复制并按需编辑环境变量（完整模式 / 轻量模式见第三节）
 cp .env.example .env
 
-# 构建镜像并后台启动（使用根目录 docker-compose.yml）
+# 构建本地镜像（自动标记为本地 dinoroar-app:latest / dinoroar-stt:latest）并后台启动
 docker compose --env-file .env -f docker-compose.yml up -d --build
 ```
 
-> 💡 **跨架构构建提示（如为玩客云 32 位 `linux/arm/v7` 构建）**：
-> 不建议直接在 1GB 内存的玩客云上源码编译 Python 依赖，可在 PC 上使用 `docker buildx build --platform linux/arm/v7 -t dinoroar-app:armv7 ./backend --load` 交叉构建后导出镜像至玩客云加载运行，并在玩客云的 `.env` 中设置 `COMPOSE_PROFILES=` 与 `STT_ENABLED=false`。
+> 💡 **跨架构与国内源构建提示（如为玩客云 32 位 `linux/arm/v7` 构建）**：
+> `backend/Dockerfile` 已采用两阶段构建并完全锁定国内源（清华 TUNA Debian + 阿里云 PyPI），彻底脱离海外 `piwheels.org`；针对 `linux/arm/v7` 会在构建阶段原生编译链接 `libwebp7` / `libwebpmux3` / `libwebpdemux2` 并内置 Animated RGBA WebP 编解码校验。不建议直接在 1GB 内存的玩客云上本地编译，可在 PC / x86 服务器上使用 `docker buildx build --network=host --platform linux/arm/v7 -t dinoroar-app:armv7 ./backend --load` 交叉构建后导出镜像至玩客云加载运行，并在 `.env` 中设置 `COMPOSE_PROFILES=` 与 `STT_ENABLED=false`。
 
 ---
 
@@ -188,6 +256,11 @@ curl http://localhost:8080/api/health
 ```bash
 # 查看主服务日志（可观察端侧模型后台拉取进度）
 docker logs -f dinoroar-app
+
+# 使用阿里云预构建镜像更新主服务并清理旧悬空镜像层（玩客云等将文件名替换为实际 compose 文件）
+docker compose --env-file .env -f docker-compose.aliyun.yml pull app
+docker compose --env-file .env -f docker-compose.aliyun.yml up -d app
+docker image prune -f
 
 # 修改 .env 后热重载（例如从轻量模式切换开启 STT 容器）
 docker compose --env-file .env -f docker-compose.yml up -d

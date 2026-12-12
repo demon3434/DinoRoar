@@ -6,6 +6,7 @@ import com.example.dinoroar.data.sync.ResetScope
 import com.example.dinoroar.data.sync.SessionResetCoordinator
 import com.example.dinoroar.network.StickerConfigCache
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import javax.crypto.AEADBadTagException
 
 /**
  * 存储隔离架构门禁单测（对应 ADR-0003 与 Task 2.3）。
@@ -294,6 +296,168 @@ class StorageIsolationGuardTest {
         assertEquals("stt-binary-content", sttFile.readText())
         assertEquals("http://192.168.7.194:8081", securePrefs.serverUrl)
         assertTrue(securePrefs.devicePrefKeys().all { it in SecurePrefs.DEVICE_PREFS_ALLOWED_KEYS })
+    }
+
+    @Test
+    fun optionASplitsPlainSessionAndEncryptedSecretsAndReactsOnEggEnergy() {
+        val devicePlain = InMemorySharedPreferences()
+        val sessionPlain = InMemorySharedPreferences()
+        val secretBacking = InMemorySharedPreferences()
+        val vault = SecretPrefsVault.attachImmediateForTest(secretBacking)
+        val securePrefs = SecurePrefs.createWithVaultForTest(
+            devicePlainPrefs = devicePlain,
+            sessionPlainPrefs = sessionPlain,
+            secretVault = vault
+        )
+
+        securePrefs.serverUrl = "http://192.168.7.52:8080"
+        securePrefs.username = "dino_kid"
+        securePrefs.token = "secret-jwt-token"
+        securePrefs.lockPattern = "2,3,4"
+        securePrefs.eggEnergy = 88
+        securePrefs.stickerInventory = "{\"1001\":2}"
+
+        // 明文会话库严禁落盘任何敏感凭据或锁屏序列
+        assertFalse(sessionPlain.contains("jwt_token"))
+        assertFalse(sessionPlain.contains("lock_pattern"))
+        assertFalse(sessionPlain.contains("lock_pattern_dino_kid"))
+        assertEquals(88, securePrefs.eggEnergyFlow.value)
+
+        // 加密保险库仅存储 token 与 lock_pattern_*
+        assertEquals("secret-jwt-token", secretBacking.getString("jwt_token", null))
+        assertEquals("2,3,4", secretBacking.getString("lock_pattern_dino_kid", null))
+
+        // 清空 L3 必须同步清理明文会话与加密保险库，绝不波及 L1
+        securePrefs.clearSessionPrefs()
+        assertEquals(0, sessionPlain.all.size)
+        assertEquals(0, secretBacking.all.size)
+        assertNull(securePrefs.token)
+        assertEquals(0, securePrefs.eggEnergyFlow.value)
+        assertEquals("http://192.168.7.52:8080", securePrefs.serverUrl)
+    }
+
+    @Test
+    fun v1ToV2MigrationPreservesAllPartitionsIdempotentlyAndZeroLoss() {
+        val v1Device = InMemorySharedPreferences().apply {
+            edit()
+                .putString(SecurePrefs.KEY_SERVER_URL, "https://dino.example.com")
+                .putString(SecurePrefs.KEY_INTRANET_URL, "http://192.168.7.52:8080")
+                .putString(SecurePrefs.KEY_EXTRANET_URL, "https://dino.example.com")
+                .putBoolean(SecurePrefs.KEY_IS_STT_ENABLED, false)
+                .putString(SecurePrefs.KEY_SELECTED_STT_ENGINE, "sensevoice_small_int8")
+                .putInt(SecurePrefs.KEY_MIGRATION_VERSION, 1)
+                .commit()
+        }
+        val v1Session = InMemorySharedPreferences().apply {
+            edit()
+                .putString("jwt_token", "v1-jwt")
+                .putString("current_username", "alice")
+                .putString("active_server_id", "srv-52")
+                .putString("lock_pattern_alice", "4,5,6")
+                .putInt("egg_energy_alice", 320)
+                .putString("sticker_inventory_alice", "{\"1002\":5}")
+                .putString("canvas_inventory_alice", "{\"4001\":1}")
+                .commit()
+        }
+
+        val v2DevicePlain = InMemorySharedPreferences()
+        val v2SessionPlain = InMemorySharedPreferences()
+        val v2SecretBacking = InMemorySharedPreferences()
+        val vault = SecretPrefsVault.attachImmediateForTest(v2SecretBacking)
+
+        val securePrefs = SecurePrefs.createWithVaultForTest(
+            devicePlainPrefs = v2DevicePlain,
+            sessionPlainPrefs = v2SessionPlain,
+            secretVault = vault,
+            v1DevicePrefs = v1Device,
+            v1SessionPrefs = v1Session
+        )
+
+        assertEquals("https://dino.example.com", securePrefs.serverUrl)
+        assertEquals("http://192.168.7.52:8080", securePrefs.intranetUrl)
+        assertFalse(securePrefs.isSttEnabled)
+        assertEquals("sensevoice_small_int8", securePrefs.selectedSttEngine)
+        assertEquals("v1-jwt", securePrefs.token)
+        assertEquals("4,5,6", securePrefs.lockPattern)
+        assertEquals(320, securePrefs.eggEnergy)
+        assertEquals("{\"1002\":5}", securePrefs.stickerInventory)
+        assertEquals("{\"4001\":1}", securePrefs.canvasInventory)
+        assertEquals("alice", securePrefs.cachedAnchorUsername)
+        assertFalse(v2SessionPlain.contains("jwt_token"))
+        assertFalse(v2SessionPlain.contains("lock_pattern_alice"))
+        assertEquals(0, v1Device.all.size)
+        assertEquals(0, v1Session.all.size)
+
+        // 幂等性校验：二次运行迁移器不覆盖新写入
+        securePrefs.eggEnergy = 450
+        SecurePrefsMigration.migrateIfNeeded(
+            devicePlainPrefs = v2DevicePlain,
+            sessionPlainPrefs = v2SessionPlain,
+            secretVault = vault,
+            v1DevicePrefs = InMemorySharedPreferences().apply {
+                edit().putString(SecurePrefs.KEY_SERVER_URL, "https://stale.example.com").commit()
+            },
+            v1SessionPrefs = InMemorySharedPreferences().apply {
+                edit().putInt("egg_energy_alice", 10).commit()
+            }
+        )
+        assertEquals(450, securePrefs.eggEnergy)
+        assertEquals("https://dino.example.com", securePrefs.serverUrl)
+    }
+
+    @Test
+    fun secretPrefsVaultDegradesOnKeystoreTimeoutAndCorruptionWithoutWritingPlaintext() = runBlocking {
+        // 1. Keystore 卡死超过 80ms -> 看门狗超时降级，token 为 null 且绝不写入明文分区
+        val slowVault = SecretPrefsVault.createForTest(timeoutMs = 80L) {
+            Thread.sleep(350L)
+            InMemorySharedPreferences()
+        }
+        val slowSessionPlain = InMemorySharedPreferences()
+        val slowDevicePlain = InMemorySharedPreferences()
+        val slowPrefs = SecurePrefs.createWithVaultForTest(
+            devicePlainPrefs = slowDevicePlain,
+            sessionPlainPrefs = slowSessionPlain,
+            secretVault = slowVault
+        )
+        assertFalse(slowPrefs.isReadyFlow.value)
+
+        val finishedInTime = withTimeoutOrNull(1000L) {
+            slowPrefs.awaitReady()
+            true
+        } ?: false
+        assertTrue("超时降级必须在短时间内解除阻塞", finishedInTime)
+        assertTrue(slowPrefs.isReadyFlow.value)
+        assertTrue(slowPrefs.isSecretDegradedFlow.value)
+        assertNull(slowPrefs.token)
+        assertFalse(slowSessionPlain.contains("jwt_token"))
+        assertFalse(slowDevicePlain.contains("jwt_token"))
+
+        // 2. 密文损坏 AEADBadTagException -> 同样进入安全降级并拒绝写明文
+        val corruptVault = SecretPrefsVault.createForTest(timeoutMs = 500L) {
+            throw AEADBadTagException("corrupt keystore cipher")
+        }
+        val corruptPrefs = SecurePrefs.createWithVaultForTest(
+            devicePlainPrefs = InMemorySharedPreferences(),
+            sessionPlainPrefs = InMemorySharedPreferences(),
+            secretVault = corruptVault
+        )
+        corruptPrefs.awaitReady()
+        assertTrue(corruptPrefs.isSecretDegradedFlow.value)
+        assertNull(corruptPrefs.token)
+    }
+
+    @Test
+    fun l1DiagnosticLogsDirSurvivesUserAndServerCacheClear() {
+        val filesDir = newTempDir("files_l1_logs")
+        val cacheDir = newTempDir("cache_reset")
+        val logsDir = StorageDirs.logsDir(filesDir)
+        val diagLog = File(logsDir, "diag_current.log").apply { writeText("crash-trace") }
+
+        StorageDirs.clearUserScopedMedia(cacheDir)
+        StorageDirs.clearServerScopedCache(cacheDir)
+
+        assertTrue(diagLog.exists())
+        assertEquals("crash-trace", diagLog.readText())
     }
 
     /**

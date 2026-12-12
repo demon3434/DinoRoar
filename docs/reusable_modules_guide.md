@@ -50,12 +50,12 @@
 | `composables/usePagination.ts`<br>`components/common/PaginationBar.vue` | 通用分页状态与页脚组件 | `usePagination(initialPageSize)`；Props: `total`、`page`、`totalPages`、`pageSize`、`totalNoun`、`unitLabel`、`pageSizeOptions` | 组合使用：`usePagination` 管理响应式页码，`<PaginationBar>` 通过 `@change-page` 与 `@change-page-size` 联动 |
 | `composables/useAssetSeriesList.ts`<br>`components/common/AssetSeriesHeader.vue` | 资产系列列表通用筛选、计算排序与顶栏 | `useAssetSeriesList({ seriesList, getChildNames, onRename, renameSuccessText })`；`<AssetSeriesHeader>` | 统一提供关键词筛选、下一顺位排序号 `defaultSeriesSort`、原地重命名回滚及导入/导出/新建顶栏 |
 | `composables/useZipExportImport.ts`<br>`utils/download.ts` | 资产包 ZIP 导出勾选与导入预览解析 | `useZipExportImport(...)`、`triggerBlobDownload(data, filename, mimeType)` | 统一管理导出多选状态、`/export` Blob 下载与 `/import/preview` 上传解析弹窗联动 |
-| `composables/useImageCropper.ts`<br>`components/common/CropperDropzone.vue` | Cropper.js 图片裁切、拖放与剪贴板粘贴 | `useImageCropper(...)`；Expose: `resetCropper`、`getCroppedBlob({ width, height, fillColor })`、`hasCropper`、`hasPlaceholder` | 内置选文件、拖放图片、按钮读取剪贴板与弹窗打开期间 `Ctrl+V` 全局粘贴、比例动态切换与缩放重置 |
+| `composables/useImageCropper.ts`<br>`components/common/CropperDropzone.vue` | Cropper.js 图片裁切、拖放与剪贴板粘贴 | `useImageCropper(...)`；Props 含 `existingImageUrl`/`existingImageTip`（编辑态原图预览）；Expose: `resetCropper`、`getCroppedBlob({ width?, height?, maxWidth?, maxHeight?, fillColor? })`、`hasCropper`、`hasPlaceholder` | 内置选文件、拖放图片、按钮读取剪贴板、弹窗打开期间 `Ctrl+V` 全局粘贴、`maxWidth/maxHeight` 上限裁切与编辑态原图灰棋盘格预览替换 |
 | `utils/format.ts` | 日期时间与文件大小纯格式化工具 | `pad2`、`getCurrentMonthRange`、`formatDateTime`、`toLocalDatetimeInputString`、`formatFileSizeMB` | 前端展示日期、默认值与文件体积时直接调用，勿在视图内重复拼接 |
 | `constants/navMenu.ts` | 管理后台侧边栏唯一导航配置源 | `ADMIN_NAV_GROUPS`、`DEFAULT_OPEN_GROUPS`、`isGroupActive`、`getGroupFromPath` | 新增管理端路由时同步在此注册 `matchPrefixes` 与 `children`，确保路由激活与分组高亮一致 |
 | `constants/energyEvents.ts` | 蛋能量事件类型下拉选项与徽标元数据 | `ENERGY_EVENT_OPTIONS`、`getEventMeta(eventTypeId)` | 流水展示与筛选条件复用统一图标、标签与配色 |
 | `utils/checkinSimulator.ts` | 签到配置规则解析、校验与蒙特卡洛测算 | `DEFAULT_STREAK_LIST`、`parseStreakJson`、`serializeStreakList`、`validateCheckinConfig`、`runCheckinMonteCarloSimulation` | 剥离自配置视图的纯计算工具 |
-| `styles/main.css` | 管理端全局样式模块化汇总入口 | 按顺序 `@import` 10 个独立样式模块 | 依次引入 `variables.css`、`themes.css`、`base.css`、`layout-sidebar.css`、`forms-tables.css`、`buttons.css`、`modals.css`、`assets-manager.css`、`widgets.css`、`legacy.css`；新增样式归属对应主题/组件层 |
+| `styles/main.css` | 管理端全局样式模块化汇总入口 | 按顺序 `@import` 10 个独立样式模块；`assets-manager.css` 含公共 `.media-upload-stage` | 依次引入 10 个样式模块；`.media-upload-stage`（`drag-hover`、`has-media` 中性灰透明棋盘格）统一多模式图片上传空态与加载态样式 |
 
 ---
 
@@ -72,6 +72,7 @@
 | `services/energy_service.py`<br>`services/energy_display.py` | 蛋能量原子事务引擎与流水物化组装 | `EnergyEngineService.apply_transaction`、`InsufficientEnergyException`、`resolve_transaction_asset`、`serialize_energy_transaction` | 所有蛋能量增减**必须**经由 `apply_transaction` 执行并传 `request_uuid` 保证幂等；流水 DTO 复用 `serialize_energy_transaction` |
 | `services/cleanup.py` | 静态 URL 解析与磁盘孤立文件清扫 | `resolve_static_url_to_path`、`purge_untracked_files`、`perform_orphan_cleanup` | 贴纸、画布或未来新素材清理孤儿文件时直接调用 `resolve_static_url_to_path` + `purge_untracked_files` |
 | `services/stickers/image_processor.py` | 贴纸图片边缘连通去白底工具 | `remove_background_and_shadow(input_path, output_path, tolerance)` | 自动采样四角去白底并保留 3D 阴影与透明通道 |
+| `services/stickers/animated_builder.py` | 多帧动图检测、像素放大、黑底透明发光与 WebP 合成 | `is_animated_image`、`crop_frames_union_bbox`、`apply_luma_to_alpha_glow`、`upscale_pixel_frame`、`build_animated_webp` | 存盘与导入前须先调用 `is_animated_image`，多帧图禁止走单帧重写覆盖；`crop_frames_union_bbox(frames, pad=0)` 先统一对齐异尺寸帧再按 Alpha 联合包围盒裁切（不破坏帧间位移）；`build_animated_webp` 默认 `auto_crop=True` 并遵循“去黑底 → 对齐 → 裁切 → 缩放”顺序，小像素整数倍放大至 ~520px |
 | `routers/{stickers,admin_stickers,admin_stickers_io}.py`<br>`routers/{canvases,admin_canvases,admin_canvases_io}.py` | 路由按角色与职责三分标准范式 | 分别为 C 端业务、Admin CRUD、Admin 导入导出路由 | 后续新增大型资源域（如音乐、装饰、字体）时按此三分结构拆解路由，避免单文件臃肿 |
 
 ---
@@ -93,7 +94,11 @@
 | `ui/common/ExternalProtectedActivity.kt` | 独立子 Activity 安全托管基类 | `abstract class ExternalProtectedActivity`（`baseSecurePrefs`、`baseSyncManager`、`ProtectedContent()`） | 任何新独立子 Activity **必须继承此基类**，自动成对托管 `ActivityStateTracker` 计数、EdgeToEdge、主题与 `DinoLockWrapper` |
 | `data/local/ActivityStateTracker.kt` | 内存级防误锁屏状态引用计数单例 | `onExternalActivityStarted`/`Destroyed`、`onSystemExternalJumpStarted`/`Finished`、`markOneShotSystemExternalJump`/`consumeOneShotSystemExternalJump`、`shouldSkipLockOnStop` | 严格内存隔离（严禁写 `SharedPreferences`）；系统选择器/相机用成对计数，无回调 `ACTION_VIEW` 用 `markOneShotSystemExternalJump` |
 | `NavigationLifecycleGuard.kt` | 全局屏幕方向与前后台/返回死锁守卫 | `NavigationLifecycleGuard(backStack, securePrefs)` | 统一接管防侧滑绕过 `BackHandler` 与前后台切换锁屏检查 |
-| `data/local/StorageDirs.kt` | ADR-0003 三层物理隔离存储目录入口 | `sttModelsDir`（L1）、`serverCacheDir`/`serverAssetSubDir`（L2）、`userMediaCacheDir`（L3） | L1 退登/换服永久保留；L2 按 `<asset_type>` 存公共素材大文件，同服保留、换服全删；L3 随会话全清 |
+| `data/local/StorageDirs.kt` | ADR-0003 三层物理隔离存储目录入口 | `sttModelsDir`/`logsDir`（L1）、`serverCacheDir`/`serverAssetSubDir`（L2）、`userMediaCacheDir`（L3） | L1 退登/换服永久保留；L2 按 `<asset_type>` 存公共素材大文件，同服保留、换服全删；L3 随会话全清 |
+| `data/local/SecretPrefsVault.kt` | 方案 A 敏感凭据加密保险库（后台预热 + 超时/损坏自愈降级） | `SecretPrefsVault`、`SecretVaultInitResult`、`initialize()`、`runWithKeystoreTimeout` | 仅存 `jwt_token` 与 `lock_pattern_*`；3s Keystore 超时或加密损坏时置空凭据引导重登，严禁写入明文分区 |
+| `data/local/SecurePrefsMigration.kt` | 首选项 v0/v1 → v2 方案 A 一次性幂等迁移器 | `migrateAndroidIfNeeded(...)`、`migrateIfNeeded(...)` | 无历史旧加密 XML 时跳过 Keystore 初始化；若当前敏感库处于降级态则暂缓迁移并保留原旧库 |
+| `data/local/SecurePrefs.kt` | 方案 A 三区首选项协调与响应式状态流中心 | `isReadyFlow`、`isSecretDegradedFlow`、`serverUrlFlow`、`currentUserIdFlow`、`lockPatternFlow`、`eggEnergyFlow`、`warmUpAsync()`、`awaitReady()` | L1（`dinoroar_device_plain_prefs`）与 L3 业务区采用普通 `MODE_PRIVATE`，敏感区委托 `SecretPrefsVault`；清理调用 `clearSessionPrefs()` |
+| `network/NetworkRouteManager.kt` | 自适应双轨路由选线中枢（去重、冷却与内网先发窗口） | `routeReadyEvents`、`isCurrentIntranet()`、`raceAndSwitchRoutes()`、`raceAndSwitchRoutesOnResume()`、`INTRANET_HEAD_START_MS` | 配合 `ServerHealthProbe.kt` 的 `NetworkSignature` 屏蔽 RSSI 抖动；自动/前台探测受冷却节流保护，切线后广播 `routeReadyEvents` |
 | `data/local/StickerInventoryCodec.kt` | 贴纸与画布背包字符串编码解码纯工具 | `parseStickerInventory`、`formatStickerInventory`、`computeRemainingInventory`、`parseCanvasInventory` | 统一替代手写 `"1001:2,1002:1"` 与 `"3001,3002"` 字符串拆分拼接 |
 | `data/repository/CanvasRepository.kt`<br>`data/repository/StickerRepository.kt` | 资产配置与用户背包同步仓储 | `syncCanvasesAndInventory`、`exchangeCanvasSet`、`fetchStickersAndInventory` | 所有网络同步与 Room 事务写库均在 Repository 内完成，严禁在 Composable UI 层直接查接口/删库重插 |
 | `ui/common/LinkedCategorySplitPane.kt` | 泛型左右联动双栏分类浏览组件 | `LinkedCategorySplitPane<T>(items, labelSelector, emptyMessage, ...)` | 适用于左侧目录 + 右侧内容双向滚动联动的全部选择器与商城页面 |
@@ -104,14 +109,32 @@
 | `theme/DinoColorPalette.kt` | 关系人物高亮标签色板与标色映射 | `DinoColor`、`DinoColorPalette`（`allColorTags`、`macOSColorMap`、`getColorByTag`） | 详情、编辑、筛选与人脉管理统一取色 |
 | `ui/person/components/PersonCommonComponents.kt` | 关系人物标签与表单公共组件集 | `DEFAULT_RELATION_SUGGESTIONS`、`PersonTagChip`、`PersonNameAbbrevFields`、`PersonRelationField`、`PersonCategoryDropdown`、`PersonColorSquareSelector`、`PersonColorDotSelector`、`PersonFormFields` | 弹窗与编辑页直接复用完整人物表单或单项字段，自动联动拼音首字母缩写 |
 | `ui/person/PersonEditResultBus.kt` | 人物编辑保存结果轻量事件总线 | `PersonEditResultBus`（`editedPersonUuid`、`postPersonSaved`） | 新建或转正人物保存后通知日记编辑页自动回选 |
-| `ui/diary/StickerCanvasGeometry.kt` | 手账画布逻辑坐标、贴纸上限与越界裁剪纯函数 | `STICKER_MAX_COUNT`（6）、`STICKER_CANVAS_LOGICAL_W/H`、`parseCanvasAspectMetrics`、`computeStickerBounds`、`clampStickersToAspectRatio`、`Modifier.disallowParentScroll`、`applyStickerPickerResult` | 保证双端坐标系一致、`6` 张上限校验、换画布防溢出截断与防父列表滑动抢夺手势 |
-| `ui/diary/CanvasBackgroundLayer.kt` | 背景画布层与贴纸图片通用渲染器 | `CanvasBackgroundLayer`、`StickerImageContent` | 编辑器与只读查看器共用，自动处理服务器地址拼接、本地内置贴纸与 4 比例兜底画布 |
+| `ui/diary/StickerCanvasGeometry.kt` | 手账画布逻辑坐标、12 张贴纸上限、真实宽高比/旋转角四壁碰撞、无截断选框、控制柄贴边内收与图层/还原纯函数 | `STICKER_MAX_COUNT`（12）、`STICKER_MIN_SCALE`（1.0f）、`STICKER_CANVAS_LOGICAL_W/H`、`computeFittedStickerBaseSize`、`computeRotatedUnitHalfExtents`、`computeOuterStickerScaleCeiling`、`computeMaxStickerScale`、`parseCanvasAspectMetrics`、`computeStickerBounds`、`clampStickersToAspectRatio`、`computeStickerHandleLayout`、`resetStickerTransform`、`hasStickerTransformChanged`、`Modifier.unboundedStickerBox`、`Modifier.disallowParentScroll`、`applyStickerPickerResult`、`StickerLayerAction`、`reorderStickerLayer` | 保证双端坐标系一致、`12` 张上限校验、按真实可视宽高比与旋转角 AABB 限制缩放与四壁碰撞不越界、`unboundedStickerBox` 解除父框截断、`computeStickerHandleLayout` 在放大贴边时自动内收 `R`/旋转/四角柄防止被画布裁剪、统一重排与一键还原纯函数 |
+| `ui/diary/StickerTransformActions.kt` | 贴纸工具栏纯几何变换与跨层切换动作 | `STICKER_SCALE_STEP`（0.1f）、`STICKER_ROTATION_STEP_DEG`（10f）、`normalizeStickerRotation`、`snapRotationNearZero`、`applyStickerScale`、`stepStickerScale`、`applyStickerRotation`、`stepStickerRotation`、`computeCanvasCenterOrigin`、`isStickerCenteredOnCanvas`、`centerStickerOnCanvas`、`toggleStickerFlip`、`removeStickerById`、`selectAdjacentSticker` | 复用 `StickerCanvasGeometry.kt` 计算真实宽高比四壁限位；旋转归一化至 `[-180°, +180°]` 且超过上限时自动回缩缩放；`selectAdjacentSticker` 支持多层叠放时循环切层选中 |
+| `ui/diary/StickerToolbarIcons.kt` | 贴纸双排工具栏 24×24 纯矢量图标底座 | `StickerToolbarIcon`（18 枚图标枚举）、`StickerToolbarVectorIcon(icon, tint, size, strokeWidth)` | 支持描边与实心填充路径（一实一空翻转图标）；`ROTATE_CW`/`ROTATE_CCW` 沿用 SproutMemo 方形旋转箭头，`MANAGE` 为三行横滑钮 |
+| `ui/diary/StickerSelectionToolbar.kt`<br>`ui/diary/StickerToolbarSecondaryBar.kt`<br>`ui/diary/StickerToolbarSlider.kt` | 选中贴纸时的手机相册式双排纯图标联动浮动工具栏 | `StickerToolbarCategory`、`StickerSelectionToolbarHost(stickers, selectedSticker, stickerAspectMap, canvasAspectRatio, onSelectedStickerChange)`、`StickerToolbarSecondaryBar(...)`、`StickerLabeledSlider(...)` | 下栏包含 `[◀ x/n ▶]` 跨层切换胶囊与 4 项纯图标分类胶囊坞（跨贴纸记忆上次分类），上栏滑块数值居中置于轨道正上方防重叠（旋转 0° 中心对称刻度），自动适配 18 套亮暗主题高对比配色 |
+| `ui/diary/CanvasBackgroundLayer.kt` | 背景画布层与贴纸图片通用渲染器 | `CanvasBackgroundLayer`、`StickerImageContent(..., onIntrinsicAspectRatio)` | 编辑器与只读查看器共用，自动处理服务器地址拼接、本地内置贴纸、4 比例兜底画布及解码后真实宽高比回调 |
 | `ui/diary/EditableMediaGridCard.kt` | 日记多媒体（图片/视频）可编辑卡片 | `EditableMediaGridCard(...)` | 统一承载缩略图、压缩中遮罩、体积角标、删除与底部重命名输入 |
 | `ui/diary/LogCreateUiContracts.kt` | 复杂页面状态/回调聚合示范与文本清洗 | `sanitizeMultilineText`、`LogCreateUiState`、`LogCreateCallbacks`、`LogCreateLaunchers`、`rememberLogCreateLaunchers` | 复杂页面多状态透传（超过 8~10 个参数）必须参照此模式聚合为 `@Stable` 状态体与回调对象 |
 | `utils/DateUtils.kt` | 全局日期时间生成与多格式解析 | `nowIsoLocal`、`nowIsoUtc`、`nowFileTimestamp`、`parseLogDate`、`formatLogDateTime` | 统一替换散落的 `SimpleDateFormat` 手写逻辑 |
 | `utils/FileUtils.kt` | 文件体积格式化、图片压缩与 MD5 校验 | `formatFileSize(bytes, decimals)`、`compressImage`、`calculateMd5` | 统一处理字节数可读文本与 L3 目录图片压缩 |
 | `utils/PinyinUtils.kt` | 中文姓名拼音首字母缩写提取 | `PinyinUtils.getAbbreviation(input)` | 人物录入与搜索索引复用 |
-| `media/DiagnosticLogger.kt` | 应用内环形诊断与同步耗时日志（设置页可刷新/复制） | `DiagnosticLogger.log(...)`、`trace(tag, msg)`、`traceStage(tag, stageName) { ... }`、`getLogs()`、`clear()` | 默认仅记录 Error；关键生命周期/同步阶段耗时请调用 `trace` / `traceStage` 强制落盘 |
+| `media/DiagnosticFileStore.kt` | L1 磁盘环形诊断黑匣子存储与轮转引擎 | `DiagnosticFileStore`、`appendAsync`、`appendSync`、`readCombinedLogs`、`clear` | 写入 `filesDir/logs/diag_current.log`，满 256 KB 自动轮转至 `diag_prev.log`，支持崩溃同步落盘 |
+| `media/DiagnosticLogger.kt` | 应用内环形诊断、崩溃捕获与磁盘持久化日志 | `initDiskPersistence`、`installCrashHandler`、`log`、`trace`、`traceStage`、`getLogs`、`getPersistedLogs`、`clear` | 崩溃或关键 `trace`/`Error` 自动双写内存与 L1 磁盘黑匣子；设置页支持区分查看与一键复制本次/历史留存日志 |
+
+---
+
+## 五、离线素材加工与贴纸打包工具（`scripts/`）
+
+> 离线贴纸制作规范、九步零留白流水线与《仙剑二》操作指南详见 [`docs/DinoRoar_动图贴纸制作与帧裁剪规范.md`](DinoRoar_动图贴纸制作与帧裁剪规范.md)。
+
+| 模块路径 | 职责说明 | 核心导出符号 | 使用要点 |
+| :--- | :--- | :--- | :--- |
+| `scripts/animated_sticker_toolkit/frame_pipeline.py` | 通用零留白动图帧加工与 WebP 编码引擎 | `is_blank_frame`、`is_shadow_frame`、`apply_luma_to_alpha_glow`、`align_max_canvas`、`subsample_frames`、`crop_union_bbox`、`crop_sparse_particle_core`、`compute_size_for_kind`、`resolve_effective_fps`、`process_animation_to_webp` | 严格遵循“去黑底→抽帧→画布对齐→全帧 Alpha 联合包围盒裁切(`pad=0`)→[发光粒子能量核心裁切]→缩放→非最近邻兜底再裁切”；`magic + remove_black_glow` 默认启用 `crop_sparse_particle_core` 切掉外围孤立雪点/火星，严禁单帧独立裁切破坏脚底对齐；新系列（如《仙剑二》）直接复用本引擎 |
+| `scripts/animated_sticker_toolkit/frame_loader.py` | 通用帧加载与目录扫描清单生成器 | `natural_sort_key`、`load_image_frames`、`load_frames_from_dir`、`slice_frames`、`load_frames_for_spec`、`infer_kind_by_series_name`、`scan_directory_to_manifest` | 支持目录自然数字序、RPGViewer `{group_id}-{frame}.png` 混合目录及 GIF/Animated WebP 展开读取 |
+| `scripts/animated_sticker_toolkit/zip_packager.py` | DinoRoar 1.0 标准贴纸包 ZIP 写入与图鉴渲染 | `clamp_sticker_name`、`make_series_dir_name`、`build_pack_info`、`pick_contact_thumb`、`render_series_contact_sheet`、`write_zip_bundle` | 自动保证 6 字名称上限、POSIX `/` 路径分隔符与 UTF-8 编码，100% 兼容 `/api/stickers/admin/import/preview` |
+| `scripts/animated_sticker_toolkit/verifier.py` | 贴纸 ZIP 全量逐帧像素留白与元数据验收器 | `StickerCheckResult`、`ZipVerifyReport`、`verify_sticker_zip`、`format_verify_report` | 逐张扫描合并全部帧 Alpha 通道校验 `L=T=R=B <= max_margin`、空帧、名称长度与 JSON 完整性 |
+| `scripts/animated_sticker_toolkit/cli.py` | 离线工具统一命令行入口（`python -m scripts.animated_sticker_toolkit`） | `pack-single`、`init-manifest`、`build`、`verify` | 支持单图调试、目录扫描生成清单、一键打包并自动执行 `--verify` 零留白门禁 |
 
 ---
 

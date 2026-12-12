@@ -28,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -249,6 +250,8 @@ fun LogCreateStickerSection(
     modifier: Modifier = Modifier
 ) {
     var selectedSticker by remember { mutableStateOf<StickerInfo?>(null) }
+    // 与画布和双排工具栏共享贴纸真实解码宽高比，保障四壁限位同源一致
+    val stickerAspectMap = remember { mutableStateMapOf<String, Float>() }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -271,6 +274,15 @@ fun LogCreateStickerSection(
             canvasAspectRatio = canvasAspectRatio,
             canvasImageUrl = canvasImageUrl,
             selectedSticker = selectedSticker,
+            onSelectedStickerChange = { selectedSticker = it },
+            stickerAspectMap = stickerAspectMap
+        )
+
+        StickerSelectionToolbarHost(
+            stickers = stickers,
+            selectedSticker = selectedSticker,
+            stickerAspectMap = stickerAspectMap,
+            canvasAspectRatio = canvasAspectRatio,
             onSelectedStickerChange = { selectedSticker = it }
         )
 

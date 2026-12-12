@@ -156,12 +156,7 @@ fun MainScreen(
         viewModel.fetchCheckInStatus(apiService)
     }
 
-    val observedEggEnergy by produceState(initialValue = securePrefs.eggEnergy) {
-        while (true) {
-            value = securePrefs.eggEnergy
-            kotlinx.coroutines.delay(500)
-        }
-    }
+    val observedEggEnergy by securePrefs.eggEnergyFlow.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.DASHBOARD) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)

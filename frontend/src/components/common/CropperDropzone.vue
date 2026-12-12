@@ -19,6 +19,8 @@ const props = withDefaults(
     pasteSuccessTip?: string
     clipboardSuccessTip?: string
     cropperExtraOptions?: Cropper.Options
+    existingImageUrl?: string
+    existingImageTip?: string
   }>(),
   {
     placeholderIcon: '🖼️',
@@ -31,7 +33,9 @@ const props = withDefaults(
     clipboardFilename: 'clipboard_image.png',
     pasteSuccessTip: '已粘贴图片！',
     clipboardSuccessTip: '已从剪贴板读取图片！',
-    cropperExtraOptions: undefined
+    cropperExtraOptions: undefined,
+    existingImageUrl: '',
+    existingImageTip: ''
   }
 )
 
@@ -124,19 +128,28 @@ defineExpose({
       </div>
 
       <div
-        class="cropper-dropzone"
+        class="cropper-dropzone media-upload-stage"
+        :class="{
+          'has-media': hasPlaceholder && Boolean(existingImageUrl),
+          'clickable-stage': hasPlaceholder
+        }"
         :style="{ height: dropzoneHeight }"
         @dragover="handleDragOver"
         @drop="handleDrop"
+        @click="hasPlaceholder ? fileInputRef?.click() : null"
       >
-        <div v-if="hasPlaceholder" class="dropzone-placeholder">
+        <template v-if="hasPlaceholder && existingImageUrl">
+          <img :src="existingImageUrl" alt="当前图片预览" class="existing-preview-img" />
+          <span class="existing-preview-pill">{{ existingImageTip || '当前图片 · 选图/拖拽/粘贴可替换' }}</span>
+        </template>
+        <div v-else-if="hasPlaceholder" class="dropzone-placeholder">
           <span class="placeholder-icon">{{ placeholderIcon }}</span>
           <span class="placeholder-text">{{ placeholderText }}</span>
         </div>
         <img ref="imageRef" src="" style="display: none; max-height: 100%; max-width: 100%;" />
       </div>
 
-      <div v-if="bottomTip && !hasPlaceholder" class="bottom-tip">
+      <div v-if="bottomTip" class="bottom-tip" :class="{ 'is-hidden': hasPlaceholder }">
         {{ bottomTip }}
       </div>
     </div>
@@ -145,6 +158,7 @@ defineExpose({
 
 <style scoped>
 .cropper-panel {
+  height: 100%;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -182,6 +196,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 26px;
   margin-bottom: 6px;
 }
 
@@ -192,15 +207,32 @@ defineExpose({
 
 .cropper-dropzone {
   width: 100%;
-  box-sizing: border-box;
-  border: 2px dashed var(--card-border, rgba(255, 255, 255, 0.12));
-  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-surface, rgba(255, 255, 255, 0.01));
-  position: relative;
-  overflow: hidden;
+}
+
+.clickable-stage {
+  cursor: pointer;
+}
+
+.existing-preview-img {
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 40px);
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.existing-preview-pill {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  pointer-events: none;
 }
 
 .dropzone-placeholder {
@@ -225,9 +257,15 @@ defineExpose({
 
 .bottom-tip {
   font-size: 0.72rem;
+  min-height: 18px;
+  line-height: 18px;
   color: var(--text-muted);
-  margin-top: 4px;
+  margin-top: 6px;
   text-align: center;
+}
+
+.bottom-tip.is-hidden {
+  visibility: hidden;
 }
 
 .btn-tool {

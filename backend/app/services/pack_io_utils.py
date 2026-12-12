@@ -153,6 +153,17 @@ def generate_thumbnail_b64(
                     ext = "jpeg"
                 return f"data:image/{ext};base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
 
+            if not preserve_jpeg and getattr(im, "is_animated", False) and getattr(im, "n_frames", 1) > 1:
+                try:
+                    if img_path.stat().st_size <= 512 * 1024:
+                        mime_ext = (im.format or img_path.suffix.lstrip(".") or "webp").lower()
+                        if mime_ext not in ("webp", "gif"):
+                            mime_ext = "webp"
+                        with open(img_path, "rb") as raw_f:
+                            return f"data:image/{mime_ext};base64," + base64.b64encode(raw_f.read()).decode("utf-8")
+                except Exception:
+                    pass
+
             im.thumbnail((max_dim, max_dim), Image.Resampling.BILINEAR)
             if im.mode != "RGBA":
                 im = im.convert("RGBA")

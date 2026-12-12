@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +32,7 @@ import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.DualEndpointProbeDecision
+import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.theme.LocalAppColors
@@ -53,6 +55,7 @@ enum class SettingMenuState {
 fun SettingsScreen(
     nsdHelper: NsdHelper,
     connectionManager: ConnectionManager,
+    networkRouteManager: NetworkRouteManager,
     securePrefs: SecurePrefs,
     repository: DataRepository,
     apiService: DinoApiService,
@@ -72,7 +75,7 @@ fun SettingsScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
-    var menuState by remember { mutableStateOf(SettingMenuState.MAIN) }
+    var menuState by rememberSaveable { mutableStateOf(SettingMenuState.MAIN) }
     val sttUiState by sttModelManager.uiState.collectAsStateWithLifecycle()
 
     val appColors = LocalAppColors.current
@@ -361,6 +364,7 @@ fun SettingsScreen(
                     SettingMenuState.VOICE_STT -> {
                         VoiceSttSettingsSection(
                             sttModelManager = sttModelManager,
+                            networkRouteManager = networkRouteManager,
                             coroutineScope = coroutineScope,
                             textPrimary = textPrimary,
                             textSecondary = textSecondary,

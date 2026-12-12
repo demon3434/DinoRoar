@@ -5,6 +5,7 @@ import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.sync.ResetScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -26,7 +27,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Provider
 
 /**
@@ -406,6 +410,159 @@ class NetworkAndLoginIsolationTest {
         )
         assertTrue(legacyUrlChanged is LoginAnchorDecision.ConflictRequiresReset)
         assertEquals(ResetScope.FULL_SERVER_RESET, (legacyUrlChanged as LoginAnchorDecision.ConflictRequiresReset).resetScope)
+    }
+
+    @Test
+    fun networkSignatureDeduplicatesRssiJitterAndAllowsTopologyChange() {
+        val securePrefs = newSecurePrefs()
+        val manager = NetworkRouteManager.createForTest(
+            securePrefs = securePrefs,
+            connectionManager = ConnectionManager.createForTest { url, _ ->
+                HealthProbeResult(url, isReachable = true, serverId = "srv-52", httpCode = 200)
+            }
+        )
+
+        val wifiSig = NetworkSignature(
+            networkHandle = 1001L,
+            transport = NetworkTransportKind.WIFI,
+            isVpn = false,
+            isValidated = true,
+            hasInternet = true
+        )
+        assertTrue(manager.onSignatureObservedForTest(wifiSig))
+        // 同签名二次回调（如 RSSI 格数/带宽抖动）必须被静默过滤
+        assertFalse(manager.onSignatureObservedForTest(wifiSig.copy()))
+        // 句柄或传输通道变更必须放行
+        assertTrue(manager.onSignatureObservedForTest(wifiSig.copy(networkHandle = 1002L)))
+        assertTrue(manager.onSignatureObservedForTest(wifiSig.copy(transport = NetworkTransportKind.CELLULAR)))
+    }
+
+    @Test
+    fun routeProbeEnforcesCooldownForAutoAndResumeWhileManualBypasses() = runBlocking {
+        var fakeClock = 100_000L
+        val probeHits = AtomicInteger(0)
+        val securePrefs = newSecurePrefs().apply {
+            intranetUrl = "http://192.168.7.52:8080"
+            extranetUrl = "https://dino.example.com"
+            serverUrl = "https://dino.example.com"
+        }
+        val connectionManager = ConnectionManager.createForTest { url, _ ->
+            probeHits.incrementAndGet()
+            HealthProbeResult(url, isReachable = true, serverId = "srv-52", httpCode = 200)
+        }
+        val routeManager = NetworkRouteManager.createForTest(
+            securePrefs = securePrefs,
+            connectionManager = connectionManager,
+            clockMs = { fakeClock }
+        )
+
+        // 首次探测放行（内网快速胜出，外网在 200ms 窗口后不会启动），hit = 1
+        assertEquals("http://192.168.7.52:8080", routeManager.raceAndSwitchRoutes(isManualTrigger = false))
+        assertEquals(1, probeHits.get())
+
+        // 5 秒内再次 onResume 与自动探测均应被 10s / 15s 冷却拦截
+        fakeClock += 5_000L
+        assertEquals("http://192.168.7.52:8080", routeManager.raceAndSwitchRoutesOnResume())
+        assertEquals("http://192.168.7.52:8080", routeManager.raceAndSwitchRoutes(isManualTrigger = false))
+        assertEquals(1, probeHits.get())
+
+        // 手动触发强制豁免冷却窗口
+        assertEquals("http://192.168.7.52:8080", routeManager.raceAndSwitchRoutes(isManualTrigger = true))
+        assertEquals(2, probeHits.get())
+
+        // 超过 10 秒放行 onResume
+        fakeClock += 10_001L
+        assertEquals("http://192.168.7.52:8080", routeManager.raceAndSwitchRoutesOnResume())
+        assertEquals(3, probeHits.get())
+    }
+
+    @Test
+    fun dualRaceGivesIntranet200msHeadStartAndCancelsOkHttpSocketOnCancel() = runBlocking {
+        val intraHits = AtomicInteger(0)
+        val extraHits = AtomicInteger(0)
+        val securePrefs = newSecurePrefs().apply {
+            intranetUrl = "http://192.168.7.52:8080"
+            extranetUrl = "https://dino.example.com"
+            serverUrl = "https://dino.example.com"
+        }
+        val routeManager = NetworkRouteManager.createForTest(
+            securePrefs = securePrefs,
+            connectionManager = ConnectionManager.createForSuspendTest { url, _ ->
+                if (url.startsWith("http://192.168.7.52")) {
+                    intraHits.incrementAndGet()
+                    delay(20)
+                    HealthProbeResult(url, isReachable = true, serverId = "srv-52", httpCode = 200)
+                } else {
+                    extraHits.incrementAndGet()
+                    delay(500)
+                    HealthProbeResult(url, isReachable = true, serverId = "srv-52", httpCode = 200)
+                }
+            }
+        )
+
+        val readyDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeoutOrNull(1000L) { routeManager.routeReadyEvents.first() }
+        }
+        val selected = routeManager.raceAndSwitchRoutes(isManualTrigger = true)
+        assertEquals("http://192.168.7.52:8080", selected)
+        assertEquals(1, intraHits.get())
+        assertEquals("内网 20ms 胜出后不应触发 200ms 延迟后的外网探针", 0, extraHits.get())
+        assertEquals("http://192.168.7.52:8080", readyDeferred.await())
+
+        // 真实 OkHttp Socket 取消联动测试：挂起的探测协程被 cancel() 后，底层 TCP Socket 必须立即被 Call.cancel() 终止
+        val server = ServerSocket(0)
+        val acceptedLatch = CountDownLatch(1)
+        val clientClosedLatch = CountDownLatch(1)
+        val acceptThread = Thread {
+            runCatching {
+                server.accept().use { socket ->
+                    acceptedLatch.countDown()
+                    val buf = ByteArray(1024)
+                    // 持续读取直到对端 Call.cancel() 主动关闭 TCP Socket
+                    while (true) {
+                        val n = try {
+                            socket.getInputStream().read(buf)
+                        } catch (_: IOException) {
+                            -1
+                        }
+                        if (n < 0) {
+                            clientClosedLatch.countDown()
+                            break
+                        }
+                    }
+                }
+            }
+        }.apply { start() }
+
+        val realClient = OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+        val realConnMgr = ConnectionManager.createForOkHttpTest(realClient)
+        val probeJob = async(kotlinx.coroutines.Dispatchers.IO) {
+            realConnMgr.probeHealth("http://127.0.0.1:${server.localPort}", timeoutMs = 10_000L)
+        }
+        try {
+            assertTrue("OkHttp 探针必须在超时前建立 TCP 连接", acceptedLatch.await(1500, TimeUnit.MILLISECONDS))
+            probeJob.cancel()
+            assertTrue(
+                "协程取消后必须在远端超时期前立即关闭底层 TCP Socket",
+                clientClosedLatch.await(1500, TimeUnit.MILLISECONDS)
+            )
+            // 等待 OkHttp Dispatcher 线程完成 finished() 回收
+            var zeroed = false
+            repeat(20) {
+                if (realClient.dispatcher.runningCallsCount() == 0) {
+                    zeroed = true
+                    return@repeat
+                }
+                delay(20)
+            }
+            assertTrue("OkHttp runningCallsCount 应归零", zeroed)
+        } finally {
+            runCatching { server.close() }
+            acceptThread.join(1000)
+        }
     }
 
     private fun jsonResponse(request: Request, code: Int, jsonBody: String): Response {

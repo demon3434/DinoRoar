@@ -1,5 +1,7 @@
 package com.example.dinoroar.network
 
+import android.net.Network
+import android.net.NetworkCapabilities
 import com.example.dinoroar.data.sync.ResetScope
 import kotlinx.serialization.json.Json
 
@@ -193,5 +195,88 @@ fun evaluateLoginAnchor(
         isServerChanged = isServerChanged,
         isUserChanged = isUserChanged
     )
+}
+
+/**
+ * 物理网络传输通道分类，用于屏蔽同通道下的 RSSI / 带宽抖动。
+ */
+enum class NetworkTransportKind {
+    NONE,
+    WIFI,
+    CELLULAR,
+    ETHERNET,
+    OTHER
+}
+
+/**
+ * 抽象网络拓扑签名：仅提取网络句柄、通道类型、VPN、校验状态与互联网能力。
+ */
+data class NetworkSignature(
+    val networkHandle: Long,
+    val transport: NetworkTransportKind,
+    val isVpn: Boolean,
+    val isValidated: Boolean,
+    val hasInternet: Boolean
+)
+
+/**
+ * 判定网络签名是否发生实质拓扑变更。
+ */
+fun shouldProcessNetworkSignature(
+    previous: NetworkSignature?,
+    current: NetworkSignature
+): Boolean = previous == null || previous != current
+
+/**
+ * 判定路由探测是否满足冷却放行条件。
+ */
+fun shouldAllowRouteProbe(
+    nowMs: Long,
+    lastProbeAtMs: Long,
+    cooldownMs: Long,
+    bypassCooldown: Boolean
+): Boolean {
+    if (bypassCooldown) return true
+    if (lastProbeAtMs <= 0L) return true
+    return (nowMs - lastProbeAtMs) >= cooldownMs
+}
+
+/**
+ * 从系统 [Network] 与 [NetworkCapabilities] 提取防抖拓扑签名。
+ */
+fun extractNetworkSignature(network: Network, caps: NetworkCapabilities?): NetworkSignature {
+    if (caps == null) {
+        return NetworkSignature(0L, NetworkTransportKind.NONE, isVpn = false, isValidated = false, hasInternet = false)
+    }
+    val transport = when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkTransportKind.WIFI
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkTransportKind.CELLULAR
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkTransportKind.ETHERNET
+        else -> NetworkTransportKind.OTHER
+    }
+    return NetworkSignature(
+        networkHandle = network.networkHandle,
+        transport = transport,
+        isVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    )
+}
+
+/**
+ * 判断地址主机名是否归属 RFC 1918 私有局域网或本地回环网段。
+ */
+fun isPrivateNetworkAddress(url: String): Boolean {
+    if (url.isBlank()) return false
+    val host = url.trim().removePrefix("http://").removePrefix("https://")
+        .substringBefore("/").substringBefore(":").lowercase()
+    if (host == "localhost" || host == "127.0.0.1") return true
+    if (host.startsWith("192.168.") || host.startsWith("10.")) return true
+    if (host.startsWith("172.")) {
+        val parts = host.split(".")
+        val second = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        if (second in 16..31) return true
+    }
+    return false
 }
 

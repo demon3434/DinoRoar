@@ -6,8 +6,9 @@ import com.example.dinoroar.data.local.StorageDirs
 import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.network.AuthInterceptor
 import com.example.dinoroar.network.DinoApiService
-import com.example.dinoroar.network.ServerSttStateDto
+import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.SttHostedModelDto
+import com.example.dinoroar.network.normalizeServerUrl
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,7 +43,8 @@ class SttModelManager @Inject constructor(
     private val apiService: DinoApiService,
     private val authInterceptor: AuthInterceptor,
     private val systemSttEngine: SystemSttEngine,
-    private val localSherpaEngine: LocalSherpaEngine
+    private val localSherpaEngine: LocalSherpaEngine,
+    private val networkRouteManager: NetworkRouteManager
 ) {
     companion object {
         private const val TAG = "SttModelManager"
@@ -61,12 +64,14 @@ class SttModelManager @Inject constructor(
     private var activeDownloadJob: Job? = null
     @Volatile
     private var isDownloadCancelRequested: Boolean = false
+    @Volatile
+    private var routeSwitchRestartRequested: Boolean = false
 
-    // 专用于大体积模型包下载的流式 OkHttpClient（不挂 HttpLoggingInterceptor.Level.BODY，杜绝内存峰值溢出）
+    // 专用于大体积模型包下载的流式 OkHttpClient（30s 流读取超时快速感知半开断网，无 BODY 日志缓冲）
     private val downloadHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.MINUTES)
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(authInterceptor)
             .build()
@@ -80,87 +85,36 @@ class SttModelManager @Inject constructor(
 
     init {
         scope.launch {
+            securePrefs.awaitReady()
             cleanupResidualsIfIdle()
             reloadLocalState()
             refreshServerStatus(forceRefresh = false)
         }
     }
 
-    fun getModelsRootDir(): File {
-        // L1 设备级永久目录：独立保留离线语音模型，不随换号或切服清理
-        return StorageDirs.sttModelsDir(context)
-    }
-
-    private fun isValidModelDirectory(dir: File): Boolean {
-        if (!dir.isDirectory) return false
-        val tokens = File(dir, "tokens.txt")
-        val hasOnnx = dir.listFiles()?.any {
-            it.isFile && it.name.endsWith(".onnx") && it.length() > 1024 * 1024
-        } == true
-        return tokens.isFile && tokens.length() > 512 && hasOnnx
-    }
+    fun getModelsRootDir(): File = StorageDirs.sttModelsDir(context)
 
     fun getValidLocalModelDir(modelId: String): File? {
         val dir = File(getModelsRootDir(), modelId)
-        return if (isValidModelDirectory(dir)) dir else null
+        return if (SttArchiveHelper.isValidModelDir(dir)) dir else null
     }
 
-    /**
-     * 若当前无正在进行的下载任务，自动清扫因强杀进程或锁屏断网遗留的孤儿临时文件
-     */
     suspend fun cleanupResidualsIfIdle(): Long = withContext(Dispatchers.IO) {
         if (downloadMutex.isLocked || _uiState.value.downloadingModelId != null) {
             return@withContext 0L
         }
         SttModelDownloadHelper.cleanupOrphanResiduals(
             modelsRootDir = getModelsRootDir(),
-            isValidModelDir = ::isValidModelDirectory
+            isValidModelDir = SttArchiveHelper::isValidModelDir
         )
     }
 
-    private fun readLocalModelSha256(dir: File?): String {
-        if (dir == null) return ""
-        val marker = File(dir, ".sha256")
-        return if (marker.isFile) {
-            try { marker.readText().trim().lowercase() } catch (_: Throwable) { "" }
-        } else {
-            ""
-        }
-    }
-
-    private fun mergeCatalogWithLocal(dtos: List<SttHostedModelDto>): List<SttModelItemUi> {
-        return dtos.map { dto ->
-            val validDir = getValidLocalModelDir(dto.id)
-            val localSha = readLocalModelSha256(validDir)
-            val serverSha = dto.sha256.trim().lowercase()
-            val hasUpdate = validDir != null &&
-                dto.available_on_server &&
-                localSha.isNotEmpty() &&
-                serverSha.isNotEmpty() &&
-                localSha != serverSha
-
-            SttModelItemUi(
-                id = dto.id,
-                name = dto.name,
-                engineType = dto.engine_type,
-                badge = dto.badge,
-                description = dto.description,
-                approxSizeMb = dto.approx_size_mb,
-                serverSizeBytes = dto.size_bytes,
-                sha256 = dto.sha256,
-                recommended = dto.recommended,
-                availableOnServer = dto.available_on_server,
-                serverStatus = dto.status,
-                serverDownloadProgress = dto.download_progress,
-                serverErrorMessage = dto.error_message,
-                downloadPath = dto.download_path.ifBlank { "/api/stt/models/${dto.id}/download" },
-                isDownloadedLocally = validDir != null,
-                localSizeBytes = SttModelDownloadHelper.computePathSize(validDir),
-                localSha256 = localSha,
-                hasUpdate = hasUpdate
-            )
-        }
-    }
+    private fun mergeModels(dtos: List<SttHostedModelDto>): List<SttModelItemUi> =
+        SttArchiveHelper.mergeCatalogWithLocal(
+            dtos = dtos,
+            modelsRootDir = getModelsRootDir(),
+            computeSize = SttModelDownloadHelper::computePathSize
+        )
 
     suspend fun reloadLocalState() = withContext(Dispatchers.IO) {
         cleanupResidualsIfIdle()
@@ -189,9 +143,9 @@ class SttModelManager @Inject constructor(
                 )
             }
         }
-        val mergedModels = mergeCatalogWithLocal(currentDtos)
+        val mergedModels = mergeModels(currentDtos)
         val totalDisk = SttModelDownloadHelper.computePathSize(getModelsRootDir())
-        val effective = arbitrateEffectiveEngine(
+        val effective = SttArchiveHelper.arbitrateEffectiveEngine(
             selected = selected,
             serverStt = _uiState.value.serverStt,
             hasSynced = _uiState.value.hasSyncedServerStatus,
@@ -216,7 +170,7 @@ class SttModelManager @Inject constructor(
         try {
             val statusResp = apiService.getSttStatus(refresh = forceRefresh)
             val catalogDtos = statusResp.models.ifEmpty { SttArchiveHelper.FALLBACK_MODELS }
-            val merged = mergeCatalogWithLocal(catalogDtos)
+            val merged = mergeModels(catalogDtos)
             val totalDisk = SttModelDownloadHelper.computePathSize(getModelsRootDir())
 
             var selected = securePrefs.selectedSttEngine
@@ -229,7 +183,7 @@ class SttModelManager @Inject constructor(
                 }
             }
 
-            val effective = arbitrateEffectiveEngine(
+            val effective = SttArchiveHelper.arbitrateEffectiveEngine(
                 selected = selected,
                 serverStt = statusResp.server_stt,
                 hasSynced = true,
@@ -254,10 +208,10 @@ class SttModelManager @Inject constructor(
             throw e
         } catch (e: Throwable) {
             DiagnosticLogger.log(TAG, "W", "拉取服务端 STT 状态失败（可能处于离线状态）: ${e.message}")
-            val merged = mergeCatalogWithLocal(SttArchiveHelper.FALLBACK_MODELS)
+            val merged = mergeModels(SttArchiveHelper.FALLBACK_MODELS)
             val totalDisk = SttModelDownloadHelper.computePathSize(getModelsRootDir())
             val offlineServerState = _uiState.value.serverStt.copy(online = false)
-            val effective = arbitrateEffectiveEngine(
+            val effective = SttArchiveHelper.arbitrateEffectiveEngine(
                 selected = securePrefs.selectedSttEngine,
                 serverStt = offlineServerState,
                 hasSynced = _uiState.value.hasSyncedServerStatus,
@@ -277,36 +231,6 @@ class SttModelManager @Inject constructor(
                 )
             }
         }
-    }
-
-    private fun arbitrateEffectiveEngine(
-        selected: String,
-        serverStt: ServerSttStateDto,
-        hasSynced: Boolean,
-        models: List<SttModelItemUi>,
-        sysSupported: Boolean
-    ): String {
-        val downloadedModels = models.filter { it.isDownloadedLocally }
-        val chosenLocal = downloadedModels.firstOrNull { it.id == selected }
-        if (chosenLocal != null) return chosenLocal.id
-
-        if (selected == ENGINE_SYSTEM) {
-            if (sysSupported) return ENGINE_SYSTEM
-            return downloadedModels.firstOrNull()?.id
-                ?: if (!hasSynced || serverStt.enabled) ENGINE_SERVER else ENGINE_NONE
-        }
-
-        if (!hasSynced) return ENGINE_SERVER
-        if (serverStt.enabled) {
-            if (!serverStt.online && downloadedModels.isNotEmpty()) {
-                return downloadedModels.first().id
-            }
-            return ENGINE_SERVER
-        }
-
-        if (downloadedModels.isNotEmpty()) return downloadedModels.first().id
-        if (sysSupported) return ENGINE_SYSTEM
-        return ENGINE_NONE
     }
 
     suspend fun setFeatureEnabled(enabled: Boolean) {
@@ -338,7 +262,8 @@ class SttModelManager @Inject constructor(
     }
 
     /**
-     * 在单例后台作用域启动模型下载（离开设置页或触发应用内锁屏不会中断，重返设置页可无缝续看进度）
+     * 在单例后台作用域启动模型下载：若在外网下载过程中检测到切换回家庭内网，
+     * 立即中断外网半开 TCP 流、清理碎片并以高速内网自动重启一次。
      */
     fun startModelDownload(model: SttModelItemUi, isUpdate: Boolean = false) {
         if (!downloadMutex.tryLock()) {
@@ -347,7 +272,43 @@ class SttModelManager @Inject constructor(
         }
 
         isDownloadCancelRequested = false
+        routeSwitchRestartRequested = false
         activeDownloadJob = scope.launch {
+            val initialUrl = normalizeServerUrl(securePrefs.serverUrl)
+            val startedOnExtranet = !networkRouteManager.isCurrentIntranet()
+            var autoRestartedOnIntranet = false
+            DiagnosticLogger.trace(
+                TAG,
+                "开始下载模型 id=${model.id} intranet=${!startedOnExtranet} isUpdate=$isUpdate"
+            )
+
+            val routeWatcherJob = if (startedOnExtranet) {
+                launch {
+                    securePrefs.serverUrlFlow.collect { latestUrl ->
+                        val normLatest = normalizeServerUrl(latestUrl)
+                        if (normLatest != initialUrl &&
+                            networkRouteManager.isCurrentIntranet() &&
+                            !autoRestartedOnIntranet &&
+                            !isDownloadCancelRequested &&
+                            !routeSwitchRestartRequested
+                        ) {
+                            routeSwitchRestartRequested = true
+                            DiagnosticLogger.trace(
+                                TAG,
+                                "下载中检测到切换至内网($normLatest)，中断外网流并准备内网重下 model=${model.id}"
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    downloadProgress = 0.02f,
+                                    downloadStageText = "检测到已切回内网，正在切换内网高速重连..."
+                                )
+                            }
+                            activeDownloadCall?.cancel()
+                        }
+                    }
+                }
+            } else null
+
             try {
                 _uiState.update {
                     it.copy(
@@ -357,38 +318,78 @@ class SttModelManager @Inject constructor(
                     )
                 }
 
-                SttModelDownloadHelper.executeStreamDownload(
-                    httpClient = downloadHttpClient,
-                    model = model,
-                    rootDir = getModelsRootDir(),
-                    isCancelledFlag = { isDownloadCancelRequested },
-                    onBindCall = { call -> activeDownloadCall = call },
-                    onProgress = { progress, stageText ->
+                while (true) {
+                    routeSwitchRestartRequested = false
+                    try {
+                        SttModelDownloadHelper.executeStreamDownload(
+                            httpClient = downloadHttpClient,
+                            model = model,
+                            rootDir = getModelsRootDir(),
+                            isCancelledFlag = { isDownloadCancelRequested },
+                            isRouteSwitchRestartFlag = { routeSwitchRestartRequested },
+                            onBindCall = { call -> activeDownloadCall = call },
+                            onProgress = { progress, stageText ->
+                                _uiState.update {
+                                    it.copy(downloadProgress = progress, downloadStageText = stageText)
+                                }
+                            },
+                            onBeforeReplaceFinalDir = {
+                                localSherpaEngine.releaseIfLoaded(model.id)
+                            }
+                        )
+                        break
+                    } catch (switchAbort: RouteSwitchedDownloadAbortException) {
+                        if (autoRestartedOnIntranet || isDownloadCancelRequested) {
+                            throw CancellationException("模型下载因切网取消", switchAbort)
+                        }
+                        autoRestartedOnIntranet = true
+                        routeSwitchRestartRequested = false
+                        DiagnosticLogger.trace(TAG, "已清理外网碎片，开始通过内网重新下载 model=${model.id}")
                         _uiState.update {
                             it.copy(
-                                downloadProgress = progress,
-                                downloadStageText = stageText
+                                downloadProgress = 0.02f,
+                                downloadStageText = "已切入高速内网，正在重新开始下载..."
                             )
                         }
-                    },
-                    onBeforeReplaceFinalDir = {
-                        localSherpaEngine.releaseIfLoaded(model.id)
+                    } catch (e: Throwable) {
+                        val canSwitchFallback = startedOnExtranet &&
+                            !autoRestartedOnIntranet &&
+                            !isDownloadCancelRequested &&
+                            networkRouteManager.isCurrentIntranet()
+                        if (canSwitchFallback && e !is CancellationException) {
+                            autoRestartedOnIntranet = true
+                            routeSwitchRestartRequested = false
+                            DiagnosticLogger.trace(
+                                TAG,
+                                "外网下载失败(${e.message})且已切入内网，自动以内网重试 model=${model.id}"
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    downloadProgress = 0.02f,
+                                    downloadStageText = "检测到已切入内网，正在使用内网重试下载..."
+                                )
+                            }
+                        } else {
+                            throw e
+                        }
                     }
-                )
+                }
 
                 securePrefs.selectedSttEngine = model.id
-                DiagnosticLogger.log(TAG, "I", "离线模型 ${model.id} 下载解压并激活成功")
+                DiagnosticLogger.trace(TAG, "离线模型 ${model.id} 下载解压并激活成功 restarted=$autoRestartedOnIntranet")
                 _uiState.update {
                     it.copy(downloadingModelId = null, downloadProgress = 0f, downloadStageText = "")
                 }
+                routeWatcherJob?.cancel()
                 downloadMutex.unlock()
                 reloadLocalState()
                 _downloadEvents.tryEmit(SttDownloadUiEvent.Completed(model.name, isUpdate))
             } catch (e: CancellationException) {
-                DiagnosticLogger.log(TAG, "I", "已取消离线模型 ${model.id} 下载并清除临时文件")
+                DiagnosticLogger.trace(TAG, "已取消离线模型 ${model.id} 下载并清除临时文件")
                 _uiState.update {
                     it.copy(downloadingModelId = null, downloadProgress = 0f, downloadStageText = "")
                 }
+                routeWatcherJob?.cancel()
                 downloadMutex.unlock()
                 reloadLocalState()
                 _downloadEvents.tryEmit(SttDownloadUiEvent.Cancelled(model.name))
@@ -397,22 +398,21 @@ class SttModelManager @Inject constructor(
                 _uiState.update {
                     it.copy(downloadingModelId = null, downloadProgress = 0f, downloadStageText = "")
                 }
+                routeWatcherJob?.cancel()
                 downloadMutex.unlock()
                 reloadLocalState()
                 _downloadEvents.tryEmit(SttDownloadUiEvent.Failed(model.name, e.message ?: "网络异常"))
             } finally {
+                routeWatcherJob?.cancel()
                 activeDownloadCall = null
                 activeDownloadJob = null
                 if (downloadMutex.isLocked) {
-                    try { downloadMutex.unlock() } catch (_: Throwable) {}
+                    runCatching { downloadMutex.unlock() }
                 }
             }
         }
     }
 
-    /**
-     * 立即中断当前模型下载流并删除未完成的临时包
-     */
     fun cancelCurrentDownload() {
         if (_uiState.value.downloadingModelId == null) return
         isDownloadCancelRequested = true
@@ -440,9 +440,8 @@ class SttModelManager @Inject constructor(
         DiagnosticLogger.log(TAG, "I", "已清理本地离线模型缓存: $modelId")
     }
 
-    fun getBestDownloadedLocalModel(): SttModelItemUi? {
-        return _uiState.value.models.firstOrNull { it.isDownloadedLocally }
-    }
+    fun getBestDownloadedLocalModel(): SttModelItemUi? =
+        _uiState.value.models.firstOrNull { it.isDownloadedLocally }
 
     fun markServerSttOffline() {
         val current = _uiState.value
@@ -450,7 +449,7 @@ class SttModelManager @Inject constructor(
             online = false,
             message = "云端语音识别容器暂不可达"
         )
-        val effective = arbitrateEffectiveEngine(
+        val effective = SttArchiveHelper.arbitrateEffectiveEngine(
             selected = current.selectedEngineId,
             serverStt = updatedServer,
             hasSynced = true,

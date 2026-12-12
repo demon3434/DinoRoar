@@ -7,12 +7,13 @@ import java.io.File
  * Android 端三层物理存储目录与清理统一入口。
  *
  * 严格遵循 ADR-0003 三层存储隔离规范：
- * - L1（设备级永久区）：`filesDir/stt_models/` —— 退登/换号/切服 100% 保留。
+ * - L1（设备级永久区）：`filesDir/stt_models/`、`filesDir/logs/` —— 退登/换号/切服 100% 保留。
  * - L2（服务器公共素材缓存）：`cacheDir/server_scoped/` —— 同服换号复用，切服或断连整目录清空。
  * - L3（会话用户临时媒体缓存）：`cacheDir/user_scoped/` —— 退登/换号/切服全量清空，并兼容清理历史根目录散落文件。
  */
 object StorageDirs {
     const val STT_MODELS_DIR_NAME = "stt_models"
+    const val LOGS_DIR_NAME = "logs"
     const val SERVER_SCOPED_DIR_NAME = "server_scoped"
     const val USER_SCOPED_DIR_NAME = "user_scoped"
 
@@ -42,6 +43,13 @@ object StorageDirs {
     fun sttModelsDir(filesDir: File): File = ensureDir(File(filesDir, STT_MODELS_DIR_NAME))
 
     fun sttModelsDir(context: Context): File = sttModelsDir(context.filesDir)
+
+    /**
+     * L1：设备级环形诊断日志根目录（`filesDir/logs`），退登/换号/切服 100% 保留。
+     */
+    fun logsDir(filesDir: File): File = ensureDir(File(filesDir, LOGS_DIR_NAME))
+
+    fun logsDir(context: Context): File = logsDir(context.filesDir)
 
     /**
      * L2：当前服务器公共素材物理文件缓存根目录（`cacheDir/server_scoped`）。

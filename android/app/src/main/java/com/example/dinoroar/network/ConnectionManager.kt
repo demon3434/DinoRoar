@@ -11,13 +11,19 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
 
 sealed interface ConnectionState {
     object Idle : ConnectionState
@@ -30,12 +36,16 @@ sealed interface ConnectionState {
 @Singleton
 class ConnectionManager private constructor(
     private val context: Context?,
-    private val customHealthProber: ((String, Long) -> HealthProbeResult)?
+    private val customHealthProber: ((String, Long) -> HealthProbeResult)?,
+    private val customSuspendHealthProber: (suspend (String, Long) -> HealthProbeResult)? = null,
+    private val customOkHttpClient: OkHttpClient? = null
 ) {
     @Inject
     constructor(@ApplicationContext context: Context) : this(
         context = context,
-        customHealthProber = null
+        customHealthProber = null,
+        customSuspendHealthProber = null,
+        customOkHttpClient = null
     )
 
     companion object {
@@ -51,11 +61,29 @@ class ConnectionManager private constructor(
             context = null,
             customHealthProber = healthProber
         )
+
+        internal fun createForSuspendTest(
+            suspendHealthProber: suspend (String, Long) -> HealthProbeResult
+        ): ConnectionManager = ConnectionManager(
+            context = null,
+            customHealthProber = null,
+            customSuspendHealthProber = suspendHealthProber
+        )
+
+        internal fun createForOkHttpTest(
+            okHttpClient: OkHttpClient
+        ): ConnectionManager = ConnectionManager(
+            context = null,
+            customHealthProber = null,
+            customSuspendHealthProber = null,
+            customOkHttpClient = okHttpClient
+        )
     }
 
-    private val okHttpClient = OkHttpClient.Builder()
+    private val okHttpClient = customOkHttpClient ?: OkHttpClient.Builder()
         .connectTimeout(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .readTimeout(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(DEFAULT_TIMEOUT_MS + 500L, TimeUnit.MILLISECONDS)
         .build()
 
     // 记录已观测并验证过 `server_id` 的端点地址映射（归一化 URL -> server_id），用于 0ms 蜂窝快轨与容灾守卫
@@ -140,11 +168,90 @@ class ConnectionManager private constructor(
 
     /**
      * 挂起探测指定基地址 `/api/health` 并提取 `server_id`。
+     * 当所属协程被取消时立即调用 [Call.cancel] 中断底层 TCP Socket，防止半开请求堆积。
      */
-    suspend fun probeHealth(baseUrl: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS): HealthProbeResult =
-        withContext(Dispatchers.IO) {
-            probeHealthBlocking(baseUrl, timeoutMs)
+    suspend fun probeHealth(baseUrl: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS): HealthProbeResult {
+        val cleanUrl = normalizeServerUrl(baseUrl)
+        if (cleanUrl.isBlank()) {
+            return HealthProbeResult(url = "", isReachable = false, errorMessage = "服务器地址为空")
         }
+
+        customSuspendHealthProber?.let { prober ->
+            val testResult = prober(cleanUrl, timeoutMs).copy(url = cleanUrl)
+            if (testResult.isReachable) {
+                testResult.normalizedServerId?.let { verifiedEndpointServerIds[cleanUrl] = it }
+            }
+            return testResult
+        }
+
+        customHealthProber?.let {
+            return withContext(Dispatchers.IO) { probeHealthBlocking(cleanUrl, timeoutMs) }
+        }
+
+        val client = if (timeoutMs == DEFAULT_TIMEOUT_MS) {
+            okHttpClient
+        } else {
+            okHttpClient.newBuilder()
+                .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .callTimeout(timeoutMs + 500L, TimeUnit.MILLISECONDS)
+                .build()
+        }
+
+        val request = Request.Builder()
+            .url("$cleanUrl/api/health")
+            .get()
+            .build()
+
+        return suspendCancellableCoroutine { cont ->
+            val call = client.newCall(request)
+            cont.invokeOnCancellation {
+                runCatching { call.cancel() }
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isCompleted) return
+                    runCatching { Log.d(TAG, "Health probe exception for $cleanUrl: ${e.message}") }
+                    cont.resume(
+                        HealthProbeResult(
+                            url = cleanUrl,
+                            isReachable = false,
+                            errorMessage = e.message
+                        )
+                    )
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { res ->
+                        if (cont.isCompleted) return
+                        val result = if (res.isSuccessful) {
+                            val body = res.body?.string()
+                            val serverId = HealthResponseParser.parseServerId(body)
+                            if (serverId != null) {
+                                verifiedEndpointServerIds[cleanUrl] = serverId
+                            }
+                            HealthProbeResult(
+                                url = cleanUrl,
+                                isReachable = true,
+                                serverId = serverId,
+                                httpCode = res.code
+                            )
+                        } else {
+                            runCatching { Log.e(TAG, "Health probe failed for $cleanUrl with code: ${res.code}") }
+                            HealthProbeResult(
+                                url = cleanUrl,
+                                isReachable = false,
+                                httpCode = res.code,
+                                errorMessage = "Server responded with code: ${res.code}"
+                            )
+                        }
+                        cont.resume(result)
+                    }
+                }
+            })
+        }
+    }
 
     /**
      * 并发探测内网与外网端点并校验两者 `server_id` 是否一致。

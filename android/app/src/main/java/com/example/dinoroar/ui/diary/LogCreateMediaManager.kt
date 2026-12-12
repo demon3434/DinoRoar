@@ -183,18 +183,20 @@ class LogCreateMediaManager(
         tempAttachments.clear()
     }
 
-    private fun updateCompressedAttachment(attUuid: String, targetFile: File?) {
-        val index = tempAttachments.indexOfFirst { it.uuid == attUuid }
-        if (index == -1) return
-        tempAttachments[index] = if (targetFile != null) {
-            val md5Val = mediaCompressor.calculateMd5(targetFile)
-            tempAttachments[index].copy(
-                file = targetFile,
-                status = "ready",
-                md5 = md5Val
-            )
-        } else {
-            tempAttachments[index].copy(status = "failed")
+    private suspend fun updateCompressedAttachment(attUuid: String, targetFile: File?) {
+        val md5Val = targetFile?.let { mediaCompressor.calculateMd5(it) }
+        withContext(Dispatchers.Main) {
+            val index = tempAttachments.indexOfFirst { it.uuid == attUuid }
+            if (index == -1) return@withContext
+            tempAttachments[index] = if (targetFile != null) {
+                tempAttachments[index].copy(
+                    file = targetFile,
+                    status = "ready",
+                    md5 = md5Val
+                )
+            } else {
+                tempAttachments[index].copy(status = "failed")
+            }
         }
     }
 }

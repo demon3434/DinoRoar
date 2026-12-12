@@ -36,6 +36,7 @@ const currentDetailSeries = ref<StickerSeries | null>(null)
 const isDetailModalOpen = ref(false)
 const isAddSeriesModalOpen = ref(false)
 const isAddStickerModalOpen = ref(false)
+const editingSticker = ref<StickerItem | null>(null)
 
 const {
   searchKeyword,
@@ -129,6 +130,16 @@ function openDetailModal(series: StickerSeries) {
   }
   currentDetailSeries.value = series
   isDetailModalOpen.value = true
+}
+
+function openAddStickerModal() {
+  editingSticker.value = null
+  isAddStickerModalOpen.value = true
+}
+
+function openEditStickerModal(sticker: StickerItem) {
+  editingSticker.value = sticker
+  isAddStickerModalOpen.value = true
 }
 
 async function handleToggleSeriesActive(e: Event, series: StickerSeries) {
@@ -264,7 +275,8 @@ onMounted(() => {
     <StickerDetailModal
       v-model:open="isDetailModalOpen"
       :series="currentDetailSeries"
-      @open-add-sticker="isAddStickerModalOpen = true"
+      @open-add-sticker="openAddStickerModal"
+      @open-edit-sticker="openEditStickerModal"
       @prompt-delete-single="promptDeleteSingleSticker"
       @reorder-success="loadData"
       @batch-delete-success="loadData"
@@ -277,11 +289,13 @@ onMounted(() => {
     />
 
     <StickerUploadCropModal
-      v-model:open="isAddStickerModalOpen"
+      :open="isAddStickerModalOpen"
       :series-id="currentDetailSeries?.id || null"
       :series-name="currentDetailSeries?.name"
       :default-sort-order="defaultStickerSort"
-      @created="loadData"
+      :editing-sticker="editingSticker"
+      @update:open="(val) => { isAddStickerModalOpen = val; if (!val) editingSticker = null }"
+      @saved="loadData"
     />
 
     <StickerImportModal

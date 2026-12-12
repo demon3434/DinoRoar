@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.dinoroar"
         minSdk = 24
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.2.5"
+        versionCode = 28
+        versionName = "1.2.8"
     }
 
     splits {
@@ -158,8 +158,9 @@ dependencies {
   implementation("androidx.media3:media3-datasource:1.3.1")
   implementation("androidx.media3:media3-datasource-okhttp:1.3.1")
 
-  // Coil (Async Image Loading)
+  // Coil (Async Image Loading + Animated WebP/GIF)
   implementation("io.coil-kt:coil-compose:2.6.0")
+  implementation("io.coil-kt:coil-gif:2.6.0")
 
   // Sherpa-ONNX 手机本地离线中文语音识别引擎
   implementation(files("libs/sherpa-onnx-2.0.3.aar"))

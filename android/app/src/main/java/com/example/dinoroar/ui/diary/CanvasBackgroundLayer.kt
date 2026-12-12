@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +67,7 @@ fun CanvasBackgroundLayer(
 
 /**
  * 贴纸图片通用加载组件（优先匹配内置本地资源，否则加载网络图片并带兜底图）。
+ * 可选通过 [onIntrinsicAspectRatio] 回传素材真实可视宽高比（`w / h`），供画布边界精确碰撞使用。
  */
 @Composable
 fun StickerImageContent(
@@ -73,7 +75,8 @@ fun StickerImageContent(
     imgUrl: String?,
     serverBaseUrl: String,
     fallbackWhenNoUrlResId: Int? = null,
-    errorResId: Int = fallbackStickerResId
+    errorResId: Int = fallbackStickerResId,
+    onIntrinsicAspectRatio: ((Float) -> Unit)? = null
 ) {
     val stickerId = dinoIdRaw.toIntOrNull() ?: 1
     if (imgUrl != null) {
@@ -92,13 +95,26 @@ fun StickerImageContent(
                 .build(),
             contentDescription = dinoIdRaw,
             contentScale = ContentScale.Fit,
+            onSuccess = { state ->
+                val sz = state.painter.intrinsicSize
+                if (sz.width.isFinite() && sz.height.isFinite() && sz.width > 0f && sz.height > 0f) {
+                    onIntrinsicAspectRatio?.invoke(sz.width / sz.height)
+                }
+            },
             modifier = Modifier.fillMaxSize()
         )
     } else {
         val renderRes = fallbackWhenNoUrlResId
             ?: getDinoResource(if (stickerId >= 1000) stickerId - 1000 else stickerId)
+        val painter = painterResource(id = renderRes)
+        LaunchedEffect(renderRes) {
+            val sz = painter.intrinsicSize
+            if (sz.width.isFinite() && sz.height.isFinite() && sz.width > 0f && sz.height > 0f) {
+                onIntrinsicAspectRatio?.invoke(sz.width / sz.height)
+            }
+        }
         Image(
-            painter = painterResource(id = renderRes),
+            painter = painter,
             contentDescription = dinoIdRaw,
             modifier = Modifier.fillMaxSize()
         )

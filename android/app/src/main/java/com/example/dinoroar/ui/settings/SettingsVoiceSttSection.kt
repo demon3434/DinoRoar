@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.stt.SttDownloadUiEvent
 import com.example.dinoroar.stt.SttModelDownloadHelper
 import com.example.dinoroar.stt.SttModelItemUi
@@ -25,6 +26,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun VoiceSttSettingsSection(
     sttModelManager: SttModelManager,
+    networkRouteManager: NetworkRouteManager,
     coroutineScope: CoroutineScope,
     textPrimary: Color,
     textSecondary: Color,
@@ -37,6 +39,7 @@ fun VoiceSttSettingsSection(
     val context = LocalContext.current
     val uiState by sttModelManager.uiState.collectAsStateWithLifecycle()
     var pendingDeleteModel by remember { mutableStateOf<SttModelItemUi?>(null) }
+    var pendingExtranetDownload by remember { mutableStateOf<Pair<SttModelItemUi, Boolean>?>(null) }
 
     LaunchedEffect(Unit) {
         sttModelManager.reloadLocalState()
@@ -110,14 +113,15 @@ fun VoiceSttSettingsSection(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "当前生效引擎: ${sttModelManager.getCurrentEngineDisplayName()}",
                     color = if (uiState.isFeatureEnabled) neonGreen else textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     enabled = !uiState.isRefreshingStatus,
@@ -133,7 +137,9 @@ fun VoiceSttSettingsSection(
                         text = if (uiState.isRefreshingStatus) "刷新中..." else "↻ 刷新状态",
                         color = neonBlue,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -168,7 +174,7 @@ fun VoiceSttSettingsSection(
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -176,7 +182,8 @@ fun VoiceSttSettingsSection(
                         color = textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f)
                     )
                     VoiceSttStatusTag(
                         text = if (uiState.serverStt.online) "在线就绪" else "暂不可达",
@@ -221,7 +228,7 @@ fun VoiceSttSettingsSection(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -229,7 +236,8 @@ fun VoiceSttSettingsSection(
                 color = neonAmber,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f)
             )
             if (uiState.models.any { !it.availableOnServer && it.serverStatus != "downloading" }) {
                 TextButton(
@@ -242,7 +250,14 @@ fun VoiceSttSettingsSection(
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
-                    Text("通知基地拉取", color = neonBlue, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text(
+                        text = "通知基地拉取",
+                        color = neonBlue,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -250,7 +265,7 @@ fun VoiceSttSettingsSection(
         // 存储空间占用与一键巡检残留栏
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val diskText = SttModelDownloadHelper.formatStorageSize(uiState.totalLocalDiskBytes)
@@ -258,7 +273,8 @@ fun VoiceSttSettingsSection(
                 text = "💾 本地模型目录占用: $diskText",
                 color = textSecondary,
                 fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f)
             )
             if (uiState.downloadingModelId == null) {
                 TextButton(
@@ -276,7 +292,14 @@ fun VoiceSttSettingsSection(
                     },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                 ) {
-                    Text("🧹 检查残留", color = neonBlue, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(
+                        text = "🧹 检查残留",
+                        color = neonBlue,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -304,7 +327,11 @@ fun VoiceSttSettingsSection(
                 }
             },
             onStartDownload = { isUpdate ->
-                sttModelManager.startModelDownload(model, isUpdate = isUpdate)
+                if (networkRouteManager.isCurrentIntranet()) {
+                    sttModelManager.startModelDownload(model, isUpdate = isUpdate)
+                } else {
+                    pendingExtranetDownload = model to isUpdate
+                }
             },
             onCancelDownload = {
                 sttModelManager.cancelCurrentDownload()
@@ -336,7 +363,7 @@ fun VoiceSttSettingsSection(
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -344,7 +371,8 @@ fun VoiceSttSettingsSection(
                     color = if (isSysSupported) textPrimary else textSecondary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
                 )
                 VoiceSttStatusTag(
                     text = if (isSysSupported) "免下载" else "系统不支持",
@@ -420,6 +448,42 @@ fun VoiceSttSettingsSection(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteModel = null }) {
+                    Text("取消", color = textSecondary)
+                }
+            }
+        )
+    }
+
+    // 非内网环境下载模型流量与耗时二次确认对话框
+    pendingExtranetDownload?.let { (target, isUpdate) ->
+        AlertDialog(
+            onDismissRequest = { pendingExtranetDownload = null },
+            containerColor = cardBg,
+            title = {
+                Text("当前处于非内网环境", color = textPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                val sizeMb = target.approxSizeMb.coerceAtLeast(1)
+                Text(
+                    "检测到当前未使用家庭局域网直连，离线模型「${target.name}」体积约 $sizeMb MB，外网下载速度较慢且可能消耗移动流量，建议回家连入家庭 Wi-Fi 后下载。是否仍要立即下载？",
+                    color = textSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val toDownload = target
+                        val updateFlag = isUpdate
+                        pendingExtranetDownload = null
+                        sttModelManager.startModelDownload(toDownload, isUpdate = updateFlag)
+                    }
+                ) {
+                    Text("继续下载", color = neonAmber, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingExtranetDownload = null }) {
                     Text("取消", color = textSecondary)
                 }
             }

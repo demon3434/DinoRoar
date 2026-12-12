@@ -41,6 +41,13 @@ from .storage import (
 )
 
 from .image_processor import remove_background_and_shadow
+from .animated_builder import (
+    is_animated_image,
+    crop_frames_union_bbox,
+    apply_luma_to_alpha_glow,
+    upscale_pixel_frame,
+    build_animated_webp,
+)
 
 __all__ = [
     "get_nested_stickers_config",
@@ -69,4 +76,9 @@ __all__ = [
     "migrate_legacy_sticker_files",
     "cleanup_sticker_orphans",
     "remove_background_and_shadow",
+    "is_animated_image",
+    "crop_frames_union_bbox",
+    "apply_luma_to_alpha_glow",
+    "upscale_pixel_frame",
+    "build_animated_webp",
 ]

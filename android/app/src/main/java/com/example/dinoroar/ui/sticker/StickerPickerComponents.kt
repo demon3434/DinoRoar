@@ -31,6 +31,7 @@ import coil.request.ImageRequest
 import com.example.dinoroar.R
 import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.ui.common.StickerCountBadge
+import com.example.dinoroar.ui.diary.STICKER_MAX_COUNT
 import com.example.dinoroar.ui.main.getStickerLocalResource
 
 private fun resolveStickerModelData(imageUrl: String, serverBaseUrl: String): Any {
@@ -41,7 +42,7 @@ private fun resolveStickerModelData(imageUrl: String, serverBaseUrl: String): An
 
 /**
  * 贴纸选择器网格单项卡片：展示贴纸缩略图、名称与右上角实时剩余库存角标。
- * 强制校验单篇日记最多 6 张贴纸上限。
+ * 强制校验单篇日记最多 [STICKER_MAX_COUNT]（12）张贴纸上限。
  */
 @Composable
 fun StickerPickerGridCard(
@@ -75,8 +76,8 @@ fun StickerPickerGridCard(
                 .clickable {
                     if (!isAvailable) {
                         Toast.makeText(context, "该贴纸暂无库存，请先前往贴纸商店兑换哦 🥚", Toast.LENGTH_SHORT).show()
-                    } else if (selectedCount >= 6) {
-                        Toast.makeText(context, "一次最多只能添加 6 张贴纸哦！", Toast.LENGTH_SHORT).show()
+                    } else if (selectedCount >= STICKER_MAX_COUNT) {
+                        Toast.makeText(context, "一次最多只能添加 ${STICKER_MAX_COUNT} 张贴纸哦！", Toast.LENGTH_SHORT).show()
                     } else {
                         onAddSticker(sticker)
                     }
@@ -126,7 +127,7 @@ fun StickerPickerGridCard(
 }
 
 /**
- * 贴纸选择器的底部托盘，展示当前已选的贴纸列表（最多 6 张），支持单张移除、清空及确定添加带回编辑页。
+ * 贴纸选择器的底部托盘，展示当前已选的贴纸列表（最多 [STICKER_MAX_COUNT] 张），支持单张移除、清空及确定添加带回编辑页。
  */
 @Composable
 fun StickerPickerBottomTray(
@@ -159,7 +160,7 @@ fun StickerPickerBottomTray(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "已选贴纸 (${selectedStickers.size}/6)",
+                    text = "已选贴纸 (${selectedStickers.size}/$STICKER_MAX_COUNT)",
                     color = textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp

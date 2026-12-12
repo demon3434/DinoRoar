@@ -27,11 +27,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +50,9 @@ import androidx.compose.ui.unit.sp
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.theme.ThemeList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 主题颜色选择设置区块。
@@ -137,7 +145,17 @@ fun DiagnosticLogSettingsSection(
     cardBg: Color
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = 本次运行日志, 1 = 历史黑匣子留存
     var logsText by remember { mutableStateOf(DiagnosticLogger.getLogs()) }
+
+    suspend fun loadLogsForTab(tab: Int): String = withContext(Dispatchers.IO) {
+        if (tab == 0) DiagnosticLogger.getLogs() else DiagnosticLogger.getPersistedLogs()
+    }
+
+    LaunchedEffect(selectedTab) {
+        logsText = loadLogsForTab(selectedTab)
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -145,7 +163,7 @@ fun DiagnosticLogSettingsSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "📋 诊断与同步日志",
+            text = "📋 诊断与崩溃黑匣子",
             color = textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
@@ -154,8 +172,10 @@ fun DiagnosticLogSettingsSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    logsText = DiagnosticLogger.getLogs()
-                    Toast.makeText(context, "日志已刷新", Toast.LENGTH_SHORT).show()
+                    coroutineScope.launch {
+                        logsText = loadLogsForTab(selectedTab)
+                        Toast.makeText(context, "日志已刷新", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = neonBlue),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -164,9 +184,11 @@ fun DiagnosticLogSettingsSection(
             }
             Button(
                 onClick = {
-                    DiagnosticLogger.clear()
-                    logsText = ""
-                    Toast.makeText(context, "日志已清空", Toast.LENGTH_SHORT).show()
+                    coroutineScope.launch {
+                        withContext(Dispatchers.IO) { DiagnosticLogger.clear() }
+                        logsText = ""
+                        Toast.makeText(context, "内存与磁盘黑匣子日志已清空", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = neonRed),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
@@ -176,7 +198,33 @@ fun DiagnosticLogSettingsSection(
         }
     }
 
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf("本次运行日志", "历史黑匣子留存").forEachIndexed { index, label ->
+            FilterChip(
+                selected = selectedTab == index,
+                onClick = { selectedTab = index },
+                label = {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = neonBlue.copy(alpha = 0.25f),
+                    selectedLabelColor = neonBlue,
+                    labelColor = textSecondary
+                )
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
 
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -191,7 +239,12 @@ fun DiagnosticLogSettingsSection(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("当前暂无诊断日志，请录制上传视频后再试", color = textSecondary, fontSize = 13.sp)
+                    val emptyTip = if (selectedTab == 0) {
+                        "本次运行暂未记录到关键轨迹或异常日志"
+                    } else {
+                        "磁盘黑匣子（diag_current.log / diag_prev.log）暂无持久化留存记录"
+                    }
+                    Text(emptyTip, color = textSecondary, fontSize = 13.sp)
                 }
             } else {
                 Box(
@@ -217,7 +270,8 @@ fun DiagnosticLogSettingsSection(
             Button(
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val clip = ClipData.newPlainText("DinoRoar Logs", logsText)
+                    val title = if (selectedTab == 0) "DinoRoar Runtime Logs" else "DinoRoar BlackBox Logs"
+                    val clip = ClipData.newPlainText(title, logsText)
                     clipboard.setPrimaryClip(clip)
                     Toast.makeText(context, "日志已复制到剪贴板，请粘贴发给我！", Toast.LENGTH_SHORT).show()
                 },
@@ -225,7 +279,8 @@ fun DiagnosticLogSettingsSection(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = logsText.isNotEmpty()
             ) {
-                Text("一键复制全部诊断日志", color = Color.Black, fontWeight = FontWeight.Bold)
+                val copyLabel = if (selectedTab == 0) "一键复制本次运行日志" else "一键复制历史黑匣子日志"
+                Text(copyLabel, color = Color.Black, fontWeight = FontWeight.Bold)
             }
         }
     }

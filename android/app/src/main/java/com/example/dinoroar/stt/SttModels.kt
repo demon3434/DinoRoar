@@ -111,5 +111,92 @@ internal object SttArchiveHelper {
             }
         }
     }
+
+    fun isValidModelDir(dir: File): Boolean {
+        if (!dir.isDirectory) return false
+        val tokens = File(dir, "tokens.txt")
+        val hasOnnx = dir.listFiles()?.any {
+            it.isFile && it.name.endsWith(".onnx") && it.length() > 1024 * 1024
+        } == true
+        return tokens.isFile && tokens.length() > 512 && hasOnnx
+    }
+
+    fun readLocalModelSha256(dir: File?): String {
+        if (dir == null) return ""
+        val marker = File(dir, ".sha256")
+        return if (marker.isFile) {
+            runCatching { marker.readText().trim().lowercase() }.getOrDefault("")
+        } else {
+            ""
+        }
+    }
+
+    fun mergeCatalogWithLocal(
+        dtos: List<SttHostedModelDto>,
+        modelsRootDir: File,
+        computeSize: (File?) -> Long
+    ): List<SttModelItemUi> {
+        return dtos.map { dto ->
+            val candidateDir = File(modelsRootDir, dto.id)
+            val validDir = if (isValidModelDir(candidateDir)) candidateDir else null
+            val localSha = readLocalModelSha256(validDir)
+            val serverSha = dto.sha256.trim().lowercase()
+            val hasUpdate = validDir != null &&
+                dto.available_on_server &&
+                localSha.isNotEmpty() &&
+                serverSha.isNotEmpty() &&
+                localSha != serverSha
+
+            SttModelItemUi(
+                id = dto.id,
+                name = dto.name,
+                engineType = dto.engine_type,
+                badge = dto.badge,
+                description = dto.description,
+                approxSizeMb = dto.approx_size_mb,
+                serverSizeBytes = dto.size_bytes,
+                sha256 = dto.sha256,
+                recommended = dto.recommended,
+                availableOnServer = dto.available_on_server,
+                serverStatus = dto.status,
+                serverDownloadProgress = dto.download_progress,
+                serverErrorMessage = dto.error_message,
+                downloadPath = dto.download_path.ifBlank { "/api/stt/models/${dto.id}/download" },
+                isDownloadedLocally = validDir != null,
+                localSizeBytes = computeSize(validDir),
+                localSha256 = localSha,
+                hasUpdate = hasUpdate
+            )
+        }
+    }
+
+    fun arbitrateEffectiveEngine(
+        selected: String,
+        serverStt: ServerSttStateDto,
+        hasSynced: Boolean,
+        models: List<SttModelItemUi>,
+        sysSupported: Boolean
+    ): String {
+        val downloadedModels = models.filter { it.isDownloadedLocally }
+        downloadedModels.firstOrNull { it.id == selected }?.let { return it.id }
+
+        if (selected == SttModelManager.ENGINE_SYSTEM) {
+            if (sysSupported) return SttModelManager.ENGINE_SYSTEM
+            return downloadedModels.firstOrNull()?.id
+                ?: if (!hasSynced || serverStt.enabled) SttModelManager.ENGINE_SERVER else SttModelManager.ENGINE_NONE
+        }
+
+        if (!hasSynced) return SttModelManager.ENGINE_SERVER
+        if (serverStt.enabled) {
+            if (!serverStt.online && downloadedModels.isNotEmpty()) {
+                return downloadedModels.first().id
+            }
+            return SttModelManager.ENGINE_SERVER
+        }
+
+        if (downloadedModels.isNotEmpty()) return downloadedModels.first().id
+        if (sysSupported) return SttModelManager.ENGINE_SYSTEM
+        return SttModelManager.ENGINE_NONE
+    }
 }
 

@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
   (e: 'open-add-sticker'): void
+  (e: 'open-edit-sticker', sticker: StickerItem): void
   (e: 'prompt-delete-single', sticker: StickerItem): void
   (e: 'reorder-success'): void
   (e: 'batch-delete-success'): void
@@ -188,9 +189,18 @@ function handleEscClose() {
             @click.stop="emit('prompt-delete-single', stk)"
           >✕</span>
 
+          <span
+            v-if="!isBatchDeleteMode"
+            class="sticker-edit-trigger"
+            title="修改贴纸"
+            draggable="false"
+            @mousedown.stop
+            @click.stop="emit('open-edit-sticker', stk)"
+          >✏️</span>
+
           <img :src="stk.image_url" :alt="stk.name" loading="lazy" />
           <span class="sticker-item-name" :title="stk.name">{{ stk.name }}</span>
-          <span class="sticker-item-price">🥚 {{ stk.exchange_price || 10 }}</span>
+          <span class="sticker-item-price">🥚 {{ stk.exchange_price ?? 10 }}</span>
         </div>
       </div>
     </template>

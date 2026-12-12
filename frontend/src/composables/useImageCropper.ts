@@ -14,8 +14,10 @@ export interface UseImageCropperOptions {
 }
 
 export interface CroppedBlobOptions {
-  width: number
-  height: number
+  width?: number
+  height?: number
+  maxWidth?: number
+  maxHeight?: number
   fillColor?: string
 }
 
@@ -162,13 +164,16 @@ export function useImageCropper(options: UseImageCropperOptions) {
 
   function getCroppedBlob(blobOptions: CroppedBlobOptions): Promise<Blob | null> {
     if (!cropperInstance) return Promise.resolve(null)
-    const canvas = cropperInstance.getCroppedCanvas({
-      width: blobOptions.width,
-      height: blobOptions.height,
+    const canvasOptions: Cropper.GetCroppedCanvasOptions = {
       fillColor: blobOptions.fillColor,
       imageSmoothingEnabled: true,
       imageSmoothingQuality: 'high'
-    })
+    }
+    if (blobOptions.width !== undefined) canvasOptions.width = blobOptions.width
+    if (blobOptions.height !== undefined) canvasOptions.height = blobOptions.height
+    if (blobOptions.maxWidth !== undefined) canvasOptions.maxWidth = blobOptions.maxWidth
+    if (blobOptions.maxHeight !== undefined) canvasOptions.maxHeight = blobOptions.maxHeight
+    const canvas = cropperInstance.getCroppedCanvas(canvasOptions)
     return new Promise((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png')
     })

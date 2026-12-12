@@ -11,7 +11,7 @@ def remove_background_and_shadow(input_path, output_path, tolerance: int = 60):
     抠除纯白背景并保留自然 3D 阴影处理工具函数。
     1. 修正基准色采样，仅连通边缘 BFS 扣除纯白色背景，100% 完整保留恐龙肚皮、皮肤与脚下 3D 立体阴影。
     2. 清理肢体/腿缝间未连通的内部纯白像素。
-    3. 平滑 Alpha 通道边缘并保存为 256x256 RGBA PNG 格式。
+    3. 平滑 Alpha 通道边缘并按最大 512x512 封顶等比保存为 RGBA PNG（不强行拉伸小图）。
     """
     try:
         img = Image.open(input_path).convert("RGBA")
@@ -84,10 +84,10 @@ def remove_background_and_shadow(input_path, output_path, tolerance: int = 60):
         alpha_blurred = alpha.filter(ImageFilter.GaussianBlur(radius=0.3))
         img.putalpha(alpha_blurred)
 
-        resized_img = img.resize((256, 256), Image.Resampling.LANCZOS)
+        img.thumbnail((512, 512), Image.Resampling.LANCZOS)
         output_dir = Path(output_path).parent
         output_dir.mkdir(parents=True, exist_ok=True)
-        resized_img.save(output_path, "PNG", optimize=True)
+        img.save(output_path, "PNG", optimize=True)
         logger.info(f"Successfully processed clean white bg transparent sticker: {output_path}")
         return True
     except Exception as e:

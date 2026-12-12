@@ -12,6 +12,75 @@ function formatFileSize(bytes) {
     return mb.toFixed(1) + ' MB';
 }
 
+/**
+ * 计算与 Android 端完全一致的四壁碰撞限位结果：
+ * imgAspect 未加载时仅使用画布长边宽松上限，加载完成获得 naturalWidth/naturalHeight 后
+ * 按贴纸真实可视宽高比与旋转角 AABB 精确收敛位置与缩放。
+ */
+function computeDiaryStickerPlacement(x, y, scale, rotation, logicalHeight, imgAspect) {
+    if (imgAspect == null || !isFinite(imgAspect) || imgAspect <= 0.05) {
+        const outerCeiling = Math.max(1.0, Math.max(360, logicalHeight) / 56);
+        const effectiveScale = Math.min(Math.max(1.0, scale), outerCeiling);
+        return {
+            leftPercent: (x / 360) * 100,
+            topPercent: (y / logicalHeight) * 100,
+            effectiveScale
+        };
+    }
+    const baseW = imgAspect >= 1 ? 56 : 56 * imgAspect;
+    const baseH = imgAspect >= 1 ? 56 / imgAspect : 56;
+    const rad = (rotation * Math.PI) / 180;
+    const c = Math.abs(Math.cos(rad));
+    const s = Math.abs(Math.sin(rad));
+    const unitHalfW = 0.5 * (baseW * c + baseH * s);
+    const unitHalfH = 0.5 * (baseW * s + baseH * c);
+    const maxByW = unitHalfW > 0 ? 360 / (2 * unitHalfW) : 1.0;
+    const maxByH = unitHalfH > 0 ? logicalHeight / (2 * unitHalfH) : 1.0;
+    const maxScale = Math.max(1.0, Math.min(maxByW, maxByH));
+    const effectiveScale = Math.min(Math.max(1.0, scale), maxScale);
+    const halfExtX = effectiveScale * unitHalfW;
+    const halfExtY = effectiveScale * unitHalfH;
+    const xMin = halfExtX - 28;
+    const xMax = Math.max(xMin, 360 - halfExtX - 28);
+    const yMin = halfExtY - 28;
+    const yMax = Math.max(yMin, logicalHeight - halfExtY - 28);
+    const safeX = Math.max(xMin, Math.min(x, xMax));
+    const safeY = Math.max(yMin, Math.min(y, yMax));
+    return {
+        leftPercent: (safeX / 360) * 100,
+        topPercent: (safeY / logicalHeight) * 100,
+        effectiveScale
+    };
+}
+
+function buildDiaryStickerTransform(effectiveScale, rotation, flipH, flipV) {
+    let transformStr = `scale(${effectiveScale}) rotate(${rotation}deg)`;
+    if (flipH || flipV) {
+        transformStr += ` scale(${flipH ? -1 : 1}, ${flipV ? -1 : 1})`;
+    }
+    return transformStr;
+}
+
+window.__syncDiaryStickerNaturalBounds = function (imgEl) {
+    if (!imgEl || !imgEl.naturalWidth || !imgEl.naturalHeight) return;
+    const boxEl = imgEl.parentElement;
+    if (!boxEl || !boxEl.dataset || boxEl.dataset.logicalHeight === undefined) return;
+    const x = parseFloat(boxEl.dataset.x);
+    const y = parseFloat(boxEl.dataset.y);
+    const scale = parseFloat(boxEl.dataset.scale);
+    const rotation = parseFloat(boxEl.dataset.rotation);
+    const logicalHeight = parseFloat(boxEl.dataset.logicalHeight);
+    if (![x, y, scale, rotation, logicalHeight].every(isFinite)) return;
+    const flipH = boxEl.dataset.fliph === '1';
+    const flipV = boxEl.dataset.flipv === '1';
+    const placement = computeDiaryStickerPlacement(
+        x, y, scale, rotation, logicalHeight, imgEl.naturalWidth / imgEl.naturalHeight
+    );
+    boxEl.style.left = `${placement.leftPercent}%`;
+    boxEl.style.top = `${placement.topPercent}%`;
+    boxEl.style.transform = buildDiaryStickerTransform(placement.effectiveScale, rotation, flipH, flipV);
+};
+
 async function fetchPersons() {
     try {
         const res = await fetch('/api/persons/sync', {
@@ -253,31 +322,26 @@ function renderLogDetail(log) {
                 }
             }
             
-            const xMin = Math.max(0, 28 * (st.scale - 1));
-            const xMax = 360 - 28 * (st.scale + 1);
-            const yMin = Math.max(0, 28 * (st.scale - 1));
-            const yMax = logicalHeight - 28 * (st.scale + 1);
-            const safeX = Math.max(xMin, Math.min(st.x, xMax));
-            const safeY = Math.max(yMin, Math.min(st.y, yMax));
-
-            const leftPercent = (safeX / 360) * 100;
-            const topPercent = (safeY / logicalHeight) * 100;
-            
-            let transformStr = `scale(${st.scale}) rotate(${st.rotation}deg)`;
-            if (st.flipH || st.flipV) {
-                transformStr += ` scale(${st.flipH ? -1 : 1}, ${st.flipV ? -1 : 1})`;
-            }
+            const placement = computeDiaryStickerPlacement(st.x, st.y, st.scale, st.rotation, logicalHeight, null);
+            const transformStr = buildDiaryStickerTransform(placement.effectiveScale, st.rotation, st.flipH, st.flipV);
             
             stickersHtml += `
-                <div style="position: absolute; 
-                            left: ${leftPercent}%; 
-                            top: ${topPercent}%; 
+                <div data-x="${st.x}"
+                     data-y="${st.y}"
+                     data-scale="${st.scale}"
+                     data-rotation="${st.rotation}"
+                     data-fliph="${st.flipH ? 1 : 0}"
+                     data-flipv="${st.flipV ? 1 : 0}"
+                     data-logical-height="${logicalHeight}"
+                     style="position: absolute; 
+                            left: ${placement.leftPercent}%; 
+                            top: ${placement.topPercent}%; 
                             width: 15.5556%; 
                             aspect-ratio: 1 / 1; 
                             transform: ${transformStr}; 
                             transform-origin: center; 
                             filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3));">
-                    <img src="${srcUrl}" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.src='/static/images/ic_launcher.png'" />
+                    <img src="${srcUrl}" style="width: 100%; height: 100%; object-fit: contain;" onload="window.__syncDiaryStickerNaturalBounds && window.__syncDiaryStickerNaturalBounds(this)" onerror="this.src='/static/images/ic_launcher.png'" />
                 </div>
             `;
         });

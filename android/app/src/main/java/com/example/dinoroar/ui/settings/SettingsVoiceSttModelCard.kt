@@ -29,6 +29,8 @@ internal fun VoiceSttStatusTag(text: String, color: Color) {
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         )
     }

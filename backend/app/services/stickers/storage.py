@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from sqlalchemy.orm import Session
 
+from .animated_builder import is_animated_image
 from ...models import StickerConfig
 from ...config import settings
 from ..cleanup import resolve_static_url_to_path, purge_untracked_files
@@ -35,6 +36,10 @@ def save_sticker_image_file(
     file_path = series_dir / filename
     with open(file_path, "wb") as f:
         f.write(content_bytes)
+
+    # 多帧动图（Animated WebP / GIF）原样保留全部帧，禁止单帧重编码或静态去白底破坏动画
+    if is_animated_image(content_bytes):
+        return f"/static/uploads/stickers/series_{series_id}/{filename}"
 
     if remove_background:
         from .image_processor import remove_background_and_shadow

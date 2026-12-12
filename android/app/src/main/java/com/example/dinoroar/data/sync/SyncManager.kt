@@ -12,6 +12,7 @@ import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.repository.CanvasRepository
 import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.network.NetworkRouteManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +63,8 @@ class SyncManager @Inject constructor(
     private val stickerAssetSyncer: StickerAssetSyncer,
     private val canvasRepository: CanvasRepository,
     private val syncSessionGate: SyncSessionGate,
-    private val okHttpClient: okhttp3.OkHttpClient
+    private val okHttpClient: okhttp3.OkHttpClient,
+    private val networkRouteManager: NetworkRouteManager
 ) {
     private val TAG = "SyncManager"
     private val coroutineScope = CoroutineScope(Dispatchers.IO)
@@ -86,7 +88,7 @@ class SyncManager @Inject constructor(
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
 
     init {
-        registerNetworkCallback()
+        observeRouteReadyEvents()
         startSyncConsumer()
     }
 
@@ -153,27 +155,15 @@ class SyncManager @Inject constructor(
         }
     }
 
-    private fun registerNetworkCallback() {
-        try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val request = android.net.NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-
-            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) {
-                    Log.i(TAG, "Network restored (onAvailable). Triggering auto-sync for lock pattern and user data...")
-                    coroutineScope.launch {
-                        try {
-                            sync()
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Auto-sync on network restored failed: ${e.message}")
-                        }
-                    }
+    private fun observeRouteReadyEvents() {
+        coroutineScope.launch {
+            networkRouteManager.routeReadyEvents.collect { routeUrl ->
+                securePrefs.awaitReady()
+                if (!isResetting && !securePrefs.token.isNullOrBlank()) {
+                    DiagnosticLogger.trace(TAG, "收到网络路由就绪通知 ($routeUrl)，触发自动同步")
+                    sync(isManual = false)
                 }
-            })
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to register network callback: ${e.message}")
+            }
         }
     }
 
@@ -369,6 +359,7 @@ class SyncManager @Inject constructor(
 
     private suspend fun doSyncPipeline(isManual: Boolean): SyncState = withContext(Dispatchers.IO) {
         idleResetJob?.cancel()
+        securePrefs.awaitReady()
         if (isResetting) {
             _syncState.value = SyncState.Idle
             return@withContext SyncState.Idle

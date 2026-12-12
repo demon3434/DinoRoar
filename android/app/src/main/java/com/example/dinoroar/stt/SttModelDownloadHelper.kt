@@ -13,6 +13,13 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
+ * 外网下载途中检测到切回高速内网时的自愈中断信号。
+ */
+internal class RouteSwitchedDownloadAbortException(
+    message: String = "检测到网络切回内网，准备重启高速下载"
+) : CancellationException(message)
+
+/**
  * 负责离线语音模型的可取消流式下载、实时传输速率计算与孤儿临时残留清理
  */
 internal object SttModelDownloadHelper {
@@ -99,6 +106,7 @@ internal object SttModelDownloadHelper {
         model: SttModelItemUi,
         rootDir: File,
         isCancelledFlag: () -> Boolean,
+        isRouteSwitchRestartFlag: () -> Boolean = { false },
         onBindCall: (Call?) -> Unit,
         onProgress: (Float, String) -> Unit,
         onBeforeReplaceFinalDir: suspend () -> Unit
@@ -106,6 +114,15 @@ internal object SttModelDownloadHelper {
         val tempZip = File(rootDir, "${model.id}.download.tmp")
         val stagingExtractDir = File(rootDir, "${model.id}.extract.tmp")
         val finalDir = File(rootDir, model.id)
+
+        fun ensureNotAborted() {
+            if (isRouteSwitchRestartFlag()) {
+                throw RouteSwitchedDownloadAbortException()
+            }
+            if (isCancelledFlag()) {
+                throw CancellationException("用户已取消模型下载")
+            }
+        }
 
         try {
             onProgress(0.01f, "正在连接服务器请求模型...")
@@ -120,9 +137,9 @@ internal object SttModelDownloadHelper {
 
             val call = httpClient.newCall(req)
             onBindCall(call)
-            if (isCancelledFlag()) {
+            if (isCancelledFlag() || isRouteSwitchRestartFlag()) {
                 call.cancel()
-                throw CancellationException("用户已取消模型下载")
+                ensureNotAborted()
             }
 
             call.execute().use { resp ->
@@ -147,9 +164,7 @@ internal object SttModelDownloadHelper {
 
                         while (true) {
                             currentCoroutineContext().ensureActive()
-                            if (isCancelledFlag()) {
-                                throw CancellationException("用户已取消模型下载")
-                            }
+                            ensureNotAborted()
 
                             val read = input.read(buf)
                             if (read <= 0) break
@@ -193,7 +208,7 @@ internal object SttModelDownloadHelper {
             onBindCall(null)
 
             currentCoroutineContext().ensureActive()
-            if (isCancelledFlag()) throw CancellationException("用户已取消模型下载")
+            ensureNotAborted()
 
             onProgress(0.92f, "正在校验 SHA256 完整性...")
             val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
@@ -205,9 +220,7 @@ internal object SttModelDownloadHelper {
             SttArchiveHelper.extractZipSafely(
                 zipFile = tempZip,
                 targetDir = stagingExtractDir,
-                checkCancelled = {
-                    if (isCancelledFlag()) throw CancellationException("用户已取消模型下载")
-                }
+                checkCancelled = { ensureNotAborted() }
             )
             tempZip.delete()
 
@@ -230,6 +243,9 @@ internal object SttModelDownloadHelper {
         } catch (e: IOException) {
             tempZip.delete()
             stagingExtractDir.deleteRecursively()
+            if (isRouteSwitchRestartFlag()) {
+                throw RouteSwitchedDownloadAbortException()
+            }
             if (isCancelledFlag()) {
                 throw CancellationException("用户已取消模型下载")
             }

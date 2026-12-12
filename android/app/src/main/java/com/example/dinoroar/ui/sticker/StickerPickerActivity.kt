@@ -22,6 +22,7 @@ import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.common.AssetTopAppBar
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
 import com.example.dinoroar.ui.common.LinkedCategorySplitPane
+import com.example.dinoroar.ui.diary.STICKER_MAX_COUNT
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -70,7 +71,7 @@ fun StickerPickerScreen(
     var seriesList by remember { mutableStateOf<List<StickerSeriesDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    // 选中的贴纸临时队列，受 6 张上限约束
+    // 选中的贴纸临时队列，受 STICKER_MAX_COUNT (12 张) 上限约束
     val selectedStickers = remember { mutableStateListOf<StickerConfigDto>() }
     val rawServerUrl by securePrefs.serverUrlFlow.collectAsStateWithLifecycle()
     val serverBaseUrl = remember(rawServerUrl) { rawServerUrl?.trim()?.removeSuffix("/").orEmpty() }
@@ -95,7 +96,7 @@ fun StickerPickerScreen(
                         val st = res.allStickers.find {
                             it.id.toString() == usedIdStr || it.image_url == usedIdStr
                         }
-                        if (st != null && selectedStickers.size < 6) {
+                        if (st != null && selectedStickers.size < STICKER_MAX_COUNT) {
                             selectedStickers.add(st)
                         }
                     }

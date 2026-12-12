@@ -2,10 +2,12 @@
 管理端贴纸与系列分类 CRUD、排序、启停与批量删除接口。
 """
 
+import io
 import os
 import uuid
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, Form
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -54,6 +56,61 @@ async def create_sticker_series(
     return series
 
 
+def _validate_sticker_meta_and_series(
+    db: Session, series_id: int, name: str
+) -> str:
+    """校验贴纸名称长度（<=6）与目标系列存在性，返回清洗后的贴纸名称。"""
+    if not series_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="缺少 series_id 参数")
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="贴纸名称不能为空")
+    if len(clean_name) > 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="贴纸名称最多限制 6 个汉字/字符",
+        )
+    series = db.query(StickerSeries).filter(StickerSeries.id == series_id).first()
+    if not series:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="指定的贴纸系列不存在")
+    return clean_name
+
+
+def _persist_new_sticker(
+    db: Session,
+    series_id: int,
+    name: str,
+    image_url: str,
+    description: Optional[str],
+    sort_order: int,
+    exchange_price: int,
+) -> StickerConfig:
+    """将贴纸配置落库、重排系列内序号并同步统一商城条目。"""
+    sticker_cfg = StickerConfig(
+        series_id=series_id,
+        name=name,
+        image_url=image_url,
+        description=description,
+        sort_order=sort_order,
+        exchange_price=exchange_price,
+        is_active=True,
+    )
+    db.add(sticker_cfg)
+    db.flush()
+    stickers_service.reorder_stickers_in_series(db, series_id, sticker_cfg.id, sort_order)
+    sync_asset_shop_item(
+        db=db,
+        item_type="STICKER",
+        target_id=sticker_cfg.id,
+        original_price=exchange_price,
+        sort_order=sort_order,
+        is_active=True,
+    )
+    db.commit()
+    db.refresh(sticker_cfg)
+    return sticker_cfg
+
+
 @router.post("/admin/upload", response_model=StickerConfigResponse)
 async def upload_sticker(
     file: UploadFile,
@@ -67,21 +124,11 @@ async def upload_sticker(
     db: Session = Depends(get_db)
 ):
     """
-    上传贴纸图片并绑定系列分类 (仅限管理员)，支持可选 remove_background 去背景。
+    上传贴纸图片（支持静态图或直传 .webp/.gif 多帧动图）并绑定系列分类 (仅限管理员)。
     """
-    if not series_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="缺少 series_id 参数")
-    if len(name) > 6:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="贴纸名称最多限制 6 个汉字/字符"
-        )
+    clean_name = _validate_sticker_meta_and_series(db, series_id, name)
 
-    series = db.query(StickerSeries).filter(StickerSeries.id == series_id).first()
-    if not series:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="指定的贴纸系列不存在")
-
-    file_ext = os.path.splitext(file.filename)[1] or ".png"
+    file_ext = (os.path.splitext(file.filename or "")[1] or ".png").lower()
     unique_filename = f"{uuid.uuid4().hex}{file_ext}"
 
     try:
@@ -95,31 +142,94 @@ async def upload_sticker(
             detail=f"图片写入磁盘失败: {str(e)}"
         )
 
-    sticker_cfg = StickerConfig(
+    return _persist_new_sticker(
+        db=db,
         series_id=series_id,
-        name=name,
+        name=clean_name,
         image_url=image_url,
         description=description,
         sort_order=sort_order,
         exchange_price=exchange_price,
-        is_active=True
     )
-    db.add(sticker_cfg)
-    db.flush()
-    stickers_service.reorder_stickers_in_series(db, series_id, sticker_cfg.id, sort_order)
 
-    sync_asset_shop_item(
+
+async def _synthesize_and_save_animated_frames(
+    series_id: int,
+    files: List[UploadFile],
+    fps: int,
+    pixel_upscale: bool,
+    remove_black_glow: bool,
+    auto_crop: bool,
+) -> str:
+    """校验有序帧图片、在线合成 Animated WebP 并写盘返回相对 URL。"""
+    if not files or len(files) > 60:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="序列帧数量必须在 1 至 60 帧之间")
+    if fps < 1 or fps > 30:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="动图帧率 FPS 必须在 1 至 30 之间")
+
+    frames: List[Image.Image] = []
+    for idx, up in enumerate(files):
+        raw_bytes = await up.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"第 {idx + 1} 帧文件内容为空")
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as im:
+                frames.append(im.convert("RGBA"))
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"第 {idx + 1} 帧图像解析失败: {exc}")
+
+    try:
+        webp_bytes = stickers_service.build_animated_webp(
+            frames=frames,
+            fps=fps,
+            pixel_upscale=pixel_upscale,
+            remove_black_glow=remove_black_glow,
+            auto_crop=auto_crop,
+        )
+        unique_filename = f"{uuid.uuid4().hex}.webp"
+        return stickers_service.save_sticker_image_file(
+            series_id, unique_filename, webp_bytes, remove_background=False
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"动图合成或存盘失败: {exc}")
+
+
+@router.post("/admin/upload-animated", response_model=StickerConfigResponse)
+async def upload_animated_sticker(
+    files: List[UploadFile] = File(...),
+    series_id: int = Form(...),
+    name: str = Form(...),
+    description: Optional[str] = Form(None),
+    sort_order: int = Form(0),
+    exchange_price: int = Form(20),
+    fps: int = Form(8),
+    pixel_upscale: bool = Form(True),
+    remove_black_glow: bool = Form(False),
+    auto_crop: bool = Form(True),
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    接收有序多帧图片（PNG/WebP 等），在线合成高清 Animated WebP 动图并入库同步商城（仅限管理员）。
+    """
+    clean_name = _validate_sticker_meta_and_series(db, series_id, name)
+    image_url = await _synthesize_and_save_animated_frames(
+        series_id=series_id,
+        files=files,
+        fps=fps,
+        pixel_upscale=pixel_upscale,
+        remove_black_glow=remove_black_glow,
+        auto_crop=auto_crop,
+    )
+    return _persist_new_sticker(
         db=db,
-        item_type="STICKER",
-        target_id=sticker_cfg.id,
-        original_price=exchange_price,
+        series_id=series_id,
+        name=clean_name,
+        image_url=image_url,
+        description=description,
         sort_order=sort_order,
-        is_active=True
+        exchange_price=exchange_price,
     )
-
-    db.commit()
-    db.refresh(sticker_cfg)
-    return sticker_cfg
 
 
 @router.post("/admin/series/{series_id}/stickers", response_model=StickerConfigResponse)
@@ -306,47 +416,56 @@ async def update_admin_sticker(
     exchange_price: int = Form(...),
     sort_order: int = Form(...),
     description: Optional[str] = Form(None),
-    file: Optional[UploadFile] = None,
+    file: Optional[UploadFile] = File(default=None),
+    files: Optional[List[UploadFile]] = File(default=None),
+    fps: int = Form(8),
+    pixel_upscale: bool = Form(True),
+    remove_black_glow: bool = Form(False),
+    auto_crop: bool = Form(True),
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
 ):
     """
-    修改单个贴纸的配置与字段属性 (仅限管理员)
+    修改单个贴纸的配置与字段属性，支持单图替换与多帧合成动图替换 (仅限管理员)
     """
-    if len(name) > 6:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="贴纸名称最多限制 6 个汉字/字符"
-        )
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="贴纸名称不能为空")
+    if len(clean_name) > 6:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="贴纸名称最多限制 6 个汉字/字符")
+
+    st_obj = db.query(StickerConfig).filter(
+        StickerConfig.id == sticker_id,
+        StickerConfig.is_deleted == False
+    ).first()
+    if not st_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="指定贴纸配置不存在")
 
     image_url = None
-    if file is not None and file.filename:
-        st_obj = db.query(StickerConfig).filter(StickerConfig.id == sticker_id).first()
-        if not st_obj:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="指定贴纸配置不存在")
-        file_ext = os.path.splitext(file.filename)[1] or ".png"
+    valid_frames = [f for f in (files or []) if f is not None and f.filename]
+    if valid_frames:
+        image_url = await _synthesize_and_save_animated_frames(
+            series_id=st_obj.series_id,
+            files=valid_frames,
+            fps=fps,
+            pixel_upscale=pixel_upscale,
+            remove_black_glow=remove_black_glow,
+            auto_crop=auto_crop,
+        )
+    elif file is not None and file.filename:
+        file_ext = (os.path.splitext(file.filename)[1] or ".png").lower()
         unique_filename = f"{uuid.uuid4().hex}{file_ext}"
-
         try:
             content = await file.read()
             image_url = stickers_service.save_sticker_image_file(
                 st_obj.series_id, unique_filename, content
             )
         except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"图片写入磁盘失败: {str(e)}"
-            )
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"图片写入磁盘失败: {str(e)}")
 
     try:
         sticker = stickers_service.update_sticker(
-            db,
-            sticker_id,
-            name,
-            exchange_price,
-            sort_order,
-            description,
-            image_url
+            db, sticker_id, clean_name, exchange_price, sort_order, description, image_url
         )
         sync_asset_shop_item(
             db=db,

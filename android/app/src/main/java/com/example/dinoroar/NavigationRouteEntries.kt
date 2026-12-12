@@ -232,6 +232,7 @@ fun buildMainEntryProvider(
         SettingsScreen(
             nsdHelper = deps.nsdHelper,
             connectionManager = deps.connectionManager,
+            networkRouteManager = deps.networkRouteManager,
             securePrefs = deps.securePrefs,
             repository = deps.repository,
             apiService = deps.apiService,

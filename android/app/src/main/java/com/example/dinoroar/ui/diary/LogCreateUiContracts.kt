@@ -221,7 +221,7 @@ fun rememberLogCreateLaunchers(
         if (result.resultCode == Activity.RESULT_OK) {
             val selectedIds = result.data?.getStringArrayListExtra("selected_sticker_ids") ?: emptyList()
             applyStickerPickerResult(selectedIds, viewModel.stickers) {
-                Toast.makeText(context, "手账贴纸最多只能添加 6 张哦！", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "手账贴纸最多只能添加 ${STICKER_MAX_COUNT} 张哦！", Toast.LENGTH_SHORT).show()
             }
         }
     }

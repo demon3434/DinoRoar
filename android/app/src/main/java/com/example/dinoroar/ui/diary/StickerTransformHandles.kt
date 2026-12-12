@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -42,6 +43,7 @@ fun BoxScope.StickerTransformHandles(
     view: View,
     canvasAspectRatio: String,
     parentCoordinates: LayoutCoordinates?,
+    handleLayout: StickerHandleLayout,
     onFlipVertical: () -> Unit,
     onDelete: () -> Unit,
     onFlipHorizontal: () -> Unit,
@@ -59,7 +61,8 @@ fun BoxScope.StickerTransformHandles(
     // ↖️ 左上角：垂直镜像翻转 (Flip V)
     Box(
         modifier = Modifier
-            .align(Alignment.TopStart)
+            .align(Alignment.Center)
+            .offset(handleLayout.topStart.xDp.dp, handleLayout.topStart.yDp.dp)
             .size(24.dp)
             .background(Color.Black.copy(alpha = 0.7f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
@@ -90,7 +93,8 @@ fun BoxScope.StickerTransformHandles(
     // ↗️ 右上角：一键删除贴纸 (Delete)
     Box(
         modifier = Modifier
-            .align(Alignment.TopEnd)
+            .align(Alignment.Center)
+            .offset(handleLayout.topEnd.xDp.dp, handleLayout.topEnd.yDp.dp)
             .size(24.dp)
             .background(Color.Black.copy(alpha = 0.7f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
@@ -107,7 +111,8 @@ fun BoxScope.StickerTransformHandles(
     // ↙️ 左下角：水平镜像翻转 (Flip H)
     Box(
         modifier = Modifier
-            .align(Alignment.BottomStart)
+            .align(Alignment.Center)
+            .offset(handleLayout.bottomStart.xDp.dp, handleLayout.bottomStart.yDp.dp)
             .size(24.dp)
             .background(Color.Black.copy(alpha = 0.7f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
@@ -135,11 +140,12 @@ fun BoxScope.StickerTransformHandles(
         }
     }
 
-    // ↘️ 右下角：等比缩放控制柄 (Scale 1.0 - 2.5)
+    // ↘️ 右下角：等比缩放控制柄（动态适配画布边界上限）
     var lastScaleWindowPos by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier = Modifier
-            .align(Alignment.BottomEnd)
+            .align(Alignment.Center)
+            .offset(handleLayout.bottomEnd.xDp.dp, handleLayout.bottomEnd.yDp.dp)
             .size(24.dp)
             .background(Color.Black.copy(alpha = 0.7f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
@@ -193,8 +199,8 @@ fun BoxScope.StickerTransformHandles(
     var lastRotateWindowPos by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier = Modifier
-            .align(Alignment.TopCenter)
-            .offset(y = (-24).dp)
+            .align(Alignment.Center)
+            .offset(handleLayout.rotate.xDp.dp, handleLayout.rotate.yDp.dp)
             .size(24.dp)
             .disallowParentScroll(view)
             .onGloballyPositioned { rotateHandleCoordinates = it }
@@ -244,7 +250,10 @@ fun BoxScope.StickerTransformHandles(
             drawLine(
                 color = Color.White.copy(alpha = 0.6f),
                 start = Offset(cx, cy),
-                end = Offset(cx, cy + 24.dp.toPx()),
+                end = Offset(
+                    cx + handleLayout.rotateStemEnd.xDp.dp.toPx(),
+                    cy + handleLayout.rotateStemEnd.yDp.dp.toPx()
+                ),
                 strokeWidth = 1.dp.toPx()
             )
             val radius = 12.dp.toPx()
@@ -273,8 +282,8 @@ fun BoxScope.StickerTransformHandles(
     // ⬇️ 正下方：一键重置变换属性 (Reset)
     Box(
         modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .offset(y = 24.dp)
+            .align(Alignment.Center)
+            .offset(handleLayout.reset.xDp.dp, handleLayout.reset.yDp.dp)
             .size(24.dp)
             .disallowParentScroll(view)
             .clickable { onReset() },
@@ -286,7 +295,10 @@ fun BoxScope.StickerTransformHandles(
             drawLine(
                 color = Color.White.copy(alpha = 0.6f),
                 start = Offset(cx, cy),
-                end = Offset(cx, cy - 24.dp.toPx()),
+                end = Offset(
+                    cx + handleLayout.resetStemEnd.xDp.dp.toPx(),
+                    cy + handleLayout.resetStemEnd.yDp.dp.toPx()
+                ),
                 strokeWidth = 1.dp.toPx()
             )
             val radius = 12.dp.toPx()
@@ -308,7 +320,11 @@ fun BoxScope.StickerTransformHandles(
                 moveTo(cx - 0.5f.dp.toPx(), cy)
                 lineTo(right, bottom)
             }
-            drawPath(path = rPath, color = Color.White, style = Stroke(width = 1.2f.dp.toPx()))
+            withTransform({
+                rotate(degrees = -sticker.rotation, pivot = Offset(cx, cy))
+            }) {
+                drawPath(path = rPath, color = Color.White, style = Stroke(width = 1.2f.dp.toPx()))
+            }
         }
     }
 }

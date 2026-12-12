@@ -26,6 +26,7 @@ from ..pack_io_utils import (
     resolve_series_conflict,
 )
 from ..shop.items import sync_asset_shop_item
+from .animated_builder import is_animated_image
 from .storage import STATIC_DIR, STICKERS_UPLOAD_DIR, TEMP_IMPORT_DIR, get_series_upload_dir
 
 logger = logging.getLogger("DinoRoar")
@@ -128,7 +129,7 @@ def preview_import_zip(zip_bytes: bytes, db: Session) -> dict:
     temp_token, target_dir, pack_info = safe_extract_pack_zip(
         zip_bytes=zip_bytes,
         temp_dir=TEMP_IMPORT_DIR,
-        max_size_bytes=50 * 1024 * 1024,
+        max_size_bytes=100 * 1024 * 1024,
         label="贴纸包",
     )
 
@@ -265,11 +266,14 @@ def confirm_import_stickers(
                 if img_file and src_img_path.exists():
                     dest_file_name = f"{uuid.uuid4().hex}{src_img_path.suffix or '.png'}"
                     dest_path = dest_dir / dest_file_name
-                    try:
-                        with Image.open(src_img_path) as img:
-                            img.save(dest_path, format=img.format, optimize=True)
-                    except Exception:
-                        shutil.copy(src_img_path, dest_path)
+                    if is_animated_image(src_img_path):
+                        shutil.copy2(src_img_path, dest_path)
+                    else:
+                        try:
+                            with Image.open(src_img_path) as img:
+                                img.save(dest_path, format=img.format, optimize=True)
+                        except Exception:
+                            shutil.copy(src_img_path, dest_path)
                     final_image_url = f"/static/uploads/stickers/series_{series_id}/{dest_file_name}"
 
                 if existing_sticker:

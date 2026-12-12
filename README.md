@@ -18,7 +18,7 @@ DinoRoar 是专为亲子与手账爱好者打造的**全栈情绪日记与手账
 
 ### 💻 Web 管理控制台 (Admin Web)
 - **现代化技术栈**：Vue 3 + Vite + TypeScript 纯前端工程架构。
-- **全要素资产管家**：手账贴纸商城、背景画布大屏、节日促销统一调价管理与数据可视化统计。
+- **全要素资产管家**：支持手账贴纸商城（静态图 `512×512` 裁切、`Animated WebP / GIF` 动图直传、多帧序列在线合成像素放大与去黑底发光、卡片原地修改替换）、背景画布大屏、节日促销统一调价与数据可视化统计。
 - **零原生弹窗规范**：全站统一自定义精美弹窗与防拖拽误触交互守卫。
 
 ### 🚀 后端与业务引擎 (Backend & APIs)
@@ -86,7 +86,8 @@ DinoRoar/
 ├── scripts/                         # 快捷运维与辅助脚本
 │   └── build_apk.bat                # Android 免 Studio 一键编译打包工具
 │
-├── docker-compose.yml               # 开箱即用多容器服务编排模板
+├── docker-compose.yml               # 源码编译多容器服务编排模板 (本地构建标签 :latest)
+├── docker-compose.onecloud.yml      # 玩客云等 ARMv7 轻量主机阿里云镜像模板 (dinoroar-app:0.2)
 ├── .env.example                     # 环境变量配置参考示例
 └── .gitignore                       # 全栈工业级 Git 忽略防护规范
 ```
@@ -114,23 +115,27 @@ DinoRoar/
 
 ### 1. 服务端与 Web 管理端启动 (Docker Compose)
 
-服务端支持 **源码编译部署** 与 **阿里云预构建镜像部署**，且 `dinoroar-stt` 语音推理容器为**可选项**（通过 `.env` 中的 `COMPOSE_PROFILES` 与 `STT_ENABLED` 一键切换完整模式或玩客云等低配主机的轻量模式）：
+服务端支持 **源码本地编译部署** 与 **阿里云预构建多架构镜像部署**，且 `dinoroar-stt` 语音推理容器为**可选项**（通过 `.env` 中的 `COMPOSE_PROFILES` 与 `STT_ENABLED` 一键切换完整模式或玩客云等低配主机的轻量模式）：
+
+- **阿里云预构建镜像版本标签**（同时提供 `:latest` 与具体版本号双标签）：
+  - 主服务（`linux/amd64` / `linux/arm64` / `linux/arm/v7`）：`crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-app:latest`（同 `:0.2`）
+  - 语音识别 STT（`linux/amd64` / `linux/arm64`，可选）：`crpi-tyyqcg8a2rpatesk.cn-shanghai.personal.cr.aliyuncs.com/zixidaxian/dinoroar-stt:latest`（同 `:0.1`）
+- **本地源码编译标签**：`docker-compose.yml` 中的 `dinoroar-app:latest` / `dinoroar-stt:latest` 仅用于本地 `--build` 编译命名。
 
 ```bash
 # 复制环境变量模板（按需配置完整模式或轻量无 STT 模式）
 cp .env.example .env
 
-# 显式加载 .env 启动服务（源码编译方式）
+# 方式一：本地源码编译启动（如需更新前端，请先在 frontend/ 执行 npm run build）
 docker compose --env-file .env -f docker-compose.yml up -d --build
 
-# 或使用阿里云预构建镜像直接拉取启动
-docker compose --env-file .env -f docker-compose.aliyun.yml up -d
-
-# 或使用玩客云（OneCloud）等弱性能主机专用无 STT 参考模板
+# 方式二：玩客云（OneCloud / ARMv7）等轻量主机直接使用阿里云 dinoroar-app:0.2 启动
 docker compose --env-file .env -f docker-compose.onecloud.yml up -d
 ```
 
-📖 完整部署步骤、阿里云镜像配置、STT 可选模式对照及跨架构轻量主机说明，请查阅专门文档：
+> 💡 如需在 `amd64` / `arm64` 主机上直接使用阿里云预构建镜像启动（含可选 STT 服务），请参考下方部署指南中的完整 `docker-compose.aliyun.yml` 模板。
+
+📖 完整部署步骤、阿里云镜像编排模板、STT 可选模式对照及跨架构轻量主机说明，请查阅专门文档：
 👉 **[《DinoRoar 服务端部署指南（源码编译 / 阿里云镜像 / STT 按需可选）》](docs/deployment_guide.md)**
 
 启动成功后，浏览器访问控制台：

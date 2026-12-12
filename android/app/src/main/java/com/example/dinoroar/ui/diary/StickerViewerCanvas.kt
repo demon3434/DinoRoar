@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -92,30 +93,51 @@ fun StickerViewerCanvas(
         val scaleX = canvasW / STICKER_CANVAS_LOGICAL_W
         val scaleY = canvasH / aspectMetrics.logicalHeight
         val stickerPhysicalSizeDp = STICKER_SIZE_DP * scaleX
+        // 记录贴纸解码后的真实宽高比，与编辑态共享完全一致的四壁碰撞截断策略
+        val stickerAspectMap = remember { mutableStateMapOf<String, Float>() }
 
         stickers.forEach { sticker ->
-            val bounds = computeStickerBounds(sticker.scale, aspectMetrics.logicalHeight)
+            val finalStickerId = sticker.dinoId.trim()
+            val knownAspect = stickerAspectMap[finalStickerId]
+            val safeScale: Float
+            val safeX: Float
+            val safeY: Float
+            if (knownAspect != null) {
+                val maxCanvasScale = computeMaxStickerScale(aspectMetrics.logicalHeight, knownAspect, sticker.rotation)
+                safeScale = sticker.scale.coerceIn(STICKER_MIN_SCALE, maxCanvasScale)
+                val bounds = computeStickerBounds(safeScale, aspectMetrics.logicalHeight, knownAspect, sticker.rotation)
+                safeX = sticker.x.coerceIn(bounds.xMin, bounds.xMax)
+                safeY = sticker.y.coerceIn(bounds.yMin, bounds.yMax)
+            } else {
+                safeScale = sticker.scale.coerceIn(STICKER_MIN_SCALE, computeOuterStickerScaleCeiling(aspectMetrics.logicalHeight))
+                safeX = sticker.x
+                safeY = sticker.y
+            }
             Box(
                 modifier = Modifier
                     .offset(
-                        x = (sticker.x.coerceIn(bounds.xMin, bounds.xMax) * scaleX).dp,
-                        y = (sticker.y.coerceIn(bounds.yMin, bounds.yMax) * scaleY).dp
+                        x = (safeX * scaleX).dp,
+                        y = (safeY * scaleY).dp
                     )
                     .size(stickerPhysicalSizeDp.dp)
                     .graphicsLayer(
-                        scaleX = sticker.scale * (if (sticker.flipH) -1f else 1f),
-                        scaleY = sticker.scale * (if (sticker.flipV) -1f else 1f),
+                        scaleX = safeScale * (if (sticker.flipH) -1f else 1f),
+                        scaleY = safeScale * (if (sticker.flipV) -1f else 1f),
                         rotationZ = sticker.rotation
                     )
             ) {
-                val finalStickerId = sticker.dinoId.trim()
                 val imgUrl = stickersConfig.find { it.id.toString() == finalStickerId }?.image_url
                 StickerImageContent(
                     dinoIdRaw = finalStickerId,
                     imgUrl = imgUrl,
                     serverBaseUrl = serverBaseUrl,
                     fallbackWhenNoUrlResId = fallbackStickerResId,
-                    errorResId = fallbackStickerResId
+                    errorResId = fallbackStickerResId,
+                    onIntrinsicAspectRatio = { ratio ->
+                        if (stickerAspectMap[finalStickerId] != ratio) {
+                            stickerAspectMap[finalStickerId] = ratio
+                        }
+                    }
                 )
             }
         }

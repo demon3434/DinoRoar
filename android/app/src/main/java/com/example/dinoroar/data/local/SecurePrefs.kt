@@ -2,58 +2,69 @@ package com.example.dinoroar.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.example.dinoroar.media.DiagnosticLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 双分区加密首选项管理器（遵循 ADR-0003 三层存储隔离标准）。
+ * 方案 A 三区性能与隔离首选项管理器（遵循 ADR-0003 三层存储隔离标准）。
  *
- * - L1 设备级持久区（[DEVICE_PREFS_NAME]）：严格白名单门禁，仅存放全局服务器线路与端侧 STT 偏好，
- *   退登、换号、切服均不整文件删除；仅在主动断开服务器连接时按需清理服务器 URL。
- * - L3 会话隔离区（[SESSION_PREFS_NAME]）：存放鉴权令牌、账号与服务器指纹锚点、背包、蛋能量、
- *   锁屏/主题设置及未来新商城业务键值；退登/换号/切服一键整文件清空，杜绝跨账号或跨服串库。
+ * - **L1 设备极速明文区（[DEVICE_PLAIN_PREFS_NAME]）**：严格白名单门禁，仅存放全局服务器线路与端侧 STT 偏好，
+ *   冷启动零 Keystore 阻塞；退登/换号/切服均保留，仅在主动断连时清除服务器 URL。
+ * - **L3 业务非敏感明文区（[SESSION_PLAIN_PREFS_NAME]）**：存放账号、锚点、主题、蛋能量、背包及业务同步标志，
+ *   消除热路径同步锁与 Keystore 竞争，退登/换号/切服整区清空。
+ * - **L3 敏感凭据加密区（[SecretPrefsVault] / `dinoroar_session_secret_prefs`）**：仅加密保存 `jwt_token` 与
+ *   `lock_pattern_*`，后台异步预热 + 3 秒超时/损坏自愈降级（降级时置空敏感状态引导重登，严禁明文写盘）。
  */
 @Singleton
 class SecurePrefs private constructor(
+    private val appContext: Context?,
     private val devicePrefs: SharedPreferences,
     private val sessionPrefs: SharedPreferences,
-    legacyPrefs: SharedPreferences?
+    private val secretVault: SecretPrefsVault,
+    private val pendingV0Prefs: SharedPreferences? = null,
+    private val pendingV1DevicePrefs: SharedPreferences? = null,
+    private val pendingV1SessionPrefs: SharedPreferences? = null
 ) {
-    private constructor(bundle: PartitionedPrefs) : this(
-        devicePrefs = bundle.devicePrefs,
-        sessionPrefs = bundle.sessionPrefs,
-        legacyPrefs = bundle.legacyPrefs
-    )
-
     @Inject
-    constructor(@ApplicationContext context: Context) : this(openPartitionedPrefs(context))
-
-    private class PartitionedPrefs(
-        val devicePrefs: SharedPreferences,
-        val sessionPrefs: SharedPreferences,
-        val legacyPrefs: SharedPreferences?
+    constructor(@ApplicationContext context: Context) : this(
+        appContext = context.applicationContext ?: context,
+        devicePrefs = (context.applicationContext ?: context)
+            .getSharedPreferences(DEVICE_PLAIN_PREFS_NAME, Context.MODE_PRIVATE),
+        sessionPrefs = (context.applicationContext ?: context)
+            .getSharedPreferences(SESSION_PLAIN_PREFS_NAME, Context.MODE_PRIVATE),
+        secretVault = SecretPrefsVault.createAndroid(context)
     )
 
     companion object {
-        const val DEVICE_PREFS_NAME = "dinoroar_device_prefs"
-        const val SESSION_PREFS_NAME = "dinoroar_session_prefs"
-        const val LEGACY_PREFS_NAME = "dinoroar_secure_prefs"
-        const val CURRENT_PREFS_MIGRATION_VERSION = 1
+        private const val TAG = "SecurePrefs"
 
-        private const val KEY_TOKEN = "jwt_token"
-        private const val KEY_CURRENT_USERNAME = "current_username"
+        const val DEVICE_PLAIN_PREFS_NAME = "dinoroar_device_plain_prefs"
+        const val SESSION_PLAIN_PREFS_NAME = "dinoroar_session_plain_prefs"
+        const val DEVICE_PREFS_NAME = DEVICE_PLAIN_PREFS_NAME
+        const val SESSION_PREFS_NAME = SESSION_PLAIN_PREFS_NAME
+        const val SECRET_PREFS_NAME = SecretPrefsVault.SECRET_PREFS_NAME
+        const val LEGACY_PREFS_NAME = SecurePrefsMigration.V0_LEGACY_PREFS_NAME
+        const val CURRENT_PREFS_MIGRATION_VERSION = SecurePrefsMigration.TARGET_MIGRATION_VERSION
+
+        internal const val KEY_TOKEN = SecretPrefsVault.KEY_TOKEN
+        internal const val KEY_LOCK_PATTERN = SecretPrefsVault.KEY_LOCK_PATTERN
+        internal const val KEY_CURRENT_USERNAME = "current_username"
         private const val KEY_NICKNAME = "nickname"
         private const val KEY_STICKER_CONFIG_CACHE = "sticker_config_cache"
         private const val KEY_ACTIVE_SERVER_ID = "active_server_id"
         private const val KEY_CACHED_ANCHOR_SERVER_ID = "cached_anchor_server_id"
-        private const val KEY_CACHED_ANCHOR_USERNAME = "cached_anchor_username"
+        internal const val KEY_CACHED_ANCHOR_USERNAME = "cached_anchor_username"
 
         const val KEY_SERVER_URL = "server_url"
         const val KEY_INTRANET_URL = "intranet_url"
@@ -62,7 +73,6 @@ class SecurePrefs private constructor(
         const val KEY_SELECTED_STT_ENGINE = "selected_stt_engine"
         const val KEY_MIGRATION_VERSION = "prefs_migration_version"
 
-        private const val KEY_LOCK_PATTERN = "lock_pattern"
         private const val KEY_IS_CAMOUFLAGE_ENABLED = "is_camouflage_enabled"
         private const val KEY_IS_WIFI_ONLY = "is_wifi_only"
         private const val KEY_CURRENT_THEME_ID = "current_theme_id"
@@ -78,16 +88,6 @@ class SecurePrefs private constructor(
         private const val DEFAULT_PATTERN = "1,2,3" // 霸王龙 -> 三角龙 -> 翼龙
         private const val DEFAULT_UNLOCKED_DINOS = "T-Rex_proud,Triceratops,Pterodactyl_happy"
 
-        private val LEGACY_DEVICE_PREFIXES = setOf(
-            KEY_SERVER_URL,
-            KEY_INTRANET_URL,
-            KEY_EXTRANET_URL,
-            "internal_server_url",
-            "external_server_url",
-            KEY_IS_STT_ENABLED,
-            KEY_SELECTED_STT_ENGINE
-        )
-
         /**
          * L1 设备级首选项严格白名单：禁止写入任何账号、令牌或业务状态键。
          */
@@ -100,75 +100,178 @@ class SecurePrefs private constructor(
             KEY_MIGRATION_VERSION
         )
 
-        private fun createEncryptedPrefs(
-            context: Context,
-            masterKey: MasterKey,
-            prefsName: String
-        ): SharedPreferences {
-            return EncryptedSharedPreferences.create(
-                context,
-                prefsName,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        }
-
-        private fun openPartitionedPrefs(context: Context): PartitionedPrefs {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val devicePrefs = createEncryptedPrefs(context, masterKey, DEVICE_PREFS_NAME)
-            val sessionPrefs = createEncryptedPrefs(context, masterKey, SESSION_PREFS_NAME)
-            val needsMigration = devicePrefs.getInt(KEY_MIGRATION_VERSION, 0) < CURRENT_PREFS_MIGRATION_VERSION
-            val legacyXml = File(context.applicationInfo.dataDir, "shared_prefs/$LEGACY_PREFS_NAME.xml")
-            val legacyPrefs = if (needsMigration && legacyXml.exists()) {
-                createEncryptedPrefs(context, masterKey, LEGACY_PREFS_NAME)
-            } else {
-                null
-            }
-            return PartitionedPrefs(devicePrefs, sessionPrefs, legacyPrefs)
-        }
-
         /**
-         * 纯 JVM 单元测试专用构造工厂，无需依赖 Android Keystore。
+         * 纯 JVM 单元测试向后兼容工厂（默认将测试 sessionPrefs 复用为加密库模拟后端）。
          */
         internal fun createForTest(
             devicePrefs: SharedPreferences,
             sessionPrefs: SharedPreferences,
             legacyPrefs: SharedPreferences? = null
-        ): SecurePrefs = SecurePrefs(devicePrefs, sessionPrefs, legacyPrefs)
+        ): SecurePrefs = createWithVaultForTest(
+            devicePlainPrefs = devicePrefs,
+            sessionPlainPrefs = sessionPrefs,
+            secretVault = SecretPrefsVault.attachImmediateForTest(sessionPrefs),
+            legacyV0Prefs = legacyPrefs
+        )
+
+        /**
+         * 方案 A 专用三分区单元测试工厂，可传入独立 [SecretPrefsVault] 验证敏感/明文物理隔离与超时降级。
+         */
+        internal fun createWithVaultForTest(
+            devicePlainPrefs: SharedPreferences,
+            sessionPlainPrefs: SharedPreferences,
+            secretVault: SecretPrefsVault,
+            legacyV0Prefs: SharedPreferences? = null,
+            v1DevicePrefs: SharedPreferences? = null,
+            v1SessionPrefs: SharedPreferences? = null
+        ): SecurePrefs = SecurePrefs(
+            appContext = null,
+            devicePrefs = devicePlainPrefs,
+            sessionPrefs = sessionPlainPrefs,
+            secretVault = secretVault,
+            pendingV0Prefs = legacyV0Prefs,
+            pendingV1DevicePrefs = v1DevicePrefs,
+            pendingV1SessionPrefs = v1SessionPrefs
+        )
     }
 
-    init {
-        migrateFromLegacyIfNeeded(legacyPrefs)
-    }
+    private val warmUpScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val warmUpLock = Any()
+
+    @Volatile
+    private var warmUpJob: Job? = null
+
+    private val _isReadyFlow = MutableStateFlow(false)
+    val isReadyFlow: StateFlow<Boolean> = _isReadyFlow.asStateFlow()
+
+    val isSecretDegradedFlow: StateFlow<Boolean> = secretVault.isDegradedFlow
 
     // 运行时临时跳出相机的内存锁（严禁持久化到磁盘）
     @Volatile
     var isCameraActive: Boolean = false
 
+    @Volatile
+    private var serverUrlCache: String? = devicePrefs.getString(KEY_SERVER_URL, null)
+
+    @Volatile
+    private var usernameCache: String = sessionPrefs.getString(KEY_CURRENT_USERNAME, "") ?: ""
+
+    private val _serverUrlFlow = MutableStateFlow(serverUrlCache)
+    val serverUrlFlow: StateFlow<String?> = _serverUrlFlow.asStateFlow()
+
+    private val _currentUserIdFlow = MutableStateFlow(usernameCache)
+    val currentUserIdFlow: StateFlow<String> = _currentUserIdFlow.asStateFlow()
+
+    private val _lockPatternFlow = MutableStateFlow(DEFAULT_PATTERN)
+    val lockPatternFlow: StateFlow<String> = _lockPatternFlow.asStateFlow()
+
+    private val _eggEnergyFlow = MutableStateFlow(readEggEnergyLocked(usernameCache))
+    val eggEnergyFlow: StateFlow<Int> = _eggEnergyFlow.asStateFlow()
+
+    private val _stickerConfigCacheFlow = MutableStateFlow(
+        sessionPrefs.getString(KEY_STICKER_CONFIG_CACHE, "") ?: ""
+    )
+    val stickerConfigCacheFlow: StateFlow<String> = _stickerConfigCacheFlow.asStateFlow()
+
+    init {
+        if (secretVault.isReadyFlow.value) {
+            SecurePrefsMigration.migrateIfNeeded(
+                devicePlainPrefs = devicePrefs,
+                sessionPlainPrefs = sessionPrefs,
+                secretVault = secretVault,
+                legacyV0Prefs = pendingV0Prefs,
+                v1DevicePrefs = pendingV1DevicePrefs,
+                v1SessionPrefs = pendingV1SessionPrefs
+            )
+            refreshFlowsFromStorage()
+            _isReadyFlow.value = true
+        }
+    }
+
+    /**
+     * 在后台 IO 线程预热敏感加密区并按需完成历史旧库迁移，支持幂等重复调用。
+     */
+    fun warmUpAsync(): Job {
+        warmUpJob?.let { return it }
+        synchronized(warmUpLock) {
+            warmUpJob?.let { return it }
+            val job = warmUpScope.launch {
+                val t0 = System.currentTimeMillis()
+                secretVault.initialize()
+                if (appContext != null) {
+                    SecurePrefsMigration.migrateAndroidIfNeeded(
+                        context = appContext,
+                        devicePlainPrefs = devicePrefs,
+                        sessionPlainPrefs = sessionPrefs,
+                        secretVault = secretVault
+                    )
+                } else {
+                    SecurePrefsMigration.migrateIfNeeded(
+                        devicePlainPrefs = devicePrefs,
+                        sessionPlainPrefs = sessionPrefs,
+                        secretVault = secretVault,
+                        legacyV0Prefs = pendingV0Prefs,
+                        v1DevicePrefs = pendingV1DevicePrefs,
+                        v1SessionPrefs = pendingV1SessionPrefs
+                    )
+                }
+                refreshFlowsFromStorage()
+                _isReadyFlow.value = true
+                DiagnosticLogger.trace(
+                    TAG,
+                    "首选项预热就绪 耗时 ${System.currentTimeMillis() - t0}ms degraded=${secretVault.isDegradedFlow.value}"
+                )
+            }
+            warmUpJob = job
+            return job
+        }
+    }
+
+    /**
+     * 挂起等待首选项预热与历史迁移完成（用于认证拦截、启动同步等后台阶段）。
+     */
+    suspend fun awaitReady() {
+        if (_isReadyFlow.value) return
+        warmUpAsync()
+        _isReadyFlow.first { it }
+    }
+
+    private fun refreshFlowsFromStorage() {
+        val currentServer = devicePrefs.getString(KEY_SERVER_URL, null)
+        serverUrlCache = currentServer
+        _serverUrlFlow.value = currentServer
+
+        val currentUser = sessionPrefs.getString(KEY_CURRENT_USERNAME, "") ?: ""
+        usernameCache = currentUser
+        _currentUserIdFlow.value = currentUser
+
+        _lockPatternFlow.value = secretVault.getLockPattern(
+            scopedKey = userScopedKey(KEY_LOCK_PATTERN, currentUser),
+            defaultPattern = DEFAULT_PATTERN
+        )
+        _eggEnergyFlow.value = readEggEnergyLocked(currentUser)
+        _stickerConfigCacheFlow.value = sessionPrefs.getString(KEY_STICKER_CONFIG_CACHE, "") ?: ""
+    }
+
     // ==========================================
     // L1 设备级全局共享区（严禁使用 _$user 后缀）
     // ==========================================
 
-    private val _serverUrlFlow = MutableStateFlow(devicePrefs.getString(KEY_SERVER_URL, null))
-    val serverUrlFlow: StateFlow<String?> = _serverUrlFlow.asStateFlow()
-
     var serverUrl: String?
-        get() = devicePrefs.getString(KEY_SERVER_URL, null)
+        get() = serverUrlCache ?: devicePrefs.getString(KEY_SERVER_URL, null)
         set(value) {
-            putDeviceString(KEY_SERVER_URL, value, syncCommit = true)
+            serverUrlCache = value
             _serverUrlFlow.value = value
+            putDeviceString(KEY_SERVER_URL, value)
         }
 
     var intranetUrl: String?
         get() = devicePrefs.getString(KEY_INTRANET_URL, null)
-        set(value) = putDeviceString(KEY_INTRANET_URL, value, syncCommit = false)
+        set(value) = putDeviceString(KEY_INTRANET_URL, value)
 
     var extranetUrl: String?
         get() = devicePrefs.getString(KEY_EXTRANET_URL, null)
-        set(value) = putDeviceString(KEY_EXTRANET_URL, value, syncCommit = false)
+        set(value) = putDeviceString(KEY_EXTRANET_URL, value)
 
     var isSttEnabled: Boolean
         get() = devicePrefs.getBoolean(KEY_IS_STT_ENABLED, true)
@@ -176,45 +279,58 @@ class SecurePrefs private constructor(
 
     var selectedSttEngine: String
         get() = devicePrefs.getString(KEY_SELECTED_STT_ENGINE, "server") ?: "server"
-        set(value) = putDeviceString(KEY_SELECTED_STT_ENGINE, value, syncCommit = false)
+        set(value) = putDeviceString(KEY_SELECTED_STT_ENGINE, value)
 
     // ==========================================
-    // L3 会话与业务隔离区（随退登/换号/切服整文件清空）
+    // L3 会话敏感区（委托 SecretPrefsVault 异步加密存储）
     // ==========================================
 
     var token: String?
-        get() = sessionPrefs.getString(KEY_TOKEN, null)
+        get() = secretVault.getToken()
         set(value) {
-            sessionPrefs.edit().putString(KEY_TOKEN, value).commit()
+            secretVault.setToken(value, syncCommit = false)
         }
+
+    var lockPattern: String
+        get() = secretVault.getLockPattern(userScopedKey(KEY_LOCK_PATTERN, username), DEFAULT_PATTERN)
+        set(value) {
+            secretVault.setLockPattern(userScopedKey(KEY_LOCK_PATTERN, username), value, syncCommit = false)
+            _lockPatternFlow.value = value
+        }
+
+    // ==========================================
+    // L3 会话业务明文区（随退登/换号/切服清空）
+    // ==========================================
 
     var activeServerId: String?
         get() = sessionPrefs.getString(KEY_ACTIVE_SERVER_ID, null)
         set(value) {
-            sessionPrefs.edit().putString(KEY_ACTIVE_SERVER_ID, value).commit()
+            sessionPrefs.edit().putString(KEY_ACTIVE_SERVER_ID, value).apply()
         }
 
     var cachedAnchorServerId: String?
         get() = sessionPrefs.getString(KEY_CACHED_ANCHOR_SERVER_ID, null)
         set(value) {
-            sessionPrefs.edit().putString(KEY_CACHED_ANCHOR_SERVER_ID, value).commit()
+            sessionPrefs.edit().putString(KEY_CACHED_ANCHOR_SERVER_ID, value).apply()
         }
 
     var cachedAnchorUsername: String?
         get() = sessionPrefs.getString(KEY_CACHED_ANCHOR_USERNAME, null)
         set(value) {
-            sessionPrefs.edit().putString(KEY_CACHED_ANCHOR_USERNAME, value).commit()
+            sessionPrefs.edit().putString(KEY_CACHED_ANCHOR_USERNAME, value).apply()
         }
 
-    private val _currentUserIdFlow = MutableStateFlow(username)
-    val currentUserIdFlow: StateFlow<String> = _currentUserIdFlow.asStateFlow()
-
     var username: String
-        get() = sessionPrefs.getString(KEY_CURRENT_USERNAME, "") ?: ""
+        get() = sessionPrefs.getString(KEY_CURRENT_USERNAME, "") ?: usernameCache
         set(value) {
-            sessionPrefs.edit().putString(KEY_CURRENT_USERNAME, value).commit()
+            usernameCache = value
+            sessionPrefs.edit().putString(KEY_CURRENT_USERNAME, value).apply()
             _currentUserIdFlow.value = value
-            _lockPatternFlow.value = lockPattern
+            _lockPatternFlow.value = secretVault.getLockPattern(
+                scopedKey = userScopedKey(KEY_LOCK_PATTERN, value),
+                defaultPattern = DEFAULT_PATTERN
+            )
+            _eggEnergyFlow.value = readEggEnergyLocked(value)
         }
 
     val currentUserId: String
@@ -223,23 +339,6 @@ class SecurePrefs private constructor(
     var nickname: String
         get() = sessionPrefs.getString(KEY_NICKNAME, "") ?: ""
         set(value) = sessionPrefs.edit().putString(KEY_NICKNAME, value).apply()
-
-    private val _lockPatternFlow = MutableStateFlow(
-        run {
-            val user = sessionPrefs.getString(KEY_CURRENT_USERNAME, "") ?: ""
-            val key = userScopedKey(KEY_LOCK_PATTERN, user)
-            sessionPrefs.getString(key, DEFAULT_PATTERN) ?: DEFAULT_PATTERN
-        }
-    )
-    val lockPatternFlow: StateFlow<String> = _lockPatternFlow.asStateFlow()
-
-    var lockPattern: String
-        get() = sessionPrefs.getString(userScopedKey(KEY_LOCK_PATTERN, username), DEFAULT_PATTERN)
-            ?: DEFAULT_PATTERN
-        set(value) {
-            sessionPrefs.edit().putString(userScopedKey(KEY_LOCK_PATTERN, username), value).apply()
-            _lockPatternFlow.value = value
-        }
 
     var lockVersion: Int
         get() = sessionPrefs.getInt(userScopedKey(KEY_LOCK_VERSION, username), 1)
@@ -267,8 +366,11 @@ class SecurePrefs private constructor(
         set(value) = sessionPrefs.edit().putString(userScopedKey(KEY_GLOBAL_VIDEO_QUALITY, username), value).apply()
 
     var eggEnergy: Int
-        get() = sessionPrefs.getInt(userScopedKey(KEY_EGG_ENERGY, username), 0)
-        set(value) = sessionPrefs.edit().putInt(userScopedKey(KEY_EGG_ENERGY, username), value).apply()
+        get() = readEggEnergyLocked(username)
+        set(value) {
+            sessionPrefs.edit().putInt(userScopedKey(KEY_EGG_ENERGY, username), value).apply()
+            _eggEnergyFlow.value = value
+        }
 
     var stickerInventory: String
         get() = sessionPrefs.getString(userScopedKey(KEY_STICKER_INVENTORY, username), "") ?: ""
@@ -277,11 +379,6 @@ class SecurePrefs private constructor(
     var canvasInventory: String
         get() = sessionPrefs.getString(userScopedKey(KEY_CANVAS_INVENTORY, username), "") ?: ""
         set(value) = sessionPrefs.edit().putString(userScopedKey(KEY_CANVAS_INVENTORY, username), value).apply()
-
-    private val _stickerConfigCacheFlow = MutableStateFlow(
-        sessionPrefs.getString(KEY_STICKER_CONFIG_CACHE, "") ?: ""
-    )
-    val stickerConfigCacheFlow: StateFlow<String> = _stickerConfigCacheFlow.asStateFlow()
 
     var stickerConfigCache: String
         get() = sessionPrefs.getString(KEY_STICKER_CONFIG_CACHE, "") ?: ""
@@ -307,36 +404,30 @@ class SecurePrefs private constructor(
     // 会话锚点与分区清理操作
     // ==========================================
 
-    /**
-     * 更新当前已认证会话归属锚点，供 401 重登及换号/切服检测比对。
-     */
     fun updateSessionAnchor(serverId: String?, username: String) {
         sessionPrefs.edit()
             .putString(KEY_ACTIVE_SERVER_ID, serverId)
             .putString(KEY_CACHED_ANCHOR_SERVER_ID, serverId)
             .putString(KEY_CACHED_ANCHOR_USERNAME, username)
-            .commit()
+            .apply()
     }
 
-    /**
-     * 判断本地是否仍保有 401 超时重登前的上一任会话锚点。
-     */
     fun hasCachedSessionAnchor(): Boolean = !cachedAnchorUsername.isNullOrBlank()
 
-    /**
-     * 仅清除失效鉴权令牌，保留服务器锚点、用户名与未同步本地数据以等待同账号重登恢复。
-     */
     fun clearAuthTokenOnly() {
-        sessionPrefs.edit().remove(KEY_TOKEN).commit()
+        secretVault.clearTokenOnly()
     }
 
     /**
-     * 整文件同步清空 L3 会话分区，同时刷新内存观察流；绝对不触碰 L1 设备区。
+     * 同步清空 L3 业务明文区与敏感加密区，并重置内存态流；绝不触碰 L1 设备区。
      */
     fun clearSessionPrefs() {
         sessionPrefs.edit().clear().commit()
+        secretVault.clearAllSecrets(syncCommit = true)
+        usernameCache = ""
         _currentUserIdFlow.value = ""
         _lockPatternFlow.value = DEFAULT_PATTERN
+        _eggEnergyFlow.value = 0
         _stickerConfigCacheFlow.value = ""
     }
 
@@ -349,31 +440,31 @@ class SecurePrefs private constructor(
             .remove(KEY_INTRANET_URL)
             .remove(KEY_EXTRANET_URL)
             .commit()
+        serverUrlCache = null
         _serverUrlFlow.value = null
     }
 
-    /**
-     * 向后兼容默认清理入口：仅清理 L3 会话区。
-     */
     fun clear() {
         clearSessionPrefs()
     }
 
-    /**
-     * 暴露当前 L1 分区的全部键名，供单元测试与存储守卫门禁校验。
-     */
     fun devicePrefKeys(): Set<String> = devicePrefs.all.keys.toSet()
+
+    fun sessionPlainPrefKeys(): Set<String> = sessionPrefs.all.keys.toSet()
+
+    private fun readEggEnergyLocked(user: String): Int =
+        sessionPrefs.getInt(userScopedKey(KEY_EGG_ENERGY, user), 0)
 
     private fun userScopedKey(prefix: String, user: String): String =
         if (user.isBlank()) prefix else "${prefix}_$user"
 
-    private fun putDeviceString(key: String, value: String?, syncCommit: Boolean) {
+    private fun putDeviceString(key: String, value: String?) {
         require(key in DEVICE_PREFS_ALLOWED_KEYS) {
             "禁止向 L1 设备级白名单外写入键: $key"
         }
         val editor = devicePrefs.edit()
         if (value == null) editor.remove(key) else editor.putString(key, value)
-        if (syncCommit) editor.commit() else editor.apply()
+        editor.apply()
     }
 
     private fun putDeviceBoolean(key: String, value: Boolean) {
@@ -381,113 +472,5 @@ class SecurePrefs private constructor(
             "禁止向 L1 设备级白名单外写入键: $key"
         }
         devicePrefs.edit().putBoolean(key, value).apply()
-    }
-
-    /**
-     * 从旧版单文件 `dinoroar_secure_prefs` 执行一次性、幂等且无损的分区迁移。
-     */
-    private fun migrateFromLegacyIfNeeded(legacyPrefs: SharedPreferences?) {
-        if (devicePrefs.getInt(KEY_MIGRATION_VERSION, 0) >= CURRENT_PREFS_MIGRATION_VERSION) {
-            return
-        }
-
-        val legacyAll = legacyPrefs?.all.orEmpty()
-        val deviceEditor = devicePrefs.edit()
-        if (legacyAll.isNotEmpty()) {
-            val activeUser = (legacyAll[KEY_CURRENT_USERNAME] as? String).orEmpty()
-
-            if (!devicePrefs.contains(KEY_SERVER_URL)) {
-                pickLegacyString(legacyAll, KEY_SERVER_URL, activeUser)?.let {
-                    deviceEditor.putString(KEY_SERVER_URL, it)
-                }
-            }
-            if (!devicePrefs.contains(KEY_INTRANET_URL)) {
-                pickLegacyString(legacyAll, KEY_INTRANET_URL, activeUser)?.let {
-                    deviceEditor.putString(KEY_INTRANET_URL, it)
-                }
-            }
-            if (!devicePrefs.contains(KEY_EXTRANET_URL)) {
-                pickLegacyString(legacyAll, KEY_EXTRANET_URL, activeUser)?.let {
-                    deviceEditor.putString(KEY_EXTRANET_URL, it)
-                }
-            }
-            if (!devicePrefs.contains(KEY_IS_STT_ENABLED)) {
-                pickLegacyBoolean(legacyAll, KEY_IS_STT_ENABLED, activeUser)?.let {
-                    deviceEditor.putBoolean(KEY_IS_STT_ENABLED, it)
-                }
-            }
-            if (!devicePrefs.contains(KEY_SELECTED_STT_ENGINE)) {
-                pickLegacyString(legacyAll, KEY_SELECTED_STT_ENGINE, activeUser)?.let {
-                    deviceEditor.putString(KEY_SELECTED_STT_ENGINE, it)
-                }
-            }
-
-            val sessionEditor = sessionPrefs.edit()
-            legacyAll.forEach { (key, value) ->
-                if (isLegacyDeviceKey(key) || sessionPrefs.contains(key)) return@forEach
-                putGenericPrefValue(sessionEditor, key, value)
-            }
-            if (
-                activeUser.isNotBlank() &&
-                !sessionPrefs.contains(KEY_CACHED_ANCHOR_USERNAME) &&
-                !legacyAll.containsKey(KEY_CACHED_ANCHOR_USERNAME)
-            ) {
-                sessionEditor.putString(KEY_CACHED_ANCHOR_USERNAME, activeUser)
-            }
-            sessionEditor.commit()
-        }
-
-        deviceEditor.putInt(KEY_MIGRATION_VERSION, CURRENT_PREFS_MIGRATION_VERSION).commit()
-        legacyPrefs?.edit()?.clear()?.commit()
-    }
-
-    private fun isLegacyDeviceKey(key: String): Boolean {
-        return LEGACY_DEVICE_PREFIXES.any { prefix ->
-            key == prefix || key.startsWith("${prefix}_")
-        }
-    }
-
-    private fun pickLegacyString(
-        legacyAll: Map<String, *>,
-        prefix: String,
-        activeUser: String
-    ): String? {
-        if (activeUser.isNotBlank()) {
-            val userSpecific = (legacyAll["${prefix}_$activeUser"] as? String)?.takeIf { it.isNotBlank() }
-            if (userSpecific != null) return userSpecific
-        }
-        val plain = (legacyAll[prefix] as? String)?.takeIf { it.isNotBlank() }
-        if (plain != null) return plain
-        return legacyAll.entries
-            .firstOrNull { (key, value) ->
-                key.startsWith("${prefix}_") && value is String && value.isNotBlank()
-            }
-            ?.value as? String
-    }
-
-    private fun pickLegacyBoolean(
-        legacyAll: Map<String, *>,
-        prefix: String,
-        activeUser: String
-    ): Boolean? {
-        if (activeUser.isNotBlank()) {
-            (legacyAll["${prefix}_$activeUser"] as? Boolean)?.let { return it }
-        }
-        (legacyAll[prefix] as? Boolean)?.let { return it }
-        return legacyAll.entries
-            .firstOrNull { (key, value) -> key.startsWith("${prefix}_") && value is Boolean }
-            ?.value as? Boolean
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun putGenericPrefValue(editor: SharedPreferences.Editor, key: String, value: Any?) {
-        when (value) {
-            is String -> editor.putString(key, value)
-            is Boolean -> editor.putBoolean(key, value)
-            is Int -> editor.putInt(key, value)
-            is Long -> editor.putLong(key, value)
-            is Float -> editor.putFloat(key, value)
-            is Set<*> -> editor.putStringSet(key, value as Set<String>)
-        }
     }
 }
