@@ -69,6 +69,7 @@ backup_*.py
 # scripts 目录保护：默认忽略所有运维与部署脚本，仅允许客户端打包构建脚本
 scripts/*
 !scripts/build_apk.bat
+scripts/animated_sticker_toolkit/bin/
 
 # Docker 多环境与服务器私有 Compose 配置 (仅保留基础模板 docker-compose.yml 与玩客云参考模板)
 docker-compose.*.yml

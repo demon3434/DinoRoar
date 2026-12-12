@@ -67,7 +67,7 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
    │         切掉风雪/爆散星火外圈孤立飞屑，完成后补一次 crop_union_bbox(pad=0)
    ▼ 7. 按类别目标分辨率策略缩放 (compute_size_for_kind, 2K 平板 512px 封顶)
    │
-   ▼ 8. 若本次缩放采用非最近邻算法 (如 LANCZOS) ──▶ 兜底再执行一次联合裁切 (pad=0)
+   ▼ 8. 若本次缩放采用非最近邻算法 (如 LANCZOS / xBR 4×) ──▶ 兜底再执行一次联合裁切 (pad=0)
    │
    ▼ 9. 按类别自适应封顶帧率 + 质量参数编码 Animated WebP / 静态透明 WebP
 ```
@@ -96,11 +96,13 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
 
 | 类别 (`kind`) | 典型内容（《仙剑一/二》对照） | 分辨率缩放策略 (`compute_size_for_kind`) | 重采样算法 | 帧率封顶 (`resolve_effective_fps`) | 编码格式与质量 | 最大帧数 | 阴影帧过滤 / 去黑底默认 | 对齐策略推荐 (`align_mode`) |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`pixel`** | 大地图行走 4 向精灵（李逍遥、王小虎、苏媚步行） | 长边 `<140px` 整数放大至 `400–520px`；`140–260px` 至多 `2×`；`>512px` 封顶 512px | 小图 **`NEAREST`**（锐利像素风）；大图 `LANCZOS` | `≤2f→2`，`3f→4`，`≥4f→5 FPS` | `<140px` **无损 WebP**；其余有损 `q=85` | `28` | 不滤阴影 / 不去黑底 | `center`（异尺寸步行建议 `bottom_center`） |
-| **`combat`** | 战斗挥砍动作、Boss 与小怪（妖魔/召唤兽） | 长边 `<140px` 整数放大 `2×–4×` 至 `≤512px`；`140–259px` 至多 `2×`；`>512px` 封顶 | `<140px` `NEAREST`；`≥140px` `LANCZOS` | `≤2f→2`，`≤4f→4`，`≤8f→5`，`>8f→6 FPS` | `<140px` **无损 WebP**；其余有损 `q=85` | `28` | **默认滤除阴影帧**（极暗色怪物可显式关闭） | `bottom_center` 或 `center` |
+| **`pixel`** | 大地图行走 4 向精灵（李逍遥、王小虎、苏媚步行） | 长边 `<140px` 放大至 `400–520px`；`140–260px` 至多 `2×`；`>512px` 封顶 512px | **`<140px` `RealESRGAN-anime`**；其余 `LANCZOS` | `≤2f→2`，`3f→4`，`≥4f→5 FPS` | 有损 `q=85` | `28` | 不滤阴影 / 不去黑底 | `center`（异尺寸步行建议 `bottom_center`） |
+| **`combat`** | 战斗挥砍动作、Boss 与小怪（妖魔/召唤兽） | 长边 `<140px` 放大 `2×–4×` 至 `≤512px`；`140–259px` 至多 `2×`；`>512px` 封顶 | **`<140px` `RealESRGAN-anime`**；其余 `LANCZOS` | `≤2f→2`，`≤4f→4`，`≤8f→5`，`>8f→6 FPS` | 有损 `q=85` | `28` | **默认滤除阴影帧**（极暗色怪物可显式关闭） | `bottom_center` 或 `center` |
 | **`magic`** | 发光法术、剑气、全屏/局部阵法特效 | 裁切后 `>512px` 封顶 `512px`；`<220px` 至多 `2×` 放大至 `≤440px` | **`LANCZOS`** | 按配置（`1–30 FPS`，常用 `10–14`） | 有损 WebP `q=80, method=2` | **`20`** | 不滤阴影 / 叠加光效开 **`remove_black_glow`** | `center` |
 | **`portrait`** | 角色对话静态立绘与表情差分 | `2×` 放大，长边封顶 `512px` | **`LANCZOS`** | 固定 `1 FPS`（单帧静态透明 WebP） | 有损 WebP `q=90, method=3` | `1` | 均关闭 | `center` |
 
+> **低分老游戏精灵 `RealESRGAN-anime`（+ 色度保真）超分说明**：当 `pixel` 或 `combat` 类别贴纸裁切后长边 `< 140px`（需 `3×~5×` 放大）时，[`sprite_upscaler.py`](../scripts/animated_sticker_toolkit/sprite_upscaler.py) 默认启用 `realesrgan_anime` 分支：对前景 RGB 执行透明区外推防黑边、调用 `realesrgan-ncnn-vulkan`（`realesrgan-x4plus-anime`）批量目录推理、在 YCbCr 空间贴合原图色度防止肤色偏红偏深，并对 Alpha 通道执行 `xBR` + `0.65px` 抗锯齿平滑；同时保留已屏蔽的 `xbr` 分支代码，若缺失本地可执行文件或科学计算库则按 `realesrgan_anime → xbr → LANCZOS` 自动降级。
+>
 > **与后台在线多帧合成器的一致性**：Web 管理端「新增贴纸 → 多帧合成动图」对应的后端服务 [`animated_builder.py`](../backend/app/services/stickers/animated_builder.py)（`build_animated_webp` / `crop_frames_union_bbox`）已同步对齐本规范：默认 `auto_crop=True`、`pad=0`，同样遵循“先去黑底 → 画布对齐 → Alpha 联合包围盒裁切 → 缩放 → 非最近邻缩放后兜底再裁切”的顺序。
 
 ---
