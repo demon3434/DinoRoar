@@ -126,7 +126,11 @@ async def import_canvases_confirm(
             selected_series_names=payload.selected_series_names,
             conflict_resolution=payload.conflict_resolution,
             selected_sets_map=payload.selected_sets_map,
-            db=db
+            db=db,
+            target_collection_id=payload.target_collection_id,
+            new_collection_name=payload.new_collection_name,
+            new_collection_description=payload.new_collection_description,
+            use_pack_collections=payload.use_pack_collections,
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

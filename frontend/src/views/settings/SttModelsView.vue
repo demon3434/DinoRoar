@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { Trash2 } from 'lucide-vue-next'
 import type { AdminSttModelItem, EngineTypeOption } from '@/api/sttModels'
 import {
   clearAdminSttModelCache,
@@ -226,7 +227,10 @@ onUnmounted(() => {
           <button v-if="m.available_on_server" type="button" class="btn-sm btn-sm-warning" @click="handleClearCache(m)">
             🧹 清缓存
           </button>
-          <button type="button" class="btn-sm btn-sm-danger" @click="handleDeleteModel(m)">🗑️ 删除</button>
+          <button type="button" class="btn-sm btn-sm-danger" @click="handleDeleteModel(m)">
+            <Trash2 :size="14" :stroke-width="2.2" aria-hidden="true" />
+            <span>删除</span>
+          </button>
         </div>
       </div>
     </div>

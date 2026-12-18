@@ -7,11 +7,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
-        LogEntity::class, AttachmentEntity::class, PersonEntity::class, LogPersonCrossRef::class, 
-        PersonCategoryEntity::class, DinoConfigEntity::class, StickerSeriesEntity::class, StickerEntity::class,
+        LogEntity::class, AttachmentEntity::class, PersonEntity::class, LogPersonCrossRef::class,
+        PersonCategoryEntity::class, DinoConfigEntity::class, AssetCollectionEntity::class,
+        StickerSeriesEntity::class, StickerEntity::class,
         CanvasSeriesEntity::class, CanvasSetEntity::class, CanvasInstanceEntity::class, LogCanvasEntity::class
     ],
-    version = 17,
+    version = 19,
     exportSchema = false
 )
 abstract class DinoDatabase : RoomDatabase() {
@@ -20,6 +21,7 @@ abstract class DinoDatabase : RoomDatabase() {
     abstract fun personDao(): PersonDao
     abstract fun logPersonDao(): LogPersonDao
     abstract fun dinoConfigDao(): DinoConfigDao
+    abstract fun assetCollectionDao(): AssetCollectionDao
     abstract fun stickerDao(): StickerDao
     abstract fun stickerSeriesDao(): StickerSeriesDao
     abstract fun canvasSeriesDao(): CanvasSeriesDao
@@ -28,6 +30,37 @@ abstract class DinoDatabase : RoomDatabase() {
     abstract fun logCanvasDao(): LogCanvasDao
 
     companion object {
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `asset_collections` (
+                        `id` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT,
+                        `coverImageUrl` TEXT,
+                        `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                        `isActive` INTEGER NOT NULL DEFAULT 1,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `stickerSeriesCount` INTEGER NOT NULL DEFAULT 0,
+                        `stickerCount` INTEGER NOT NULL DEFAULT 0,
+                        `canvasSeriesCount` INTEGER NOT NULL DEFAULT 0,
+                        `canvasSetCount` INTEGER NOT NULL DEFAULT 0,
+                        `hasActivePromo` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY(`id`)
+                    )
+                """)
+                db.execSQL("ALTER TABLE `sticker_series` ADD COLUMN `collection_id` INTEGER")
+                db.execSQL("ALTER TABLE `canvas_series` ADD COLUMN `collection_id` INTEGER")
+            }
+        }
+
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `log_canvases` ADD COLUMN `canvas_image_url` TEXT")
+            }
+        }
+
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `logs` ADD COLUMN `serverId` INTEGER NOT NULL DEFAULT 0")

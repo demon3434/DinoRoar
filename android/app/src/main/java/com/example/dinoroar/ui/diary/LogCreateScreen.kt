@@ -45,6 +45,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dinoroar.PersonSelectorState
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.ActivityStateTracker
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
@@ -81,7 +82,7 @@ fun LogCreateScreen(
     val sessionUuid = remember { editingLogUuid ?: "TEMP_DRAFT_KEY" }
 
     val viewModel: LogCreateViewModel = viewModel(
-        factory = remember(repository, syncManager, audioRecorder, mediaCompressor, securePrefs, apiService) {
+        factory = remember(repository, syncManager, audioRecorder, mediaCompressor, securePrefs, System.identityHashCode(apiService)) {
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -100,6 +101,10 @@ fun LogCreateScreen(
 
     val serverBaseUrl by viewModel.serverBaseUrl.collectAsStateWithLifecycle()
     val stickerCacheMap by viewModel.stickerCacheMap.collectAsStateWithLifecycle()
+    val boostStore = remember(securePrefs) { EnergyBoostCacheStore(securePrefs) }
+    val activeBoostSummary by boostStore.summaryFlow.collectAsStateWithLifecycle(
+        initialValue = boostStore.readCachedSummary()
+    )
 
     var showMoodSelectScreen by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
@@ -137,7 +142,7 @@ fun LogCreateScreen(
                     if (skipSync) {
                         "🎈 秘密已悄悄藏进小树洞啦！\n⚠️ 注意：这仅仅保存在手机临时缓存里，如果清理手机垃圾缓存，秘密会丢失哦，记得及时【存入秘密基地】妥善同步！"
                     } else {
-                        "✨ 秘密正在传送至秘密基地，小恐龙会在后台帮你安全存盘哦～"
+                        msg ?: "✨ 秘密正在传送至秘密基地，小恐龙会在后台帮你安全存盘哦～"
                     },
                     Toast.LENGTH_LONG
                 ).show()
@@ -166,8 +171,11 @@ fun LogCreateScreen(
         onRecordingStarted = { isRecording = true }
     )
 
-    // 进入写日记页静默预申请录音权限（仅申请权限，不触发自动录音）
+    // 进入写日记页静默预申请录音权限（仅申请权限，不触发自动录音），并刷新加倍活动缓存
     LaunchedEffect(Unit) {
+        if (editingLogUuid == null) {
+            boostStore.refreshFromServerQuietly(apiService)
+        }
         sttCoordinator.prepareForEditor()
         if (!hasPreRequestedAudioPermissionInSession && sttCoordinator.uiState.value.isFeatureEnabled) {
             val hasAudioPerm = ContextCompat.checkSelfPermission(
@@ -216,7 +224,10 @@ fun LogCreateScreen(
         initialAttachments = viewModel.initialAttachments,
         isCompressing = viewModel.isCompressing,
         showExitConfirmDialog = showExitConfirmDialog,
-        previewImageUri = previewImageUri
+        previewImageUri = previewImageUri,
+        hideMainVoiceIsland = showCreatePersonDialog,
+        isEditMode = viewModel.isEditMode,
+        activeBoostSummary = activeBoostSummary
     )
 
     val callbacks = LogCreateCallbacks(
@@ -246,6 +257,9 @@ fun LogCreateScreen(
             val currentIds = viewModel.stickers.map { it.dinoId }
             val intent = Intent(context, StickerPickerActivity::class.java).apply {
                 putStringArrayListExtra("already_used_sticker_ids", ArrayList(currentIds))
+                viewModel.canvasCollectionId?.let { cid ->
+                    putExtra("current_canvas_collection_id", cid)
+                }
             }
             launchers.stickerPickerLauncher.launch(intent)
         },

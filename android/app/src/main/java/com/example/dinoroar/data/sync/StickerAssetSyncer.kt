@@ -30,12 +30,13 @@ class StickerAssetSyncer @Inject constructor(
     suspend fun syncStickerConfigDown() = withContext(Dispatchers.IO) {
         val sessionToken = syncSessionGate.captureToken()
         try {
-            val seriesListDto = apiService.getStickersConfig()
+            val seriesListDto = apiService.getStickersConfig(includeOwnedInactive = true)
             syncSessionGate.ensureValid(sessionToken)
 
             val seriesEntities = seriesListDto.map { sDto ->
                 StickerSeriesEntity(
                     id = sDto.id,
+                    collectionId = sDto.collection_id,
                     name = sDto.name,
                     sortOrder = sDto.sort_order,
                     isActive = sDto.is_active,
@@ -68,9 +69,14 @@ class StickerAssetSyncer @Inject constructor(
                 stickerDao.insertOrUpdateAll(stickerEntities)
             }
 
+            val renderDtos = runCatching { apiService.getStickerRenderMap() }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.map { it.toConfigDto() }
+                ?: flatDtos
             syncSessionGate.ensureValid(sessionToken)
-            StickerConfigCache.set(flatDtos)
-            val cacheStr = stickerEntities.joinToString(",") { "${it.id}:${it.imageUrl}" }
+            StickerConfigCache.set(renderDtos)
+            val cacheStr = renderDtos.joinToString(",") { "${it.id}:${it.image_url}" }
             securePrefs.stickerConfigCache = cacheStr
         } catch (e: Exception) {
             if (e is CancellationException) throw e

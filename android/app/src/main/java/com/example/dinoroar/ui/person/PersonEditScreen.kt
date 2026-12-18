@@ -5,12 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,11 +55,16 @@ import com.example.dinoroar.CategorySelectorState
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.sync.SyncManager
+import com.example.dinoroar.ui.common.voice.DinoVoiceIslandOverlay
+import com.example.dinoroar.ui.common.voice.VoiceInputController
+import com.example.dinoroar.ui.common.voice.VoiceTargetSpec
+import com.example.dinoroar.ui.common.voice.mergeFormVoiceText
 import com.example.dinoroar.ui.person.components.PersonActionConfirmDialog
 import com.example.dinoroar.ui.person.components.PersonColorDotSelector
 import com.example.dinoroar.ui.person.components.PersonNameAbbrevFields
 import com.example.dinoroar.ui.person.components.PersonRelationField
 import com.example.dinoroar.utils.DateUtils
+import com.example.dinoroar.utils.PinyinUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -89,6 +98,29 @@ fun PersonEditScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var hasLoadedInitial by rememberSaveable { mutableStateOf(false) }
 
+    val latestPersonName by rememberUpdatedState(personName)
+    val latestPersonRelation by rememberUpdatedState(personRelation)
+    val voiceController = remember {
+        VoiceInputController(
+            targets = listOf(
+                VoiceTargetSpec("NAME", "姓名"),
+                VoiceTargetSpec("RELATION", "关系")
+            ),
+            initialTargetKey = "NAME"
+        ) { targetKey, recognized ->
+            when (targetKey) {
+                "NAME" -> {
+                    val nextName = mergeFormVoiceText(latestPersonName, recognized)
+                    personName = nextName
+                    personAbbrev = PinyinUtils.getAbbreviation(nextName)
+                }
+                "RELATION" -> {
+                    personRelation = mergeFormVoiceText(latestPersonRelation, recognized)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(personUuid, defaultCategoryUuid) {
         if (!hasLoadedInitial) {
             if (personUuid != "NEW") {
@@ -116,32 +148,36 @@ fun PersonEditScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (isNewMode) "新增关系人" else if (isTemp) "🌟 临时路人转正" else "编辑人物属性",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = if (isNewMode) "新增关系人" else if (isTemp) "🌟 临时路人转正" else "编辑人物属性",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = modifier
-                .padding(innerPadding)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
             if (isTemp) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -173,7 +209,8 @@ fun PersonEditScreen(
                         onNameChange = { personName = it },
                         onAbbrevChange = { personAbbrev = it },
                         abbrevLabel = "拼音首字母缩写",
-                        spacing = 14.dp
+                        spacing = 14.dp,
+                        onNameFocusChanged = { voiceController.onFieldFocusChanged("NAME", it) }
                     )
                 }
             }
@@ -192,7 +229,8 @@ fun PersonEditScreen(
                         labelText = "关系描述",
                         placeholderText = "例如: 爸爸, 英语老师, 同桌",
                         suggestionTitle = "常用快捷推荐:",
-                        highlightSelected = true
+                        highlightSelected = true,
+                        onRelationFocusChanged = { voiceController.onFieldFocusChanged("RELATION", it) }
                     )
                 }
             }
@@ -385,7 +423,15 @@ fun PersonEditScreen(
                     Text(if (isTemp) "转正并保存" else "保存", fontWeight = FontWeight.Bold)
                 }
             }
+
+            Spacer(modifier = Modifier.height(84.dp))
         }
+        }
+
+        DinoVoiceIslandOverlay(
+            controller = voiceController,
+            visible = !showDeleteConfirm
+        )
     }
 
     if (showDeleteConfirm) {

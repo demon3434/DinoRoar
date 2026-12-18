@@ -11,6 +11,7 @@ const props = withDefaults(
     placeholderIcon?: string
     placeholderText?: string
     dropzoneHeight?: string
+    stageMaxWidth?: string
     inputClass?: string
     showZoomControls?: boolean
     cropToolbarLabel?: string
@@ -26,6 +27,7 @@ const props = withDefaults(
     placeholderIcon: '🖼️',
     placeholderText: '拖拽/粘贴图片或点击上方选择文件',
     dropzoneHeight: '300px',
+    stageMaxWidth: '100%',
     inputClass: 'form-control',
     showZoomControls: false,
     cropToolbarLabel: '',
@@ -133,7 +135,11 @@ defineExpose({
           'has-media': hasPlaceholder && Boolean(existingImageUrl),
           'clickable-stage': hasPlaceholder
         }"
-        :style="{ height: dropzoneHeight }"
+        :style="{
+          height: dropzoneHeight,
+          maxWidth: stageMaxWidth,
+          margin: stageMaxWidth && stageMaxWidth !== '100%' ? '0 auto' : undefined
+        }"
         @dragover="handleDragOver"
         @drop="handleDrop"
         @click="hasPlaceholder ? fileInputRef?.click() : null"

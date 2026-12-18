@@ -20,26 +20,22 @@ let stickerNameMap = {};
 
 async function fetchStickersConfig() {
     try {
-        const res = await fetch('/api/stickers/config', {
+        const res = await fetch('/api/stickers/render-map', {
             headers: { 'Authorization': 'Bearer ' + token }
         });
         if (res.ok) {
-            const seriesList = await res.json();
-            seriesList.forEach(series => {
-                if (series.stickers) {
-                    series.stickers.forEach(st => {
-                        let url = st.image_url;
-                        if (url && !url.startsWith('/') && !url.startsWith('http')) {
-                            url = '/static/images/dinosaurs/' + url;
-                        }
-                        stickerImgMap[st.id] = url;
-                        stickerNameMap[st.id] = st.name;
-                    });
+            const stickerList = await res.json();
+            (stickerList || []).forEach(st => {
+                let url = st.image_url;
+                if (url && !url.startsWith('/') && !url.startsWith('http')) {
+                    url = '/static/images/dinosaurs/' + url;
                 }
+                stickerImgMap[st.id] = url;
+                stickerNameMap[st.id] = st.name;
             });
         }
     } catch (e) {
-        console.warn("Failed to fetch stickers config:", e);
+        console.warn("Failed to fetch stickers render map:", e);
     }
 }
 

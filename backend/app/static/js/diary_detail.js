@@ -105,25 +105,21 @@ async function fetchPersons() {
 
 async function fetchStickersConfig() {
     try {
-        const res = await fetch('/api/stickers/config', {
+        const res = await fetch('/api/stickers/render-map', {
             headers: { 'Authorization': 'Bearer ' + token }
         });
         if (res.ok) {
-            const seriesList = await res.json();
-            seriesList.forEach(series => {
-                if (series.stickers) {
-                    series.stickers.forEach(st => {
-                        let url = st.image_url;
-                        if (url && !url.startsWith('/') && !url.startsWith('http')) {
-                            url = '/static/images/dinosaurs/' + url;
-                        }
-                        stickerImgMap[st.id] = url;
-                    });
+            const stickerList = await res.json();
+            (stickerList || []).forEach(st => {
+                let url = st.image_url;
+                if (url && !url.startsWith('/') && !url.startsWith('http')) {
+                    url = '/static/images/dinosaurs/' + url;
                 }
+                stickerImgMap[st.id] = url;
             });
         }
     } catch (e) {
-        console.warn("Failed to fetch stickers config:", e);
+        console.warn("Failed to fetch stickers render map:", e);
     }
 }
 
@@ -234,9 +230,9 @@ function renderLogDetail(log) {
         .map(line => `<p style="text-indent: 2em; line-height: 1.6; margin-bottom: 12px; font-size: 0.95rem; white-space: pre-wrap;">${line}</p>`)
         .join('');
         
-    // Generate stickers HTML
+    // Generate stickers & canvas HTML
     let stickersHtml = '';
-    if (stickersList.length > 0) {
+    if (stickersList.length > 0 || (log.canvas_instance_id && log.canvas_instance_id > 0)) {
         const aspectStr = log.canvas_aspect_ratio || "2:1";
         const parts = aspectStr.split(":");
         const wPart = parseFloat(parts[0]) || 2;

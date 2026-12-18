@@ -98,7 +98,11 @@ async def confirm_import_stickers(
             temp_token=payload.temp_token,
             selected_series_names=payload.selected_series_names,
             conflict_resolution=payload.conflict_resolution,
-            db=db
+            db=db,
+            target_collection_id=payload.target_collection_id,
+            new_collection_name=payload.new_collection_name,
+            new_collection_description=payload.new_collection_description,
+            use_pack_collections=payload.use_pack_collections,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

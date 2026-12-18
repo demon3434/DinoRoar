@@ -324,6 +324,7 @@ fun SettingsScreen(
                             securePrefs = securePrefs,
                             nsdHelper = nsdHelper,
                             connectionManager = connectionManager,
+                            networkRouteManager = networkRouteManager,
                             repository = repository,
                             coroutineScope = coroutineScope,
                             textPrimary = textPrimary,

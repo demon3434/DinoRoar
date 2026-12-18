@@ -87,20 +87,24 @@ app = FastAPI(
 
 # Register Routers
 from .routers import (
-    auth, logs, attachments, admin_users,
+    auth, logs, attachments, admin_users, admin_dashboard,
     pages, persons, categories, dino_config,
+    collections, admin_collections,
     stickers, admin_stickers_io, admin_stickers,
     stt, canvases, admin_canvases_io, admin_canvases,
-    shop, checkin, energy
+    shop, checkin, energy, energy_boosts
 )
 app.include_router(auth.router)
 app.include_router(logs.router)
 app.include_router(attachments.router)
 app.include_router(admin_users.router)
+app.include_router(admin_dashboard.router)
 app.include_router(pages.router)
 app.include_router(persons.router)
 app.include_router(categories.router)
 app.include_router(dino_config.router)
+app.include_router(collections.router)
+app.include_router(admin_collections.router)
 app.include_router(admin_stickers_io.router)
 app.include_router(admin_stickers.router)
 app.include_router(stickers.router)
@@ -111,6 +115,7 @@ app.include_router(canvases.router)
 app.include_router(shop.router)
 app.include_router(checkin.router)
 app.include_router(energy.router)
+app.include_router(energy_boosts.router)
 
 
 # Mount Static Files

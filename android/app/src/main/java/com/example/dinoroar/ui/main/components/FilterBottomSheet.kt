@@ -25,8 +25,10 @@ import com.example.dinoroar.data.local.DinoConfigEntity
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.voice.VoiceEnabledBottomSheetOverlay
+import com.example.dinoroar.ui.common.voice.rememberSingleFieldVoiceController
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FilterBottomSheet(
     onDismissRequest: () -> Unit,
@@ -57,24 +59,24 @@ fun FilterBottomSheet(
     val categoryGroupExpanded = remember { mutableStateMapOf<String?, Boolean>() }
     val yearGroupExpanded = remember { mutableStateMapOf<String, Boolean>() }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { it != SheetValue.Hidden }
-        ),
-        containerColor = darkBg,
-        contentColor = textPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(color = textSecondary.copy(alpha = 0.5f))
-        }
+    val personVoiceController = rememberSingleFieldVoiceController(
+        label = "搜索人物",
+        isSearchField = true
+    ) { recognized ->
+        personSearchQuery = recognized
+    }
+
+    VoiceEnabledBottomSheetOverlay(
+        visible = true,
+        onDismiss = onDismissRequest,
+        voiceController = personVoiceController,
+        containerColor = darkBg
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding()
+                .padding(bottom = 84.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {

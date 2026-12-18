@@ -4,9 +4,13 @@ Stickers service package exposing CRUD, inventory, import/export, and hierarchic
 
 from .crud import (
     get_nested_stickers_config,
+    get_stickers_render_map,
+    create_sticker_series,
+    create_sticker_record,
     sort_stickers,
     rename_sticker_series,
     toggle_sticker_series_active,
+    toggle_sticker_active,
     soft_delete_sticker,
     soft_delete_sticker_series,
     sort_sticker_series,
@@ -21,6 +25,7 @@ from .inventory import (
     update_user_inventory,
     exchange_sticker_transaction,
     update_user_sticker_inventory,
+    parse_owned_sticker_ids,
 )
 
 from .import_export import (
@@ -51,9 +56,13 @@ from .animated_builder import (
 
 __all__ = [
     "get_nested_stickers_config",
+    "get_stickers_render_map",
+    "create_sticker_series",
+    "create_sticker_record",
     "sort_stickers",
     "rename_sticker_series",
     "toggle_sticker_series_active",
+    "toggle_sticker_active",
     "soft_delete_sticker",
     "soft_delete_sticker_series",
     "sort_sticker_series",
@@ -64,6 +73,7 @@ __all__ = [
     "update_user_inventory",
     "exchange_sticker_transaction",
     "update_user_sticker_inventory",
+    "parse_owned_sticker_ids",
     "export_sticker_series_zip",
     "preview_import_zip",
     "confirm_import_stickers",

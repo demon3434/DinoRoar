@@ -232,12 +232,23 @@ interface DinoApiService {
         @Body payload: PersonCategorySyncPayload
     ): List<PersonCategoryResponse>
 
+    @GET("api/collections")
+    suspend fun getCollections(
+        @Query("asset_type") assetType: String? = null,
+        @Query("include_owned_inactive") includeOwnedInactive: Boolean? = null
+    ): List<AssetCollectionDto>
+
     @GET("api/stickers/inventory")
     suspend fun getStickerInventory(): StickerInventorySyncDto
 
 
     @GET("api/stickers/config")
-    suspend fun getStickersConfig(): List<StickerSeriesDto>
+    suspend fun getStickersConfig(
+        @Query("include_owned_inactive") includeOwnedInactive: Boolean? = null
+    ): List<StickerSeriesDto>
+
+    @GET("api/stickers/render-map")
+    suspend fun getStickerRenderMap(): List<StickerRenderItemDto>
 
     @POST("api/stickers/exchange")
     suspend fun exchangeSticker(
@@ -253,7 +264,9 @@ interface DinoApiService {
     ): CanvasSyncPayload
 
     @GET("api/canvases/config")
-    suspend fun getCanvasesConfig(): List<CanvasSeriesDto>
+    suspend fun getCanvasesConfig(
+        @Query("include_owned_inactive") includeOwnedInactive: Boolean? = null
+    ): List<CanvasSeriesDto>
 
     @POST("api/canvases/exchange")
     suspend fun exchangeCanvas(
@@ -262,6 +275,9 @@ interface DinoApiService {
 
     @GET("api/promotions/active-summary")
     suspend fun getActivePromotionsSummary(): List<PromotionSummaryDto>
+
+    @GET("api/energy-boosts/active-summary")
+    suspend fun getActiveEnergyBoostsSummary(): ActiveEnergyBoostSummaryResponse
 
     @GET("api/checkin/status")
     suspend fun getCheckInStatus(): CheckInStatusResponse
@@ -370,98 +386,3 @@ data class CheckMd5Response(
     val hit: Boolean,
     val attachment_uuid: String? = null
 )
-
-@Serializable
-data class StickerInventorySyncDto(
-    val sticker_inventory: String,
-    val egg_energy: Int
-)
-
-@Serializable
-data class StickerConfigDto(
-    val id: Int,
-    val series_id: Int? = null,
-    val name: String,
-    val image_url: String,
-    val description: String? = null,
-    val sort_order: Int,
-    val exchange_price: Int,
-    val original_price: Int? = null,
-    val is_on_sale: Boolean = false,
-    val is_active: Boolean = true,
-    val is_deleted: Boolean = false,
-    val created_at: String
-)
-
-@Serializable
-data class StickerSeriesDto(
-    val id: Int,
-    val name: String,
-    val sort_order: Int,
-    val is_active: Boolean = true,
-    val is_deleted: Boolean = false,
-    val created_at: String,
-    val stickers: List<StickerConfigDto> = emptyList()
-)
-
-@Serializable
-data class StickerExchangeRequest(
-    val sticker_id: Int
-)
-
-@Serializable
-data class CanvasInstanceDto(
-    val id: Int,
-    val canvas_set_id: Int,
-    @SerialName("aspect_ratio") val aspectRatio: String,
-    @SerialName("image_url") val imageUrl: String,
-    val width: Int = 1440,
-    val height: Int,
-    @SerialName("is_active") val isActive: Boolean = true,
-    @SerialName("is_deleted") val isDeleted: Boolean = false,
-    @SerialName("created_at") val createdAt: String
-)
-
-@Serializable
-data class CanvasSetDto(
-    val id: Int,
-    val series_id: Int? = null,
-    val name: String,
-    val description: String? = null,
-    val sort_order: Int,
-    val exchange_price: Int = 50,
-    val original_price: Int? = null,
-    val is_on_sale: Boolean = false,
-    val is_active: Boolean = true,
-    val is_deleted: Boolean = false,
-    val created_at: String,
-    val instances: List<CanvasInstanceDto> = emptyList()
-)
-
-@Serializable
-data class CanvasSeriesDto(
-    val id: Int,
-    val name: String,
-    val sort_order: Int,
-    val is_active: Boolean = true,
-    val is_deleted: Boolean = false,
-    val created_at: String,
-    val sets: List<CanvasSetDto> = emptyList()
-)
-
-@Serializable
-data class CanvasSyncPayload(
-    val canvas_inventory: String = "",
-    val egg_energy: Int
-)
-
-@Serializable
-data class CanvasExchangeRequest(
-    val canvas_set_id: Int
-)
-
-
-
-
-
-

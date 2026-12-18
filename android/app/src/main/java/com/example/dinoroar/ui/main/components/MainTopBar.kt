@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dinoroar.data.sync.SyncState
 import com.example.dinoroar.network.CheckInStatusResponse
+import com.example.dinoroar.network.normalizeServerUrl
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.main.MainTab
 
@@ -54,21 +55,30 @@ fun MainTopBar(
     onSyncClick: () -> Unit,
     isProbing: Boolean = false,
     probeMessage: String? = null,
+    isRouteReachable: Boolean? = null,
     onProbeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val appColors = LocalAppColors.current
     var isNetworkInfoExpanded by remember { mutableStateOf(false) }
 
-    val netState = remember(currentServerUrl, intranetUrl, extranetUrl) {
+    val normCurrent = remember(currentServerUrl) { normalizeServerUrl(currentServerUrl) }
+    val normIntra = remember(intranetUrl) { normalizeServerUrl(intranetUrl) }
+    val normExtra = remember(extranetUrl) { normalizeServerUrl(extranetUrl) }
+    val isOfflineUnreachable = isRouteReachable == false
+
+    val netState = remember(normCurrent, normIntra, normExtra, isOfflineUnreachable) {
         when {
-            currentServerUrl.isBlank() -> {
+            normCurrent.isBlank() -> {
                 NetworkLineState("未配置服务器", false, Icons.Default.CloudOff, Color.Gray)
             }
-            intranetUrl.isNotBlank() && currentServerUrl.startsWith(intranetUrl) -> {
+            isOfflineUnreachable -> {
+                NetworkLineState("服务器不可达 (离线)", false, Icons.Default.CloudOff, appColors.neonRed)
+            }
+            normIntra.isNotBlank() && (normCurrent == normIntra || normCurrent.startsWith(normIntra)) -> {
                 NetworkLineState("家庭局域网 (内网)", true, Icons.Default.Router, appColors.neonGreen)
             }
-            extranetUrl.isNotBlank() && currentServerUrl.startsWith(extranetUrl) -> {
+            normExtra.isNotBlank() && (normCurrent == normExtra || normCurrent.startsWith(normExtra)) -> {
                 NetworkLineState("云端服务线路 (外网)", false, Icons.Default.Public, appColors.neonBlue)
             }
             else -> {
@@ -181,7 +191,11 @@ fun MainTopBar(
                         if (!probeMessage.isNullOrBlank()) {
                             Text(
                                 text = "状态: $probeMessage",
-                                color = if (isProbing) appColors.neonAmber else appColors.neonGreen,
+                                color = when {
+                                    isProbing -> appColors.neonAmber
+                                    isOfflineUnreachable -> appColors.neonRed
+                                    else -> appColors.neonGreen
+                                },
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -193,18 +207,38 @@ fun MainTopBar(
                             fontFamily = FontFamily.Monospace,
                             lineHeight = 15.sp
                         )
-                        if (netState.isIntranet) {
+                        if (isOfflineUnreachable) {
+                            Text(
+                                text = "⚠️ 当前服务器不可达，离线数据已保存在本地，网络恢复后自动同步",
+                                color = appColors.neonRed.copy(alpha = 0.9f),
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "内网地址: ${normIntra.ifBlank { "未配置" }}",
+                                color = appColors.textSecondary,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        } else if (netState.isIntranet) {
                             Text(
                                 text = "✨ 正在享受局域网极速同步",
                                 color = appColors.neonGreen,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
-                        } else if (currentServerUrl.isNotBlank() && currentServerUrl == extranetUrl) {
+                        } else if (normCurrent.isNotBlank() && normCurrent == normExtra) {
                             Text(
                                 text = "☁️ 已切为外网云端兜底线路",
                                 color = appColors.neonBlue,
                                 fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "内网地址: ${normIntra.ifBlank { "未配置" }}",
+                                color = appColors.textSecondary,
+                                fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                         }
@@ -252,7 +286,7 @@ fun MainTopBar(
                         Icon(
                             imageVector = Icons.Default.Cloud,
                             contentDescription = "Sync",
-                            tint = appColors.neonAmber
+                            tint = if (isOfflineUnreachable) Color.Gray.copy(alpha = 0.7f) else appColors.neonAmber
                         )
                     }
                 }

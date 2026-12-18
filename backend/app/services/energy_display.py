@@ -181,6 +181,34 @@ def serialize_energy_transaction(
     created_str = tx.created_at.strftime("%Y-%m-%d %H:%M:%S") if tx.created_at else ""
     month_group = tx.created_at.strftime("%Y-%m") if tx.created_at else ""
 
+    base_amount = int(tx.base_amount) if tx.base_amount is not None else (int(tx.change_amount) if tx.change_amount > 0 else None)
+    boost_campaign_id = tx.boost_campaign_id
+    boost_multiplier = float(tx.boost_multiplier) if tx.boost_multiplier is not None else None
+    boost_campaign_name = None
+    bonus_amount = 0
+
+    if boost_multiplier is not None and boost_multiplier > 1.0 and base_amount is not None:
+        bonus_amount = max(0, int(tx.change_amount) - base_amount)
+        if tx.boost_campaign is not None:
+            boost_campaign_name = tx.boost_campaign.name
+        elif boost_campaign_id is not None:
+            camp = (
+                db.query(models.EnergyBoostCampaign.name)
+                .filter(models.EnergyBoostCampaign.id == boost_campaign_id)
+                .first()
+            )
+            boost_campaign_name = camp[0] if camp else "限时加倍活动"
+        else:
+            boost_campaign_name = "限时加倍活动"
+
+        detail = asset_display.get("detail_info") or {}
+        detail["base_amount"] = base_amount
+        detail["boost_campaign_id"] = boost_campaign_id
+        detail["boost_multiplier"] = boost_multiplier
+        detail["boost_campaign_name"] = boost_campaign_name
+        detail["bonus_amount"] = bonus_amount
+        asset_display["detail_info"] = detail
+
     dto = {
         "id": tx.id,
         "event_type_id": tx.event_type_id,
@@ -202,6 +230,11 @@ def serialize_energy_transaction(
         "direction": asset_display.get("direction", "EARN"),
         "detail_info": asset_display.get("detail_info"),
         "asset_display": asset_display,
+        "base_amount": base_amount,
+        "boost_campaign_id": boost_campaign_id,
+        "boost_multiplier": boost_multiplier,
+        "boost_campaign_name": boost_campaign_name,
+        "bonus_amount": bonus_amount,
     }
     if extra_fields:
         dto.update(extra_fields)

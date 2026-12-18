@@ -103,6 +103,7 @@ fun buildMainEntryProvider(
         LoginScreen(
             nsdHelper = deps.nsdHelper,
             connectionManager = deps.connectionManager,
+            networkRouteManager = deps.networkRouteManager,
             apiService = deps.apiService,
             securePrefs = deps.securePrefs,
             repository = deps.repository,

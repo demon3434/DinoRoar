@@ -3,6 +3,7 @@ package com.example.dinoroar.ui.diary
 import android.util.Log
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.AttachmentEntity
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.LogCanvasEntity
 import com.example.dinoroar.data.local.LogEntity
 import com.example.dinoroar.data.local.SecurePrefs
@@ -30,6 +31,7 @@ data class DiarySaveParams(
     val stickers: List<StickerInfo>,
     val canvasInstanceId: Int?,
     val canvasAspectRatio: String,
+    val canvasImageUrl: String? = null,
     val initialAttachments: List<AttachmentEntity>,
     val tempAttachments: List<TempAttachment>,
     val recordedFilesCount: Int,
@@ -40,7 +42,13 @@ data class DiarySaveParams(
  * 日记保存结果封装。
  */
 sealed class DiarySaveResult {
-    data class Success(val rewardedDinoId: Int?) : DiarySaveResult()
+    data class Success(
+        val rewardedDinoId: Int?,
+        val estimatedEnergy: Int = 0,
+        val boostBonusEnergy: Int = 0,
+        val boostMultiplier: Double? = null,
+        val boostCampaignName: String? = null
+    ) : DiarySaveResult()
     data class Failure(val message: String) : DiarySaveResult()
 }
 
@@ -89,9 +97,10 @@ class DiarySaveUseCase(
             val stickersStr = serializeStickers(params.stickers)
             val finalContent = cleanedContent + (if (stickersStr.isNotEmpty()) "\n$stickersStr" else "")
 
-            // 新建日记结算守护蛋能量及爆出随机贴纸奖励
-            val rewardedDinoId = settleEnergyAndStickerReward(
+            // 新建日记结合 L3 加倍活动缓存结算乐观蛋能量及随机贴纸奖励（非树洞同步后与服务端权威账本自动对齐）
+            val rewardOutcome = settleEnergyAndStickerReward(
                 isEditMode = params.isEditMode,
+                rawContent = cleanedContent,
                 hasMedia = (params.tempAttachments.size + params.recordedFilesCount) > 0
             )
 
@@ -111,24 +120,37 @@ class DiarySaveUseCase(
             )
             repository.insertLog(logEntity, params.selectedPersonUuids.toList())
 
-            // 4. 保存背景画布关联关系
+            // 4. 保存背景画布关联关系（同时独立持久化 canvasImageUrl，确保画布停用或跨服后存量日记永不裂图）
+            val validCanvasId = params.canvasInstanceId?.takeIf { it > 0 }
+            val validCanvasUrl = if (validCanvasId != null) {
+                params.canvasImageUrl?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
             repository.insertLogCanvas(
                 LogCanvasEntity(
                     logUuid = logUuid,
-                    canvasInstanceId = params.canvasInstanceId,
-                    canvasAspectRatio = params.canvasAspectRatio
+                    canvasInstanceId = validCanvasId,
+                    canvasAspectRatio = params.canvasAspectRatio,
+                    canvasImageUrl = validCanvasUrl
                 )
             )
 
             // 5. 贴纸库存的扣减与奖励入库（统一复用 StickerInventoryCodec）
-            updateStickerInventory(finalContent = finalContent, rewardedDinoId = rewardedDinoId)
+            updateStickerInventory(finalContent = finalContent, rewardedDinoId = rewardOutcome.rewardedDinoId)
 
             // 6. 调度后台同步
             if (!params.skipSync) {
                 syncManager.scheduleBackgroundSync()
             }
 
-            DiarySaveResult.Success(rewardedDinoId = rewardedDinoId)
+            DiarySaveResult.Success(
+                rewardedDinoId = rewardOutcome.rewardedDinoId,
+                estimatedEnergy = rewardOutcome.estimatedEnergy,
+                boostBonusEnergy = rewardOutcome.boostBonusEnergy,
+                boostMultiplier = rewardOutcome.boostMultiplier,
+                boostCampaignName = rewardOutcome.boostCampaignName
+            )
         } catch (e: Exception) {
             Log.e("DiarySaveUseCase", "保存日记失败", e)
             DiarySaveResult.Failure(e.message ?: "未知保存错误")
@@ -205,17 +227,37 @@ class DiarySaveUseCase(
                 "${if (it.flipH) 1 else 0},${if (it.flipV) 1 else 0}]"
         }
 
-    private fun settleEnergyAndStickerReward(isEditMode: Boolean, hasMedia: Boolean): Int? {
-        if (isEditMode) return null
-        val energyReward = if (hasMedia) 30 else 10
+    private data class RewardSettlementOutcome(
+        val rewardedDinoId: Int? = null,
+        val estimatedEnergy: Int = 0,
+        val boostBonusEnergy: Int = 0,
+        val boostMultiplier: Double? = null,
+        val boostCampaignName: String? = null
+    )
+
+    private fun settleEnergyAndStickerReward(
+        isEditMode: Boolean,
+        rawContent: String,
+        hasMedia: Boolean
+    ): RewardSettlementOutcome {
+        if (isEditMode) return RewardSettlementOutcome()
+        val cachedSummary = EnergyBoostCacheStore(securePrefs).readCachedSummary()
+        val estimate = EnergyBoostCacheStore.estimateDiaryReward(
+            rawContent = rawContent,
+            hasMedia = hasMedia,
+            summary = cachedSummary
+        )
         val oldEnergy = securePrefs.eggEnergy
-        val newEnergy = oldEnergy + energyReward
+        val newEnergy = oldEnergy + estimate.finalAmount
         securePrefs.eggEnergy = newEnergy
-        return if (newEnergy / 100 > oldEnergy / 100) {
-            (1..11).random()
-        } else {
-            null
-        }
+        val randomDino = if (newEnergy / 100 > oldEnergy / 100) (1..11).random() else null
+        return RewardSettlementOutcome(
+            rewardedDinoId = randomDino,
+            estimatedEnergy = estimate.finalAmount,
+            boostBonusEnergy = estimate.bonusAmount,
+            boostMultiplier = estimate.appliedCampaign?.multiplier,
+            boostCampaignName = estimate.appliedCampaign?.name
+        )
     }
 
     private fun updateStickerInventory(finalContent: String, rewardedDinoId: Int?) {

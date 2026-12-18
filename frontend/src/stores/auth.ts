@@ -1,31 +1,41 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { UserInfo } from '@/types/auth'
+import {
+  getAuthToken,
+  getCachedUser,
+  saveAuthSession,
+  clearAllAuthSession,
+  resetVerificationCache
+} from '@/utils/authSession'
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref<string | null>(localStorage.getItem('dinoroar_token'))
-  const user = ref<UserInfo | null>(
-    localStorage.getItem('dinoroar_user') 
-      ? JSON.parse(localStorage.getItem('dinoroar_user')!) 
-      : null
-  )
+  const token = ref<string | null>(getAuthToken())
+  const user = ref<UserInfo | null>(getCachedUser())
 
   const isAuthenticated = computed(() => !!token.value)
 
-  function setAuth(newToken: string, userInfo?: UserInfo) {
+  function setAuth(newToken: string, userInfo?: UserInfo | null) {
     token.value = newToken
-    localStorage.setItem('dinoroar_token', newToken)
     if (userInfo) {
       user.value = userInfo
-      localStorage.setItem('dinoroar_user', JSON.stringify(userInfo))
     }
+    saveAuthSession(newToken, userInfo)
   }
 
-  function logout() {
+  /**
+   * 跨标签页存储变更后从 localStorage 同步响应式内存态。
+   */
+  function syncFromStorage() {
+    resetVerificationCache()
+    token.value = getAuthToken()
+    user.value = getCachedUser()
+  }
+
+  function logout(clearTheme = true) {
     token.value = null
     user.value = null
-    localStorage.removeItem('dinoroar_token')
-    localStorage.removeItem('dinoroar_user')
+    clearAllAuthSession({ clearTheme, notify: false })
   }
 
   return {
@@ -33,6 +43,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isAuthenticated,
     setAuth,
+    syncFromStorage,
     logout
   }
 })

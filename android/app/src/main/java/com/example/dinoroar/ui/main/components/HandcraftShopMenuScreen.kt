@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -54,6 +56,7 @@ fun HandcraftShopMenuScreen(
         modifier = modifier
             .fillMaxSize()
             .background(darkBg)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top
@@ -61,42 +64,56 @@ fun HandcraftShopMenuScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         if (activePromos.isNotEmpty()) {
-            val promo = activePromos.first()
-            val rulesText = if (promo.rules_summary.isNotEmpty()) {
-                "（${promo.rules_summary.joinToString("，")}）"
-            } else if (!promo.description.isNullOrBlank()) {
-                "（${promo.description}）"
-            } else ""
-
-            Surface(
-                color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🎉", fontSize = 22.sp)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "节日特惠活动进行中：${promo.name}$rulesText",
-                            color = textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 18.sp
-                        )
-                        if (!promo.description.isNullOrBlank() && promo.rules_summary.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "💬 ${promo.description}",
-                                color = textSecondary,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
+                activePromos.forEach { promo ->
+                    val rulesText = if (promo.rules_summary.isNotEmpty()) {
+                        "（${promo.rules_summary.joinToString("，")}）"
+                    } else if (!promo.description.isNullOrBlank()) {
+                        "（${promo.description}）"
+                    } else ""
+
+                    Surface(
+                        color = Color(0xFF8B5CF6).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("🎉", fontSize = 22.sp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "节日特惠活动进行中：${promo.name}$rulesText",
+                                    color = textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    lineHeight = 18.sp
+                                )
+                                if (!promo.description.isNullOrBlank() && promo.rules_summary.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = "💬 ${promo.description}",
+                                        color = textSecondary,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "⏰ 活动时间：${formatActivityTimeRange(promo.start_time, promo.end_time)}",
+                                    color = textSecondary.copy(alpha = 0.9f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                     }
                 }

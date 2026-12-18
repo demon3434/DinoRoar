@@ -7,12 +7,32 @@
 import logging
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from ...models import StickerConfig, CanvasSet, ShopItem
+from ...models import AssetCollection, StickerConfig, StickerSeries, CanvasSet, CanvasSeries, ShopItem
 
 
 logger = logging.getLogger(__name__)
 
 SHOP_ITEM_START_ID = 7001
+
+
+def compute_effective_asset_active(
+    series_active: bool,
+    series_deleted: bool,
+    asset_active: bool,
+    asset_deleted: bool,
+    collection_active: bool = True,
+    collection_deleted: bool = False,
+) -> bool:
+    """计算资产在统一商城中的真实有效在售状态（主题合集、父系列与子资产三层必须均启用且未软删除）。"""
+    return bool(
+        collection_active
+        and not collection_deleted
+        and series_active
+        and not series_deleted
+        and asset_active
+        and not asset_deleted
+    )
+
 
 def get_next_shop_item_id(db: Session) -> int:
     """获取下一个可用的统一商品 ID（7001 起步）"""
@@ -21,61 +41,120 @@ def get_next_shop_item_id(db: Session) -> int:
         return SHOP_ITEM_START_ID
     return max_id + 1
 
+
+def _sync_single_shop_item(
+    db: Session,
+    item_type: str,
+    target_id: int,
+    original_price: int,
+    sort_order: int,
+    effective_active: bool,
+) -> bool:
+    """补齐或校准单条资产对应的统一商品状态，若有变更返回 True。"""
+    existing_item = db.query(ShopItem).filter(
+        ShopItem.item_type == item_type,
+        ShopItem.target_id == target_id,
+    ).first()
+
+    if not existing_item:
+        db.add(ShopItem(
+            id=get_next_shop_item_id(db),
+            item_type=item_type,
+            target_id=target_id,
+            original_price=original_price,
+            sort_order=sort_order,
+            is_active=effective_active,
+            is_deleted=False,
+        ))
+        db.flush()
+        return True
+
+    if existing_item.is_active != effective_active or existing_item.is_deleted:
+        existing_item.is_active = effective_active
+        existing_item.is_deleted = False
+        db.flush()
+        return True
+    return False
+
+
 def migrate_shop_items(db: Session) -> int:
     """
-    无损平滑迁移现有资产至统一商品表 shop_items
-    返回新增同步的商品数量
+    无损平滑迁移并校准现有资产至统一商品表 shop_items（含父系列启停联动校准）
+    返回新增或校准的商品数量
     """
     synced_count = 0
 
-    # 1. 迁移贴纸资产 (STICKER)
+    collection_map = {
+        c.id: (bool(c.is_active), bool(c.is_deleted))
+        for c in db.query(AssetCollection).all()
+    }
+    sticker_series_map = {
+        s.id: (bool(s.is_active), bool(s.is_deleted), s.collection_id)
+        for s in db.query(StickerSeries).all()
+    }
+    canvas_series_map = {
+        s.id: (bool(s.is_active), bool(s.is_deleted), s.collection_id)
+        for s in db.query(CanvasSeries).all()
+    }
+
+    # 1. 迁移并校准贴纸资产 (STICKER)
     stickers = db.query(StickerConfig).filter(StickerConfig.is_deleted == False).all()
     for sticker in stickers:
-        existing_item = db.query(ShopItem).filter(
-            ShopItem.item_type == "STICKER",
-            ShopItem.target_id == sticker.id
-        ).first()
-
-        if not existing_item:
-            price = getattr(sticker, "exchange_price", None) or 20
-            new_item = ShopItem(
-                id=get_next_shop_item_id(db),
-                item_type="STICKER",
-                target_id=sticker.id,
-                original_price=price,
-                sort_order=sticker.sort_order or 0,
-                is_active=sticker.is_active if sticker.is_active is not None else True,
-                is_deleted=sticker.is_deleted if sticker.is_deleted is not None else False
-            )
-            db.add(new_item)
-            db.flush()
+        s_active, s_deleted, col_id = (
+            sticker_series_map.get(sticker.series_id, (True, False, None))
+            if sticker.series_id is not None
+            else (True, False, None)
+        )
+        c_active, c_deleted = collection_map.get(col_id, (True, False)) if col_id is not None else (True, False)
+        effective_active = compute_effective_asset_active(
+            series_active=s_active,
+            series_deleted=s_deleted,
+            asset_active=bool(sticker.is_active if sticker.is_active is not None else True),
+            asset_deleted=False,
+            collection_active=c_active,
+            collection_deleted=c_deleted,
+        )
+        price = getattr(sticker, "exchange_price", None) or 20
+        if _sync_single_shop_item(
+            db=db,
+            item_type="STICKER",
+            target_id=sticker.id,
+            original_price=price,
+            sort_order=sticker.sort_order or 0,
+            effective_active=effective_active,
+        ):
             synced_count += 1
 
-    # 2. 迁移画布套件资产 (CANVAS_SET)
+    # 2. 迁移并校准画布套件资产 (CANVAS_SET)
     canvases = db.query(CanvasSet).filter(CanvasSet.is_deleted == False).all()
     for canvas in canvases:
-        existing_item = db.query(ShopItem).filter(
-            ShopItem.item_type == "CANVAS_SET",
-            ShopItem.target_id == canvas.id
-        ).first()
-
-        if not existing_item:
-            price = getattr(canvas, "exchange_price", None) or 50
-            new_item = ShopItem(
-                id=get_next_shop_item_id(db),
-                item_type="CANVAS_SET",
-                target_id=canvas.id,
-                original_price=price,
-                sort_order=canvas.sort_order or 0,
-                is_active=canvas.is_active if canvas.is_active is not None else True,
-                is_deleted=canvas.is_deleted if canvas.is_deleted is not None else False
-            )
-            db.add(new_item)
-            db.flush()
+        s_active, s_deleted, col_id = (
+            canvas_series_map.get(canvas.series_id, (True, False, None))
+            if canvas.series_id is not None
+            else (True, False, None)
+        )
+        c_active, c_deleted = collection_map.get(col_id, (True, False)) if col_id is not None else (True, False)
+        effective_active = compute_effective_asset_active(
+            series_active=s_active,
+            series_deleted=s_deleted,
+            asset_active=bool(canvas.is_active if canvas.is_active is not None else True),
+            asset_deleted=False,
+            collection_active=c_active,
+            collection_deleted=c_deleted,
+        )
+        price = getattr(canvas, "exchange_price", None) or 50
+        if _sync_single_shop_item(
+            db=db,
+            item_type="CANVAS_SET",
+            target_id=canvas.id,
+            original_price=price,
+            sort_order=canvas.sort_order or 0,
+            effective_active=effective_active,
+        ):
             synced_count += 1
 
     if synced_count > 0:
         db.commit()
-        logger.info(f"[ShopMigration] 成功自动无损同步 {synced_count} 个存量资产到 shop_items 统一商品表")
+        logger.info(f"[ShopMigration] 成功自动无损同步并校准 {synced_count} 个存量资产到 shop_items 统一商品表")
 
     return synced_count

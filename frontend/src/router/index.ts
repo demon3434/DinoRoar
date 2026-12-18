@@ -1,5 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
+import {
+  getAuthToken,
+  getCachedUser,
+  hasVerifiedInCurrentPage,
+  verifySessionFromServer
+} from '@/utils/authSession'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -11,17 +19,27 @@ const router = createRouter({
     },
     {
       path: '/',
-      redirect: '/admin/stickers'
+      redirect: '/admin/dashboard'
     },
     {
       path: '/admin',
       component: AdminLayout,
-      redirect: '/admin/stickers',
+      redirect: '/admin/dashboard',
       children: [
+        {
+          path: 'dashboard',
+          name: 'Dashboard',
+          component: () => import('@/views/dashboard/DashboardView.vue')
+        },
         {
           path: 'users',
           name: 'Users',
           component: () => import('@/views/users/UserListView.vue')
+        },
+        {
+          path: 'collections',
+          name: 'Collections',
+          component: () => import('@/views/collections/CollectionListView.vue')
         },
         {
           path: 'stickers',
@@ -37,6 +55,11 @@ const router = createRouter({
           path: 'promotions',
           name: 'Promotions',
           component: () => import('@/views/promotions/PromotionListView.vue')
+        },
+        {
+          path: 'energy-boosts',
+          name: 'EnergyBoosts',
+          component: () => import('@/views/energyBoosts/EnergyBoostListView.vue')
         },
         {
           path: 'checkin',
@@ -58,7 +81,6 @@ const router = createRouter({
           name: 'SttModels',
           component: () => import('@/views/settings/SttModelsView.vue')
         },
-
         {
           path: 'password',
           name: 'Password',
@@ -68,47 +90,76 @@ const router = createRouter({
           path: 'theme',
           name: 'Theme',
           component: () => import('@/views/settings/ThemeView.vue')
-        },
-        {
-          path: 'diaries',
-          name: 'Diaries',
-          component: () => import('@/views/diaries/DiaryListView.vue')
-        },
-        {
-          path: 'persons',
-          name: 'Persons',
-          component: () => import('@/views/persons/PersonListView.vue')
         }
       ]
     },
     {
       path: '/:pathMatch(.*)*',
-      redirect: '/admin/stickers'
+      redirect: '/admin/dashboard'
     }
   ]
 })
 
-router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('token') || localStorage.getItem('dinoroar_token')
-  const userStr = localStorage.getItem('dinoroar_user')
-  let isAdmin = false
-  if (userStr) {
-    try {
-      const user = JSON.parse(userStr)
-      isAdmin = !!user.is_admin
-    } catch {}
+function redirectToChildDashboard(): false {
+  window.location.replace('/dashboard')
+  return false
+}
+
+router.beforeEach(async (to) => {
+  const token = getAuthToken()
+  const authStore = useAuthStore()
+  const themeStore = useThemeStore()
+
+  // 1. 访问登录页：若本地已存在有效 Token，经服务端单飞探活后自动分流至对应端首页
+  if (to.path === '/login') {
+    if (!token) return true
+    const verifyRes = await verifySessionFromServer()
+    if (verifyRes.status === 'valid') {
+      authStore.setAuth(token, verifyRes.user)
+      if (verifyRes.user.theme) themeStore.applyTheme(verifyRes.user.theme)
+      return verifyRes.user.is_admin ? '/admin/dashboard' : redirectToChildDashboard()
+    }
+    if (verifyRes.status === 'invalid') {
+      authStore.logout(true)
+      return true
+    }
+    // 网络抖动或 5xx 临时故障：保留本地凭据不误删，若缓存可识别则分流
+    if (verifyRes.cachedUser) {
+      return verifyRes.cachedUser.is_admin ? '/admin/dashboard' : redirectToChildDashboard()
+    }
+    return true
   }
 
+  // 2. 访问管理端路由：确保有合法管理员身份，缺失角色或首屏访问自动探活校验
   if (to.path.startsWith('/admin')) {
     if (!token) {
-      return next('/login')
+      return '/login'
     }
-    if (userStr && !isAdmin) {
-      window.location.href = '/dashboard'
-      return
+
+    const cachedUser = getCachedUser()
+    if (!hasVerifiedInCurrentPage() || !cachedUser) {
+      const verifyRes = await verifySessionFromServer()
+      if (verifyRes.status === 'valid') {
+        authStore.setAuth(token, verifyRes.user)
+        if (verifyRes.user.theme) themeStore.applyTheme(verifyRes.user.theme)
+        return verifyRes.user.is_admin ? true : redirectToChildDashboard()
+      }
+      if (verifyRes.status === 'invalid') {
+        authStore.logout(true)
+        return '/login'
+      }
+      if (verifyRes.cachedUser) {
+        return verifyRes.cachedUser.is_admin ? true : redirectToChildDashboard()
+      }
+      return '/login'
+    }
+
+    if (!cachedUser.is_admin) {
+      return redirectToChildDashboard()
     }
   }
-  next()
+
+  return true
 })
 
 export default router

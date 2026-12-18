@@ -84,6 +84,7 @@ class SecurePrefs private constructor(
         private const val KEY_HAS_SYNCED_STICKERS = "has_synced_stickers"
         private const val KEY_LAST_SYNCED_INVENTORY = "last_synced_inventory"
         private const val KEY_LOCK_VERSION = "lock_version"
+        private const val KEY_ACTIVE_ENERGY_BOOST_JSON = "active_energy_boost_json"
 
         private const val DEFAULT_PATTERN = "1,2,3" // 霸王龙 -> 三角龙 -> 翼龙
         private const val DEFAULT_UNLOCKED_DINOS = "T-Rex_proud,Triceratops,Pterodactyl_happy"
@@ -173,6 +174,11 @@ class SecurePrefs private constructor(
     )
     val stickerConfigCacheFlow: StateFlow<String> = _stickerConfigCacheFlow.asStateFlow()
 
+    private val _activeEnergyBoostJsonFlow = MutableStateFlow(
+        sessionPrefs.getString(userScopedKey(KEY_ACTIVE_ENERGY_BOOST_JSON, usernameCache), "") ?: ""
+    )
+    val activeEnergyBoostJsonFlow: StateFlow<String> = _activeEnergyBoostJsonFlow.asStateFlow()
+
     init {
         if (secretVault.isReadyFlow.value) {
             SecurePrefsMigration.migrateIfNeeded(
@@ -251,6 +257,7 @@ class SecurePrefs private constructor(
         )
         _eggEnergyFlow.value = readEggEnergyLocked(currentUser)
         _stickerConfigCacheFlow.value = sessionPrefs.getString(KEY_STICKER_CONFIG_CACHE, "") ?: ""
+        _activeEnergyBoostJsonFlow.value = sessionPrefs.getString(userScopedKey(KEY_ACTIVE_ENERGY_BOOST_JSON, currentUser), "") ?: ""
     }
 
     // ==========================================
@@ -331,6 +338,7 @@ class SecurePrefs private constructor(
                 defaultPattern = DEFAULT_PATTERN
             )
             _eggEnergyFlow.value = readEggEnergyLocked(value)
+            _activeEnergyBoostJsonFlow.value = sessionPrefs.getString(userScopedKey(KEY_ACTIVE_ENERGY_BOOST_JSON, value), "") ?: ""
         }
 
     val currentUserId: String
@@ -387,6 +395,13 @@ class SecurePrefs private constructor(
             _stickerConfigCacheFlow.value = value
         }
 
+    var activeEnergyBoostJson: String
+        get() = sessionPrefs.getString(userScopedKey(KEY_ACTIVE_ENERGY_BOOST_JSON, username), "") ?: ""
+        set(value) {
+            sessionPrefs.edit().putString(userScopedKey(KEY_ACTIVE_ENERGY_BOOST_JSON, username), value).apply()
+            _activeEnergyBoostJsonFlow.value = value
+        }
+
     var unlockedDinos: String
         get() = sessionPrefs.getString(userScopedKey(KEY_UNLOCKED_DINOS, username), DEFAULT_UNLOCKED_DINOS)
             ?: DEFAULT_UNLOCKED_DINOS
@@ -429,6 +444,7 @@ class SecurePrefs private constructor(
         _lockPatternFlow.value = DEFAULT_PATTERN
         _eggEnergyFlow.value = 0
         _stickerConfigCacheFlow.value = ""
+        _activeEnergyBoostJsonFlow.value = ""
     }
 
     /**

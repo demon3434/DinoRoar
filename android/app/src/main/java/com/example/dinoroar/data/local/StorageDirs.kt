@@ -16,6 +16,7 @@ object StorageDirs {
     const val LOGS_DIR_NAME = "logs"
     const val SERVER_SCOPED_DIR_NAME = "server_scoped"
     const val USER_SCOPED_DIR_NAME = "user_scoped"
+    const val COLLECTION_COVERS_ASSET_TYPE = "collections"
 
     private val LEGACY_USER_MEDIA_PREFIXES = listOf(
         "REC_",
@@ -68,6 +69,15 @@ object StorageDirs {
 
     fun serverAssetSubDir(context: Context, assetType: String): File =
         serverAssetSubDir(context.cacheDir, assetType)
+
+    /**
+     * L2：当前服务器主题合集 4:3 封面图缓存目录（`cacheDir/server_scoped/collections/`）。
+     */
+    fun collectionCoversCacheDir(cacheDir: File): File =
+        serverAssetSubDir(cacheDir, COLLECTION_COVERS_ASSET_TYPE)
+
+    fun collectionCoversCacheDir(context: Context): File =
+        collectionCoversCacheDir(context.cacheDir)
 
     /**
      * L3：用户隐私媒体缓存与临时采集目录（`cacheDir/user_scoped`）。

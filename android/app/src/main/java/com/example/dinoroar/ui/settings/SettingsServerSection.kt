@@ -39,6 +39,7 @@ import com.example.dinoroar.data.UnsyncedDataSummary
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DualEndpointProbeDecision
+import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.network.normalizeServerUrl
 import com.example.dinoroar.theme.LocalAppColors
@@ -95,7 +96,8 @@ fun ServerAddressSettingsSection(
         extranetUrl: String,
         preferredUrl: String,
         probeDecision: DualEndpointProbeDecision?
-    ) -> Unit
+    ) -> Unit,
+    networkRouteManager: NetworkRouteManager? = null
 ) {
     val context = LocalContext.current
     val appColors = LocalAppColors.current
@@ -273,6 +275,7 @@ fun ServerAddressSettingsSection(
                                 persistSameServerAddresses(
                                     securePrefs = securePrefs,
                                     connectionManager = connectionManager,
+                                    networkRouteManager = networkRouteManager,
                                     cleanIntra = cleanIntra,
                                     cleanExtra = cleanExtra,
                                     preferredUrl = decision.preferredUrl,
@@ -395,6 +398,7 @@ fun ServerAddressSettingsSection(
                     persistSameServerAddresses(
                         securePrefs = securePrefs,
                         connectionManager = connectionManager,
+                        networkRouteManager = networkRouteManager,
                         cleanIntra = currentDialog.cleanIntra,
                         cleanExtra = currentDialog.cleanExtra,
                         preferredUrl = currentDialog.fallbackUrl,
@@ -425,6 +429,7 @@ fun ServerAddressSettingsSection(
 private fun persistSameServerAddresses(
     securePrefs: SecurePrefs,
     connectionManager: ConnectionManager,
+    networkRouteManager: NetworkRouteManager?,
     cleanIntra: String,
     cleanExtra: String,
     preferredUrl: String,
@@ -445,6 +450,9 @@ private fun persistSameServerAddresses(
             securePrefs.cachedAnchorServerId = resolvedDecision.serverId
         }
         connectionManager.registerVerifiedDecision(resolvedDecision)
+        networkRouteManager?.markRouteVerified(preferredUrl, cleanIntra, cleanExtra)
+    } else {
+        networkRouteManager?.resetRouteCache()
     }
 }
 

@@ -108,12 +108,13 @@ class LogDetailViewModel(
         refreshLog()
         viewModelScope.launch {
             try {
-                val list = apiService.getStickersConfig()
-                val flatList = list.flatMap { it.stickers }
-                StickerConfigCache.set(flatList)
-                securePrefs.stickerConfigCache = flatList.joinToString(",") { "${it.id}:${it.image_url}" }
+                val flatList = apiService.getStickerRenderMap().map { it.toConfigDto() }
+                if (flatList.isNotEmpty()) {
+                    StickerConfigCache.set(flatList)
+                    securePrefs.stickerConfigCache = flatList.joinToString(",") { "${it.id}:${it.image_url}" }
+                }
             } catch (e: Exception) {
-                Log.e("LogDetailViewModel", "加载贴纸配置失败: ${e.message}")
+                Log.e("LogDetailViewModel", "加载贴纸渲染映射失败: ${e.message}")
             }
         }
     }

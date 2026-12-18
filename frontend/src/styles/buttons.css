@@ -97,6 +97,7 @@
     font-weight: 600;
     cursor: pointer;
     border: 1px solid transparent;
+    gap: 4px;
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     background: rgba(255, 255, 255, 0.05);
     color: var(--text-main);
@@ -229,4 +230,29 @@
     background: rgba(124, 58, 237, 0.16) !important;
     border-color: #7c3aed !important;
     box-shadow: 0 2px 8px rgba(124, 58, 237, 0.2);
+}
+
+/* 醒目红色警示轮廓按钮（用于批量删除等操作入口） */
+.btn-outline-danger {
+    background: rgba(239, 68, 68, 0.08) !important;
+    border: 1px solid rgba(239, 68, 68, 0.45) !important;
+    color: #ef4444 !important;
+    font-weight: 700;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+}
+.btn-outline-danger:hover:not(:disabled) {
+    background: #ef4444 !important;
+    border-color: #ef4444 !important;
+    color: #ffffff !important;
+    box-shadow: 0 3px 10px rgba(239, 68, 68, 0.35);
+}
+.btn-outline-danger:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }

@@ -2,44 +2,89 @@
 User sticker inventory and egg energy exchange services.
 """
 
+from typing import Optional, Set
 from sqlalchemy.orm import Session
-from ...models import User, StickerConfig
+from ...models import User, StickerConfig, StickerSeries
 from ...schemas import StickerSyncPayload
+
+
+def parse_owned_sticker_ids(raw_inventory: Optional[str]) -> Set[int]:
+    """解析贴纸背包字符串（如 '1001:2,1002:0'），仅返回当前持有数量大于 0 的贴纸 ID 集合。"""
+    owned: Set[int] = set()
+    if not raw_inventory:
+        return owned
+    for item in raw_inventory.split(","):
+        seg = item.strip()
+        if ":" not in seg:
+            continue
+        sid_str, cnt_str = seg.split(":", 1)
+        try:
+            sid = int(sid_str.strip())
+            cnt = int(cnt_str.strip())
+            if cnt > 0:
+                owned.add(sid)
+        except ValueError:
+            continue
+    return owned
 
 
 def get_user_inventory(db: Session, user_id: int) -> User:
     """
     获取指定用户的贴纸库存与蛋能量 (包含空字段自愈兜底)
     规则：只为新建账号/空资产账号发放基础默认系列 (Series 1 / 3D恐龙) 的初始贴纸 (每款 1 张)，
-    任何自定义导入/扩展贴纸系列初始库存均为 0，需要通过蛋能量在商城自主兑换。
+    且必须校验所属系列及贴纸自身均处于启用状态；任何自定义导入/扩展贴纸系列初始库存均为 0。
     """
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise ValueError("User not found")
 
-    # 查询基础系列 (1 或 101) 的贴纸 ID 集合
-    base_sticker_ids = set()
-    base_stickers = db.query(StickerConfig.id).filter(
-        (StickerConfig.series_id == 1) | (StickerConfig.series_id == 101),
-        StickerConfig.is_active == True,
-        StickerConfig.is_deleted == False
-    ).order_by(StickerConfig.sort_order.asc()).all()
+    base_series_list = (
+        db.query(StickerSeries)
+        .filter(
+            (StickerSeries.id == 1) | (StickerSeries.id == 101) | (StickerSeries.name == "3D恐龙"),
+            StickerSeries.is_deleted == False,
+        )
+        .order_by(StickerSeries.sort_order.asc(), StickerSeries.id.asc())
+        .all()
+    )
 
-    if not base_stickers:
-        from ...models import StickerSeries
-        first_series = db.query(StickerSeries.id).filter(
-            StickerSeries.is_active == True,
-            StickerSeries.is_deleted == False
-        ).order_by(StickerSeries.sort_order.asc()).first()
-        if first_series:
-            base_stickers = db.query(StickerConfig.id).filter(
-                StickerConfig.series_id == first_series.id,
+    base_sticker_ids: Set[int] = set()
+    active_base_series_ids = [s.id for s in base_series_list if s.is_active]
+
+    if active_base_series_ids:
+        base_stickers = (
+            db.query(StickerConfig.id)
+            .filter(
+                StickerConfig.series_id.in_(active_base_series_ids),
                 StickerConfig.is_active == True,
-                StickerConfig.is_deleted == False
-            ).order_by(StickerConfig.sort_order.asc()).all()
-
-    if base_stickers:
+                StickerConfig.is_deleted == False,
+            )
+            .order_by(StickerConfig.sort_order.asc())
+            .all()
+        )
         base_sticker_ids = {st.id for st in base_stickers}
+    elif not base_series_list:
+        first_series = (
+            db.query(StickerSeries.id)
+            .filter(
+                StickerSeries.is_active == True,
+                StickerSeries.is_deleted == False,
+            )
+            .order_by(StickerSeries.sort_order.asc())
+            .first()
+        )
+        if first_series:
+            base_stickers = (
+                db.query(StickerConfig.id)
+                .filter(
+                    StickerConfig.series_id == first_series.id,
+                    StickerConfig.is_active == True,
+                    StickerConfig.is_deleted == False,
+                )
+                .order_by(StickerConfig.sort_order.asc())
+                .all()
+            )
+            base_sticker_ids = {st.id for st in base_stickers}
 
     if not user.sticker_inventory or len(user.sticker_inventory.strip()) == 0:
         if user.egg_energy == 0:

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   fetchChildUsers,
   fetchEnergyTransactions,
@@ -13,7 +14,15 @@ import EnergyFilterBar from './components/EnergyFilterBar.vue'
 import EnergyLedgerTable from './components/EnergyLedgerTable.vue'
 import ReceiptDrawer from './components/ReceiptDrawer.vue'
 
+const route = useRoute()
 const defaultRange = getCurrentMonthRange()
+
+function parseQueryUserId(raw: unknown): number | '' {
+  const val = Array.isArray(raw) ? raw[0] : raw
+  if (typeof val !== 'string' || !val.trim()) return ''
+  const parsed = Number(val)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : ''
+}
 
 const loading = ref(false)
 const transactions = ref<TransactionItem[]>([])
@@ -21,7 +30,7 @@ const users = ref<UserOption[]>([])
 
 const { page, pageSize, total, totalPages, resetPage } = usePagination(20)
 
-const selectedUserId = ref<number | ''>('')
+const selectedUserId = ref<number | ''>(parseQueryUserId(route.query.user_id))
 const selectedEventType = ref<number | ''>('')
 const startDate = ref(defaultRange.firstDay)
 const endDate = ref(defaultRange.lastDay)
@@ -95,6 +104,18 @@ function openReceipt(tx: TransactionItem) {
   selectedTx.value = tx
   isDrawerOpen.value = true
 }
+
+watch(
+  () => route.query.user_id,
+  (newVal) => {
+    const nextUid = parseQueryUserId(newVal)
+    if (nextUid !== selectedUserId.value) {
+      selectedUserId.value = nextUid
+      resetPage()
+      void loadTransactions()
+    }
+  }
+)
 
 onMounted(() => {
   void loadUsers()

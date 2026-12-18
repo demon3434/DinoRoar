@@ -166,10 +166,27 @@ class Attachment(Base):
     # Relationships
     log = orm_relationship("Log", back_populates="attachments")
 
+class AssetCollection(Base):
+    """
+    一级主题合集表：跨贴纸与背景画布共享的主题收纳实体（8001 起步）
+    """
+    __tablename__ = "asset_collections"
+
+    id = Column(Integer, primary_key=True, index=True)  # 自增主键，从 8001 起步
+    name = Column(String, nullable=False, unique=True, index=True)
+    description = Column(String, nullable=True)
+    cover_image_url = Column(String, nullable=True)  # 标准 4:3 封面访问路径
+    sort_order = Column(Integer, nullable=False, default=0)
+    is_active = Column(Boolean, nullable=False, default=True)
+    is_deleted = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
 class StickerSeries(Base):
     __tablename__ = "sticker_series"
 
     id = Column(Integer, primary_key=True, index=True)
+    collection_id = Column(Integer, ForeignKey("asset_collections.id", ondelete="RESTRICT"), nullable=True, index=True)
     name = Column(String, nullable=False)
     sort_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
@@ -193,13 +210,14 @@ class StickerConfig(Base):
 
 class CanvasSeries(Base):
     """
-    画布系列表：对背景画布套进行大分类
+    画布系列表：对背景画布套进行二级分类（强制归属于某个一级主题合集）
     """
     __tablename__ = "canvas_series"
 
     id = Column(Integer, primary_key=True, index=True)
+    collection_id = Column(Integer, ForeignKey("asset_collections.id", ondelete="RESTRICT"), nullable=True, index=True)
     name = Column(String, nullable=False)
-    sort_order = Column(Integer, nullable=False, default=0)  # 系列间的显示排序
+    sort_order = Column(Integer, nullable=False, default=0)  # 同合集内部系列间的显示排序
     is_active = Column(Boolean, nullable=False, default=True)  # 启用状态
     is_deleted = Column(Boolean, nullable=False, default=False)  # 软删除
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
@@ -405,15 +423,25 @@ class EggEnergyTransaction(Base):
     target_id = Column(Integer, nullable=False)  # 严格强类型整型外键，关联目标业务表的 id
     request_uuid = Column(String(36), unique=True, nullable=False, index=True)  # 幂等唯一键
     created_at = Column(DateTime, default=datetime.datetime.now, nullable=False)
+    # 蛋能量加倍活动快照字段（未命中活动或历史存量记录可为 NULL）
+    base_amount = Column(Integer, nullable=True)
+    boost_campaign_id = Column(
+        Integer,
+        ForeignKey("energy_boost_campaigns.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    boost_multiplier = Column(Float, nullable=True)
 
     user = orm_relationship("User")
     event_type = orm_relationship("EggEnergyEventType")
     target_type = orm_relationship("EggEnergyTargetType")
+    boost_campaign = orm_relationship("EnergyBoostCampaign")
 
     __table_args__ = (
         Index("idx_energy_tx_user_id_desc", "user_id", desc("id")),
         Index("idx_energy_tx_user_created", "user_id", "created_at"),
         Index("idx_energy_tx_target", "target_type_id", "target_id"),
+        Index("idx_energy_tx_boost_user_created", "boost_campaign_id", "user_id", "created_at"),
     )
 
 
@@ -438,6 +466,9 @@ class DailySummary(Base):
         UniqueConstraint("user_id", "date_str", name="uq_daily_summary_user_date"),
         Index("idx_daily_summary_user_date", "user_id", "date_str"),
     )
+
+
+from .models_boost import EnergyBoostCampaign, EnergyBoostTargetUser  # noqa: E402,F401
 
 
 

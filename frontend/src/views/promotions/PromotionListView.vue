@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import type { PromotionItem } from '@/types/promotion'
 import apiClient from '@/api/client'
+import { fetchAdminCollections, type AssetCollectionItem } from '@/api/collections'
 import { showToast } from '@/utils/toast'
 import PromotionFormModal from './components/PromotionFormModal.vue'
 import PromotionTable from './components/PromotionTable.vue'
@@ -24,15 +25,18 @@ const isFormModalOpen = ref(false)
 const selectedPromotion = ref<PromotionItem | null>(null)
 
 // 字典数据
+const collectionsList = ref<AssetCollectionItem[]>([])
 const stickerSeriesList = ref<any[]>([])
 const canvasSeriesList = ref<any[]>([])
 
 async function loadMetadata() {
   try {
-    const [stRes, cvRes] = await Promise.all([
+    const [colRes, stRes, cvRes] = await Promise.all([
+      fetchAdminCollections().catch(() => []),
       apiClient.get('/api/stickers/config?for_admin=true').catch(() => []),
       apiClient.get('/api/canvases/config?for_admin=true').catch(() => [])
     ])
+    collectionsList.value = colRes || []
     stickerSeriesList.value = (stRes as any) || []
     canvasSeriesList.value = (cvRes as any) || []
   } catch (e) {}
@@ -73,11 +77,22 @@ function handleOpenEdit(item: PromotionItem) {
 async function handleSavePromotion(data: Partial<PromotionItem>) {
   try {
     if (selectedPromotion.value) {
-      await apiClient.put(`/api/admin/promotions/${selectedPromotion.value.id}`, data)
-      showToast('优惠活动更新成功！', 'success')
+      const wasActive = selectedPromotion.value.is_active
+      const res: any = await apiClient.put(`/api/admin/promotions/${selectedPromotion.value.id}`, data)
+      if (!wasActive && res?.is_active) {
+        showToast('商城优惠活动已更新，并随新时间段自动恢复启用！', 'success')
+      } else if (wasActive && res && !res.is_active) {
+        showToast('商城优惠活动已更新，因结束时间已过期已自动停用', 'info')
+      } else {
+        showToast('商城优惠活动更新成功！', 'success')
+      }
     } else {
-      await apiClient.post('/api/admin/promotions', data)
-      showToast('优惠活动创建成功！', 'success')
+      const created: any = await apiClient.post('/api/admin/promotions', data)
+      if (created && !created.is_active) {
+        showToast('商城优惠活动已创建，因结束时间已过自动保存为停用状态', 'info')
+      } else {
+        showToast('商城优惠活动创建成功！', 'success')
+      }
     }
     isFormModalOpen.value = false
     loadData(currentPage.value)
@@ -86,20 +101,24 @@ async function handleSavePromotion(data: Partial<PromotionItem>) {
 
 async function handleOpenDelete(item: PromotionItem) {
   const confirmed = await showConfirm({
-    title: '删除活动确认',
-    message: `确定要删除优惠活动「${item.name}」吗？删除后正在进行的折扣将立即失效。`,
+    title: '删除商城优惠活动确认',
+    message: `确定要删除商城优惠活动「${item.name}」吗？删除后正在进行的折扣将立即失效。`,
     confirmText: '确认删除',
     type: 'danger'
   })
   if (!confirmed) return
   try {
     await apiClient.delete(`/api/admin/promotions/${item.id}`)
-    showToast('优惠活动已删除', 'success')
+    showToast('商城优惠活动已删除', 'success')
     loadData(currentPage.value)
   } catch (e) {}
 }
 
 async function handleToggleStatus(item: PromotionItem) {
+  if (new Date() > new Date(item.end_time)) {
+    showToast('该活动已过结束时间，请先点击「编辑」延长有效时间段', 'warning')
+    return
+  }
   try {
     const res: any = await apiClient.patch(`/api/admin/promotions/${item.id}/toggle-active`, {
       is_active: !item.is_active
@@ -145,14 +164,14 @@ onMounted(() => {
     <div class="promo-page-header">
       <div>
         <h2 style="font-size: 1.4rem; font-weight: 800; color: var(--text-main); margin: 0 0 4px 0; display: flex; align-items: center; gap: 8px;">
-          🎉 优惠活动管理
+          🎉 商城优惠活动管理
         </h2>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin: 0;">
           配置手账商城的限时特惠活动，支持全场通用折扣、分类/系列折扣及单品一口价
         </p>
       </div>
       <button class="btn btn-primary-purple" style="height: 38px; padding: 0 16px; font-weight: 700; white-space: nowrap;" @click="handleOpenCreate">
-        <span>➕</span> 创建新优惠活动
+        <span>➕</span> 创建商城优惠活动
       </button>
     </div>
 
@@ -207,6 +226,7 @@ onMounted(() => {
       :current-page="currentPage"
       :total-pages="totalPages"
       :page-size="pageSize"
+      :collections-list="collectionsList"
       :sticker-series-list="stickerSeriesList"
       :canvas-series-list="canvasSeriesList"
       @edit="handleOpenEdit"

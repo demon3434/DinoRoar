@@ -1,61 +1,70 @@
 package com.example.dinoroar.ui.main.components
 
-import android.content.Intent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.text.style.TextOverflow
-
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.dinoroar.theme.LocalAppColors
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ShoppingCart
-import com.example.dinoroar.ui.main.EnergyDeltaSummary
-import com.example.dinoroar.ui.sticker.StickerExchangeActivity
 import com.example.dinoroar.data.local.SecurePrefs
-import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.scale
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.LocalMall
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-
+import com.example.dinoroar.network.ActiveEnergyBoostSummaryResponse
+import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.main.EnergyDeltaSummary
 
 @Composable
 fun StickerEnergyPouchPanel(
     eggEnergy: Int,
     energyDelta: EnergyDeltaSummary,
     securePrefs: SecurePrefs,
-    activePromotion: com.example.dinoroar.network.PromotionSummaryDto? = null,
+    activePromotions: List<com.example.dinoroar.network.PromotionSummaryDto> = emptyList(),
+    activeBoostSummary: ActiveEnergyBoostSummaryResponse? = null,
+    onActivitiesClick: () -> Unit = {},
     checkInStatus: com.example.dinoroar.network.CheckInStatusResponse? = null,
     onOpenCheckInDialog: () -> Unit = {},
     onOpenEnergyHistory: () -> Unit = {},
     onNavigateToHandcraftShop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val appColors = LocalAppColors.current
     val glassBg = appColors.cardBg.copy(alpha = 0.5f)
     val glassBorder = appColors.textSecondary.copy(alpha = 0.2f)
 
     var showHelpDialog by remember { mutableStateOf(false) }
-    var showPromotionDialog by remember { mutableStateOf(false) }
+
+    val activeBoostList = if (activeBoostSummary?.has_active == true) {
+        activeBoostSummary.active_campaigns.ifEmpty { listOfNotNull(activeBoostSummary.primary_campaign) }
+    } else {
+        emptyList()
+    }
+    val totalActive = activeBoostList.size + activePromotions.size
+    val upcomingBoostCount = activeBoostSummary?.upcoming_campaigns?.size ?: 0
+    val hasActivitiesEntry = totalActive > 0 || upcomingBoostCount > 0
 
     Box(
         modifier = modifier
@@ -66,98 +75,50 @@ fun StickerEnergyPouchPanel(
             .border(1.dp, glassBorder, RoundedCornerShape(24.dp))
             .padding(16.dp)
     ) {
-        // 问号帮助按钮，定位在卡片右上角
-        IconButton(
-            onClick = { showHelpDialog = true },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 4.dp, end = 4.dp)
-                .size(24.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.HelpOutline,
-                contentDescription = "帮助",
-                tint = appColors.textSecondary.copy(alpha = 0.6f),
-                modifier = Modifier.size(14.dp)
-            )
-        }
-
         Column {
-            // 第一行：左侧蛋能量与余额 + 明细入口，右侧签到按钮 + 购物袋图标
+            // 第一行：左侧标题与说明按钮，右侧纯图标圆形操作按钮组（淡紫活动图标 + 手账商城图标）
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 24.dp), // 留出空隙
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 左侧：蛋能量、余额与可点击的明细标签
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "🥚 蛋能量",
                         color = appColors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "余额：$eggEnergy",
-                        color = appColors.neonGreen,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.clickable { onOpenEnergyHistory() }
+                        maxLines = 1,
+                        softWrap = false
                     )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-                    // 📜 账本明细胶囊
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = appColors.neonBlue.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, appColors.neonBlue.copy(alpha = 0.35f)),
-                        modifier = Modifier.clickable { onOpenEnergyHistory() }
+                    IconButton(
+                        onClick = { showHelpDialog = true },
+                        modifier = Modifier.size(24.dp)
                     ) {
-                        Text(
-                            text = "明细",
-                            color = appColors.neonBlue,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "帮助",
+                            tint = appColors.textSecondary.copy(alpha = 0.65f),
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
 
-                // 右侧操作区：特惠活动胶囊 + 手账商城购物袋入口
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (activePromotion != null) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF8B5CF6).copy(alpha = 0.15f),
-                            border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.45f)),
-                            modifier = Modifier.clickable { showPromotionDialog = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text("🔥", fontSize = 9.sp)
-                                Text(
-                                    text = "特惠",
-                                    color = Color(0xFFD946EF),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
+                    if (hasActivitiesEntry) {
+                        FestiveActivitiesIconButton(
+                            totalActive = totalActive,
+                            cardBg = appColors.cardBg,
+                            neonBlue = appColors.neonBlue,
+                            onClick = onActivitiesClick
+                        )
                     }
 
                     Surface(
@@ -165,37 +126,72 @@ fun StickerEnergyPouchPanel(
                         color = appColors.neonGreen.copy(alpha = 0.15f),
                         border = BorderStroke(1.dp, appColors.neonGreen.copy(alpha = 0.4f)),
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(32.dp)
                             .clickable { onNavigateToHandcraftShop() }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "🛍️",
-                                fontSize = 14.sp
-                            )
+                            Text(text = "🛍️", fontSize = 15.sp)
                         }
                     }
                 }
             }
 
-            // 促销活动详情弹窗
-            if (showPromotionDialog && activePromotion != null) {
-                PromotionDetailDialog(
-                    promo = activePromotion,
-                    onDismiss = { showPromotionDialog = false },
-                    onGoToShop = {
-                        showPromotionDialog = false
-                        onNavigateToHandcraftShop()
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 第二行：独立余额展示 + 右侧纯图标账本明细按钮（与上方购物袋右对齐）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenEnergyHistory() },
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "当前余额",
+                        color = appColors.textSecondary,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                    Text(
+                        text = "$eggEnergy",
+                        color = appColors.neonGreen,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "🥚",
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = appColors.neonBlue.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, appColors.neonBlue.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clickable { onOpenEnergyHistory() }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = "📜", fontSize = 15.sp)
                     }
-                )
+                }
             }
 
-
-
-
-
-
-            // Help Dialog
             if (showHelpDialog) {
                 AlertDialog(
                     onDismissRequest = { showHelpDialog = false },
@@ -203,9 +199,7 @@ fun StickerEnergyPouchPanel(
                         Button(
                             onClick = { showHelpDialog = false },
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = appColors.neonBlue
-                            ),
+                            colors = ButtonDefaults.buttonColors(containerColor = appColors.neonBlue),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -235,13 +229,13 @@ fun StickerEnergyPouchPanel(
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
-                                text = "⭐ 怎么获得蛋能量？\n• ✍️ 记一篇纯文字悄悄话，获得 10 蛋能量\n• 🖼️ 记一篇包含图片/视频/录音的悄悄话，获得 30 蛋能量！",
+                                text = "⭐ 怎么获得蛋能量？\n• ✍️ 记一篇纯文字悄悄话，基础获得 10 蛋能量\n• 🖼️ 记一篇包含图片/视频/录音的悄悄话，基础获得 30 蛋能量！\n• ⚡ 限时蛋能量加倍活动：在开放期间写新日记且满足条件，还可按最高倍率翻倍奖励（每日签到不参与翻倍）",
                                 color = appColors.textPrimary,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
                             )
                             Text(
-                                text = "⭐ 怎么使用蛋能量？\n• 🛍️ 点击右侧的购物袋图标，可以去贴纸商店挑选并兑换精美的贴纸\n• 🎨 兑换后的贴纸可直接用于日记排版哦！",
+                                text = "⭐ 怎么使用蛋能量？\n• 🛍️ 点击右上角的购物袋图标，可以去贴纸商店挑选并兑换精美的贴纸\n• 🎨 兑换后的贴纸可直接用于日记排版哦！",
                                 color = appColors.textPrimary,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace
@@ -266,7 +260,7 @@ fun StickerEnergyPouchPanel(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 2x2 Grid for deltas
+            // 2x2 周期增量卡片
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -282,6 +276,90 @@ fun StickerEnergyPouchPanel(
                     DeltaItem(label = "本月新增", value = energyDelta.thisMonth, color = appColors.neonGreen)
                 }
             }
+        }
+    }
+}
+
+/**
+ * 无文字纯图标活动入口按钮：沿用通透淡紫色圆形底衬托节日图标 `🎉`，
+ * 右上角以 `includeFontPadding = false` 精准居中渲染红底数量角标（或预告圆点）。
+ */
+@Composable
+private fun FestiveActivitiesIconButton(
+    totalActive: Int,
+    cardBg: Color,
+    neonBlue: Color,
+    onClick: () -> Unit
+) {
+    val pulseScale = if (totalActive > 0) {
+        val transition = rememberInfiniteTransition(label = "festive_pulse")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 950),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "scale"
+        ).value
+    } else {
+        1f
+    }
+
+    val bgColor = if (totalActive > 0) Color(0xFF8B5CF6).copy(alpha = 0.15f) else neonBlue.copy(alpha = 0.14f)
+    val borderColor = if (totalActive > 0) Color(0xFF8B5CF6).copy(alpha = 0.45f) else neonBlue.copy(alpha = 0.45f)
+
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .scale(pulseScale)
+                .clip(CircleShape)
+                .background(bgColor)
+                .border(1.dp, borderColor, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = "🎉", fontSize = 15.sp)
+        }
+
+        if (totalActive > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEF4444))
+                    .border(1.dp, cardBg, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (totalActive > 9) "9+" else "$totalActive",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(
+                        color = Color.White,
+                        fontSize = 9.5.sp,
+                        lineHeight = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    )
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF59E0B))
+                    .border(1.dp, cardBg, CircleShape)
+            )
         }
     }
 }

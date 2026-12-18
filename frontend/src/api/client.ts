@@ -1,5 +1,6 @@
 import axios, { type AxiosResponse } from 'axios'
 import { showToast } from '@/utils/toast'
+import { getAuthToken, clearAllAuthSession } from '@/utils/authSession'
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -15,10 +16,10 @@ const apiClient = axios.create({
   }
 })
 
-// Request Interceptor: Attach Token
+// 请求拦截器：统一读取单源认证 Token
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('dinoroar_token') || localStorage.getItem('token')
+    const token = getAuthToken()
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`
     }
@@ -41,7 +42,7 @@ function extractDetailMessage(data: any, fallback: string): string {
   return data?.message || fallback
 }
 
-// Response Interceptor: Global Error Handling & Toast
+// 响应拦截器：统一鉴权清理与单次错误提示
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => response.data,
   async (error) => {
@@ -63,12 +64,10 @@ apiClient.interceptors.response.use(
     )
 
     if (status === 401) {
-      localStorage.removeItem('dinoroar_token')
-      localStorage.removeItem('token')
-      localStorage.removeItem('dinoroar_user')
+      clearAllAuthSession({ clearTheme: true, notify: true })
       if (!window.location.pathname.includes('/login')) {
         showToast('登录状态已失效，请重新登录', 'warning')
-        window.location.href = '/login'
+        window.location.replace('/login')
       }
     } else if (!error.config?.silentError) {
       showToast(message, 'error')

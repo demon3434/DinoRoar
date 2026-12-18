@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import com.example.dinoroar.data.local.DinoConfigDao
 import com.example.dinoroar.data.local.DinoConfigEntity
 import com.example.dinoroar.data.local.DinoDatabase
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.repository.CanvasRepository
 import com.example.dinoroar.media.DiagnosticLogger
@@ -62,6 +63,7 @@ class SyncManager @Inject constructor(
     private val attachmentFileSyncer: AttachmentFileSyncer,
     private val stickerAssetSyncer: StickerAssetSyncer,
     private val canvasRepository: CanvasRepository,
+    private val energyBoostCacheStore: EnergyBoostCacheStore,
     private val syncSessionGate: SyncSessionGate,
     private val okHttpClient: okhttp3.OkHttpClient,
     private val networkRouteManager: NetworkRouteManager
@@ -144,11 +146,8 @@ class SyncManager @Inject constructor(
                         }
                     }
                     for (req in batch) {
-                        try {
-                            req.deferred.complete(result)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to notify caller deferred: ${e.message}")
-                        }
+                        runCatching { req.deferred.complete(result) }
+                            .onFailure { Log.w(TAG, "Failed to notify caller deferred: ${it.message}") }
                     }
                 }
             }
@@ -165,13 +164,6 @@ class SyncManager @Inject constructor(
                 }
             }
         }
-    }
-
-    private fun isWifiConnected(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val activeNetwork = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     private fun isNetworkConnected(): Boolean {
@@ -220,8 +212,8 @@ class SyncManager @Inject constructor(
 
         val urlsToTry = mutableListOf<String>()
         primaryUrl?.takeIf { it.isNotBlank() }?.let { urlsToTry.add(it) }
-        extranetUrl?.takeIf { it.isNotBlank() && !urlsToTry.contains(it) }?.let { urlsToTry.add(it) }
         intranetUrl?.takeIf { it.isNotBlank() && !urlsToTry.contains(it) }?.let { urlsToTry.add(it) }
+        extranetUrl?.takeIf { it.isNotBlank() && !urlsToTry.contains(it) }?.let { urlsToTry.add(it) }
 
         if (urlsToTry.isEmpty()) return@withContext false
 
@@ -375,9 +367,18 @@ class SyncManager @Inject constructor(
         }
 
         if (!isNetworkConnected()) {
-            val err = "No network connection. Sync queued."
-            Log.w(TAG, err)
-            val errState = SyncState.Error(err)
+            val errState = SyncState.Error("No network connection. Sync queued.")
+            Log.w(TAG, errState.error)
+            _syncState.value = errState
+            return@withContext errState
+        }
+
+        // 先检测并确定可用线路（内网优先）；不可达时直接阻断，不再让云朵图标转圈挨个超时
+        val resolvedRoute = networkRouteManager.ensureRouteForSync(isManual)
+        if (resolvedRoute.isNullOrBlank()) {
+            val errMsg = networkRouteManager.probeMessage.value ?: "服务器不可达，请检查网络或线路配置"
+            DiagnosticLogger.trace(TAG, "前置线路探测不可达，跳过同步: $errMsg")
+            val errState = SyncState.Error(errMsg)
             _syncState.value = errState
             return@withContext errState
         }
@@ -395,13 +396,12 @@ class SyncManager @Inject constructor(
             syncSessionGate.ensureValid(sessionToken)
             DiagnosticLogger.traceStage(TAG, "阶段0c-贴纸库存下行") { stickerAssetSyncer.syncStickerInventoryDown() }
             syncSessionGate.ensureValid(sessionToken)
-            DiagnosticLogger.traceStage(TAG, "阶段0d-画布配置与库存") {
-                try {
-                    canvasRepository.syncCanvasesAndInventory()
-                } catch (e: Exception) {
+            DiagnosticLogger.traceStage(TAG, "阶段0d-画布与加倍活动") {
+                try { canvasRepository.syncCanvasesAndInventory() } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.e(TAG, "Canvas sync failed gracefully in main pipeline: ${e.message}", e)
                 }
+                energyBoostCacheStore.refreshFromServerQuietly(apiService)
             }
 
             syncSessionGate.ensureValid(sessionToken)
@@ -417,9 +417,10 @@ class SyncManager @Inject constructor(
             val attachmentResult = DiagnosticLogger.traceStage(TAG, "阶段3-附件同步") { attachmentFileSyncer.syncAttachments(isManual) }
 
             syncSessionGate.ensureValid(sessionToken)
-            // 阶段4：贴纸与蛋能量库存资产同步上报
+            // 阶段4：贴纸与蛋能量库存资产同步上报（同步完日记后再刷新一次今日限额次数）
             DiagnosticLogger.traceStage(TAG, "阶段4-贴纸库存上报") { stickerAssetSyncer.syncStickerInventoryUp() }
             syncSessionGate.ensureValid(sessionToken)
+            energyBoostCacheStore.refreshFromServerQuietly(apiService)
 
             if (!attachmentResult.isAllSuccess) {
                 val partialErrMsg = "日记已同步，但有 ${attachmentResult.failedCount} 个多媒体附件未能上传"
@@ -462,32 +463,18 @@ class SyncManager @Inject constructor(
             
             val syncWorkRequest = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(constraints)
-                .setBackoffCriteria(
-                    BackoffPolicy.EXPONENTIAL,
-                    WorkRequest.MIN_BACKOFF_MILLIS,
-                    TimeUnit.MILLISECONDS
-                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
                 .build()
 
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(
-                    "DinoRoarSyncWork",
-                    ExistingWorkPolicy.KEEP,
-                    syncWorkRequest
-                )
+                .enqueueUniqueWork("DinoRoarSyncWork", ExistingWorkPolicy.KEEP, syncWorkRequest)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to schedule background sync with WorkManager: ${e.message}", e)
         }
     }
 
-    fun isOnline(): Boolean {
-        return isNetworkConnected() && securePrefs.token != null
-    }
+    fun isOnline(): Boolean = isNetworkConnected() && securePrefs.token != null
 
-    /**
-     * 单篇日记云端强制预拉取代理（Fetch-Before-Edit 机制）
-     */
-    suspend fun refreshSingleLog(uuid: String): Boolean {
-        return diaryLogSyncer.fetchAndPersistLatestLog(uuid)
-    }
+    /** 单篇日记云端强制预拉取代理（Fetch-Before-Edit 机制） */
+    suspend fun refreshSingleLog(uuid: String): Boolean = diaryLogSyncer.fetchAndPersistLatestLog(uuid)
 }

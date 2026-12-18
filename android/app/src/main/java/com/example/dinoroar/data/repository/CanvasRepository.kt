@@ -30,22 +30,39 @@ class CanvasRepository @Inject constructor(
     private val canvasSeriesDao: CanvasSeriesDao,
     private val canvasSetDao: CanvasSetDao,
     private val canvasInstanceDao: CanvasInstanceDao,
+    private val collectionRepository: CollectionRepository,
     private val syncSessionGate: SyncSessionGate
 ) {
+    val activeCollectionsFlow: Flow<List<AssetCollectionEntity>> = collectionRepository.activeCollectionsFlow
+    val allCollectionsFlow: Flow<List<AssetCollectionEntity>> = collectionRepository.allCollectionsFlow
+
     val activeSeriesFlow: Flow<List<CanvasSeriesEntity>> = canvasSeriesDao.getAllActiveSeriesFlow()
     val activeSetsFlow: Flow<List<CanvasSetEntity>> = canvasSetDao.getAllActiveSetsFlow()
     val activeInstancesFlow: Flow<List<CanvasInstanceEntity>> = canvasInstanceDao.getAllActiveInstancesFlow()
 
-    /** 拉取全量画布配置及用户背包，并在单个 Room 事务内原子刷新本地缓存 */
+    val allSeriesFlow: Flow<List<CanvasSeriesEntity>> = canvasSeriesDao.getAllNonDeletedSeriesFlow()
+    val allSetsFlow: Flow<List<CanvasSetEntity>> = canvasSetDao.getAllNonDeletedSetsFlow()
+    val allInstancesFlow: Flow<List<CanvasInstanceEntity>> = canvasInstanceDao.getAllNonDeletedInstancesFlow()
+
+    /** 拉取全量（含已购停用）合集、画布配置及用户背包，并在单个 Room 事务内原子刷新本地缓存 */
     suspend fun syncCanvasesAndInventory(): CanvasSyncResult = withContext(Dispatchers.IO) {
         val sessionToken = syncSessionGate.captureToken()
-        val configs = apiService.getCanvasesConfig()
+        runCatching { collectionRepository.syncCollections(assetType = null, includeOwnedInactive = true) }
+        val configs = apiService.getCanvasesConfig(includeOwnedInactive = true)
         val inventory = apiService.getCanvasInventory()
         syncSessionGate.ensureValid(sessionToken)
 
         val priceMap = LinkedHashMap<Int, Pair<Int?, Boolean>>()
         val newSeries = configs.map {
-            CanvasSeriesEntity(it.id, it.name, it.sort_order, it.is_active, it.is_deleted, it.created_at)
+            CanvasSeriesEntity(
+                id = it.id,
+                collectionId = it.collection_id,
+                name = it.name,
+                sortOrder = it.sort_order,
+                isActive = it.is_active,
+                isDeleted = it.is_deleted,
+                createdAt = it.created_at
+            )
         }
         val newSets = mutableListOf<CanvasSetEntity>()
         val newInstances = mutableListOf<CanvasInstanceEntity>()

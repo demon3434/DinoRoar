@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { Trash2 } from 'lucide-vue-next'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
 import { showConfirm } from '@/composables/useConfirm'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useDragReorder } from '@/composables/useDragReorder'
 import BaseModal from '@/components/common/BaseModal.vue'
+import { hasValidCanvasRatio, resolveEffectiveCanvasRatio } from '@/utils/canvasRatios'
 import CanvasLightboxModal from './CanvasLightboxModal.vue'
 import CanvasSetDetailCard from './CanvasSetDetailCard.vue'
 
@@ -39,6 +41,8 @@ interface CanvasSeries {
 const props = defineProps<{
   open: boolean
   series: CanvasSeries | null
+  imageVersionMap?: Record<string, number>
+  lastUploadedTarget?: { setId: number; aspectRatio: string; seq: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -103,6 +107,15 @@ const isLightboxOpen = ref(false)
 const lightboxImageUrl = ref('')
 const lightboxTitle = ref('')
 
+watch(
+  () => props.lastUploadedTarget,
+  (target) => {
+    if (target) {
+      currentActiveRatios.value[target.setId] = target.aspectRatio
+    }
+  }
+)
+
 const {
   handleDragStart: handleSetDragStart,
   handleDragOver: handleSetDragOver,
@@ -128,12 +141,13 @@ const {
   }
 })
 
-function getActiveRatio(setId: number) {
-  return currentActiveRatios.value[setId] || '16:9'
+function getActiveRatio(set: CanvasSet): string | null {
+  return resolveEffectiveCanvasRatio(set.instances, currentActiveRatios.value[set.id])
 }
 
-function selectRatio(setId: number, ratio: string) {
-  currentActiveRatios.value[setId] = ratio
+function selectRatio(set: CanvasSet, ratio: string) {
+  if (!hasValidCanvasRatio(set.instances, ratio)) return
+  currentActiveRatios.value[set.id] = ratio
 }
 
 function openLightbox(imageUrl: string, title: string) {
@@ -172,12 +186,13 @@ function handleEscClose() {
         <div v-if="!isBatchDeleteMode" style="display: flex; gap: 10px; align-items: center;">
           <button
             type="button"
-            class="btn-outline-purple"
+            class="btn-outline-danger"
             style="margin: 0; font-size: 0.8rem; padding: 4px 12px; height: 32px;"
             :disabled="!series?.sets || series.sets.length === 0"
             @click="enterBatchMode"
           >
-            🗑️ 批量删除
+            <Trash2 :size="14" :stroke-width="2.2" aria-hidden="true" />
+            <span>批量删除</span>
           </button>
           <button
             type="button"
@@ -232,10 +247,11 @@ function handleEscClose() {
           v-for="set in series.sets"
           :key="set.id"
           :set="set"
-          :active-ratio="getActiveRatio(set.id)"
+          :active-ratio="getActiveRatio(set)"
+          :image-version-map="imageVersionMap"
           :is-batch-delete-mode="isBatchDeleteMode"
           :is-selected-for-delete="selectedDeleteSetIds.includes(set.id)"
-          @select-ratio="selectRatio(set.id, $event)"
+          @select-ratio="selectRatio(set, $event)"
           @toggle-delete="toggleDeleteSetSelect(set.id)"
           @open-lightbox="openLightbox"
           @open-edit="emit('open-edit-set', $event)"

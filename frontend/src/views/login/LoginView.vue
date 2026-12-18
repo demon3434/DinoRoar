@@ -35,9 +35,9 @@ async function handleLogin() {
     })
 
     if (res.access_token) {
-      localStorage.setItem('dinoroar_token', res.access_token)
-      localStorage.setItem('token', res.access_token)
-      // 获取当前用户完整身份
+      // 先落双键 Token 以便随后的 /api/auth/me 请求自动携带授权头
+      authStore.setAuth(res.access_token)
+      // 获取当前用户完整身份并原子写入双键与角色信息
       const meRes: any = await apiClient.get('/api/auth/me')
       authStore.setAuth(res.access_token, meRes)
 
@@ -47,7 +47,7 @@ async function handleLogin() {
 
       showToast('登录成功，欢迎进入树洞！', 'success')
       if (meRes.is_admin) {
-        router.push('/admin/users')
+        router.push('/admin/dashboard')
       } else {
         window.location.href = '/dashboard'
       }

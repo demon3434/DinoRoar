@@ -8,21 +8,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +41,10 @@ import androidx.compose.ui.unit.sp
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.theme.DinoColorPalette
+import com.example.dinoroar.ui.common.voice.VoiceEnabledDialogContainer
+import com.example.dinoroar.ui.common.voice.VoiceInputController
+import com.example.dinoroar.ui.common.voice.VoiceTargetSpec
+import com.example.dinoroar.ui.common.voice.mergeFormVoiceText
 import com.example.dinoroar.utils.PinyinUtils
 
 /**
@@ -139,32 +148,72 @@ fun QuickCreateFormalPersonDialog(
     var categoryUuid by remember(activeCategories) { mutableStateOf(activeCategories.firstOrNull()?.uuid) }
     var colorTag by remember { mutableStateOf("red") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新增正式关系人", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PersonFormFields(
-                    name = name,
-                    onNameChange = { name = it },
-                    abbrev = abbrev,
-                    onAbbrevChange = { abbrev = it },
-                    relation = relation,
-                    onRelationChange = { relation = it },
-                    categories = activeCategories,
-                    selectedCategoryUuid = categoryUuid,
-                    onSelectCategory = { categoryUuid = it },
-                    categoryPlaceholder = "未指定",
-                    showColorSelector = true,
-                    selectedColor = colorTag,
-                    onSelectColor = { colorTag = it }
-                )
+    val latestName by rememberUpdatedState(name)
+    val latestRelation by rememberUpdatedState(relation)
+    val voiceController = remember {
+        VoiceInputController(
+            targets = listOf(
+                VoiceTargetSpec("NAME", "姓名"),
+                VoiceTargetSpec("RELATION", "关系")
+            ),
+            initialTargetKey = "NAME"
+        ) { targetKey, recognized ->
+            when (targetKey) {
+                "NAME" -> {
+                    val nextName = mergeFormVoiceText(latestName, recognized)
+                    name = nextName
+                    abbrev = PinyinUtils.getAbbreviation(nextName)
+                }
+                "RELATION" -> {
+                    relation = mergeFormVoiceText(latestRelation, recognized)
+                }
             }
-        },
-        confirmButton = {
+        }
+    }
+
+    VoiceEnabledDialogContainer(
+        onDismiss = onDismiss,
+        voiceController = voiceController,
+        cardContainerColor = MaterialTheme.colorScheme.surface,
+        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    ) {
+        Text("新增正式关系人", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PersonFormFields(
+                name = name,
+                onNameChange = { name = it },
+                abbrev = abbrev,
+                onAbbrevChange = { abbrev = it },
+                relation = relation,
+                onRelationChange = { relation = it },
+                categories = activeCategories,
+                selectedCategoryUuid = categoryUuid,
+                onSelectCategory = { categoryUuid = it },
+                categoryPlaceholder = "未指定",
+                showColorSelector = true,
+                selectedColor = colorTag,
+                onSelectColor = { colorTag = it },
+                onNameFocusChanged = { voiceController.onFieldFocusChanged("NAME", it) },
+                onRelationFocusChanged = { voiceController.onFieldFocusChanged("RELATION", it) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        ) {
+            OutlinedButton(onClick = onDismiss) {
+                Text("取消")
+            }
             Button(
                 onClick = {
                     if (name.isBlank()) {
@@ -181,12 +230,7 @@ fun QuickCreateFormalPersonDialog(
             ) {
                 Text("保存")
             }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("取消")
-            }
         }
-    )
+    }
 }
 

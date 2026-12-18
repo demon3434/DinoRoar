@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.AttachmentEntity
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.sync.SyncManager
@@ -76,6 +77,7 @@ class LogCreateViewModel(
 
     // 背景画布状态
     var canvasInstanceId by mutableStateOf<Int?>(null)
+    var canvasCollectionId by mutableStateOf<Int?>(null)
     var canvasAspectRatio by mutableStateOf("2:1")
     var canvasImageUrl by mutableStateOf<String?>(null)
     val initialStickerIds = mutableStateListOf<String>()
@@ -115,12 +117,13 @@ class LogCreateViewModel(
     private fun initStickerCache() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val list = apiService.getStickersConfig()
-                val flatList = list.flatMap { it.stickers }
-                StickerConfigCache.set(flatList)
-                securePrefs.stickerConfigCache = flatList.joinToString(",") { "${it.id}:${it.image_url}" }
+                val flatList = apiService.getStickerRenderMap().map { it.toConfigDto() }
+                if (flatList.isNotEmpty()) {
+                    StickerConfigCache.set(flatList)
+                    securePrefs.stickerConfigCache = flatList.joinToString(",") { "${it.id}:${it.image_url}" }
+                }
             } catch (e: Exception) {
-                Log.e("LogCreateViewModel", "Failed to refresh sticker configs: ${e.message}")
+                Log.e("LogCreateViewModel", "Failed to refresh sticker render map: ${e.message}")
             }
         }
     }
@@ -185,30 +188,41 @@ class LogCreateViewModel(
     private suspend fun loadCanvasState(editingLogUuid: String?) {
         if (editingLogUuid == null) {
             canvasInstanceId = null
+            canvasCollectionId = null
             canvasAspectRatio = "2:1"
             canvasImageUrl = null
             return
         }
         val logCanvas = repository.getLogCanvasByUuid(editingLogUuid)
         if (logCanvas != null) {
-            canvasInstanceId = logCanvas.canvasInstanceId
+            val validId = logCanvas.canvasInstanceId?.takeIf { it > 0 }
+            canvasInstanceId = validId
+            canvasCollectionId = validId?.let { id -> repository.getCanvasCollectionId(id) }
             canvasAspectRatio = logCanvas.canvasAspectRatio
-            canvasImageUrl = logCanvas.canvasInstanceId?.let { id ->
-                repository.getCanvasInstanceById(id)?.imageUrl
-            }
+            canvasImageUrl = logCanvas.canvasImageUrl?.takeIf { it.isNotBlank() }
+                ?: validId?.let { id -> repository.getCanvasInstanceById(id)?.imageUrl }
         } else {
             canvasInstanceId = null
+            canvasCollectionId = null
             canvasAspectRatio = "2:1"
             canvasImageUrl = null
         }
     }
 
-    /** 更新画布并执行贴纸的物理截断限位 */
+    /** 更新画布并执行贴纸的物理截断限位，同时异步刷新所属主题合集 ID 供贴纸选择器同主题定位 */
     fun updateCanvas(instanceId: Int?, ratio: String, imageUrl: String?) {
         canvasInstanceId = instanceId
         canvasAspectRatio = ratio
         canvasImageUrl = imageUrl
         clampStickersToAspectRatio(stickers, ratio)
+        val validId = instanceId?.takeIf { it > 0 }
+        if (validId == null) {
+            canvasCollectionId = null
+        } else {
+            viewModelScope.launch(Dispatchers.IO) {
+                canvasCollectionId = repository.getCanvasCollectionId(validId)
+            }
+        }
     }
 
     fun processAndAddImage(context: Context, uri: Uri) = mediaManager.processAndAddImage(context, uri)
@@ -236,6 +250,7 @@ class LogCreateViewModel(
             stickers = stickers.toList(),
             canvasInstanceId = canvasInstanceId,
             canvasAspectRatio = canvasAspectRatio,
+            canvasImageUrl = canvasImageUrl,
             initialAttachments = initialAttachments.toList(),
             tempAttachments = tempAttachments.toList(),
             recordedFilesCount = recordedFiles.size,
@@ -261,7 +276,11 @@ class LogCreateViewModel(
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                    onResult(true, null)
+                    val boostMsg = if (!skipSync && result.boostBonusEnergy > 0 && result.boostMultiplier != null) {
+                        val mulText = EnergyBoostCacheStore.formatMultiplier(result.boostMultiplier)
+                        "🔥 触发「${result.boostCampaignName ?: "蛋能量加倍"}」${mulText}×！预计 +${result.estimatedEnergy} 蛋能量（加赠 +${result.boostBonusEnergy}）正在传送～"
+                    } else null
+                    onResult(true, boostMsg)
                 }
                 is DiarySaveResult.Failure -> {
                     isCompressing = false
@@ -312,6 +331,7 @@ class LogCreateViewModel(
         stickers.clear()
         cleanContentHasBeenParsed = false
         canvasInstanceId = null
+        canvasCollectionId = null
         canvasAspectRatio = "2:1"
         canvasImageUrl = null
         initialStickerIds.clear()

@@ -34,6 +34,28 @@ function openEnergyReceipt(item) {
     const timeEl = document.getElementById('receiptTime');
     if (timeEl) timeEl.textContent = item.created_at ? item.created_at.replace('T', ' ').substring(0, 19) : '--';
 
+    const boostBox = document.getElementById('receiptBoostBox');
+    if (boostBox) {
+        const detail = item.detail_info || (item.asset_display && item.asset_display.detail_info) || {};
+        const mul = Number(item.boost_multiplier || detail.boost_multiplier || 0);
+        if (mul > 1) {
+            const baseVal = Number(item.base_amount ?? detail.base_amount ?? item.change_amount ?? 0);
+            const bonusVal = Number(item.bonus_amount ?? detail.bonus_amount ?? Math.max(0, Number(item.change_amount || 0) - baseVal));
+            const campaignName = item.boost_campaign_name || detail.boost_campaign_name || '蛋能量加倍活动';
+            const campEl = document.getElementById('receiptBoostCampaign');
+            const baseEl = document.getElementById('receiptBoostBase');
+            const mulEl = document.getElementById('receiptBoostMultiplier');
+            const bonusEl = document.getElementById('receiptBoostBonus');
+            if (campEl) campEl.textContent = campaignName;
+            if (baseEl) baseEl.textContent = `+${baseVal} 🥚`;
+            if (mulEl) mulEl.textContent = `🔥 ${Number(mul.toFixed(2))}×`;
+            if (bonusEl) bonusEl.textContent = `+${bonusVal} 🥚`;
+            boostBox.style.display = 'flex';
+        } else {
+            boostBox.style.display = 'none';
+        }
+    }
+
     const prevEl = document.getElementById('receiptPrevBalance');
     if (prevEl) prevEl.textContent = `${item.balance_after - item.change_amount} ⚡`;
 

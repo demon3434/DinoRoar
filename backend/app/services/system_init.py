@@ -56,6 +56,8 @@ def run_database_migrations_and_indexes(db: Session):
         ("sticker_configs", "is_deleted", "BOOLEAN DEFAULT 0"),
         ("sticker_series", "created_at", "DATETIME DEFAULT '2026-07-17 00:00:00'"),
         ("sticker_series", "is_deleted", "BOOLEAN DEFAULT 0"),
+        ("sticker_series", "collection_id", "INTEGER"),
+        ("canvas_series", "collection_id", "INTEGER"),
         ("logs", "updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
         ("logs", "version", "INTEGER DEFAULT 1"),
         ("logs", "title", "VARCHAR"),
@@ -89,6 +91,8 @@ def run_database_migrations_and_indexes(db: Session):
         db.execute(text("CREATE INDEX IF NOT EXISTS idx_attachments_log_id ON attachments(log_id)"))
         db.execute(text("CREATE INDEX IF NOT EXISTS idx_attachments_md5 ON attachments (md5)"))
         db.execute(text("CREATE INDEX IF NOT EXISTS idx_log_person_association_person_uuid ON log_person_association(person_uuid)"))
+        db.execute(text("CREATE INDEX IF NOT EXISTS idx_sticker_series_collection_id ON sticker_series(collection_id)"))
+        db.execute(text("CREATE INDEX IF NOT EXISTS idx_canvas_series_collection_id ON canvas_series(collection_id)"))
         db.commit()
         logger.info("Database Migration: Indexes verified/created successfully.")
     except Exception as idx_err:
@@ -126,7 +130,13 @@ def seed_default_stickers(db: Session):
         default_series = db.query(models.StickerSeries).filter(models.StickerSeries.name == "3D恐龙", models.StickerSeries.is_deleted == False).first()
         if not default_series:
             logger.info("Database: Seeding default sticker series '3D恐龙'...")
-            default_series = models.StickerSeries(name="3D恐龙", sort_order=1, is_active=True)
+            col_8001 = db.query(models.AssetCollection).filter(models.AssetCollection.id == 8001).first()
+            default_series = models.StickerSeries(
+                name="3D恐龙",
+                collection_id=col_8001.id if col_8001 else None,
+                sort_order=1,
+                is_active=True,
+            )
             db.add(default_series)
             db.commit()
             db.refresh(default_series)
@@ -231,7 +241,14 @@ def seed_default_canvases(db: Session):
         # 1. 确保分类 "恐龙世界" 存在
         series = db.query(models.CanvasSeries).filter(models.CanvasSeries.name == "恐龙世界", models.CanvasSeries.is_deleted == False).first()
         if not series:
-            series = models.CanvasSeries(name="恐龙世界", sort_order=1, is_active=True, is_deleted=False)
+            col_8001 = db.query(models.AssetCollection).filter(models.AssetCollection.id == 8001).first()
+            series = models.CanvasSeries(
+                name="恐龙世界",
+                collection_id=col_8001.id if col_8001 else None,
+                sort_order=1,
+                is_active=True,
+                is_deleted=False,
+            )
             db.add(series)
             db.commit()
             db.refresh(series)
@@ -296,15 +313,21 @@ def seed_default_canvases(db: Session):
                 db.add(instance)
         db.commit()
 
-        # 4. 直接赠送这套画布给所有已存在的用户
-        for u in db.query(models.User).all():
-            inv = u.canvas_inventory or ""
-            parts = [p.strip() for p in inv.split(",") if p.strip()]
-            if "3001" not in parts:
-                parts.append("3001")
-                u.canvas_inventory = ",".join(parts)
-                db.add(u)
-        db.commit()
+        # 4. 仅在默认画布 3001 与其父系列恐龙世界均处于有效启用态时，才向存量用户补发 3001
+        if (
+            series.is_active
+            and not series.is_deleted
+            and canvas_set.is_active
+            and not canvas_set.is_deleted
+        ):
+            for u in db.query(models.User).all():
+                inv = u.canvas_inventory or ""
+                parts = [p.strip() for p in inv.split(",") if p.strip()]
+                if "3001" not in parts:
+                    parts.append("3001")
+                    u.canvas_inventory = ",".join(parts)
+                    db.add(u)
+            db.commit()
         logger.info("Database: Seeding of default canvas configs completed successfully.")
     except Exception as canvas_seed_err:
         db.rollback()
@@ -324,9 +347,21 @@ def init_system_data(db: Session):
     # 3. 历史数据自愈
     auto_heal_media_rewards(db)
 
-    # 4. 播种默认贴纸与画布
+    # 4. 播种一级主题合集（8001~8004）及默认贴纸与画布并归类存量系列
+    try:
+        from .collections import ensure_collections_migrated
+        ensure_collections_migrated(db)
+    except Exception as col_err:
+        logger.error(f"Collections Migration (pre-seed): Error: {col_err}")
+
     seed_default_stickers(db)
     seed_default_canvases(db)
+
+    try:
+        from .collections import ensure_collections_migrated
+        ensure_collections_migrated(db)
+    except Exception as col_err2:
+        logger.error(f"Collections Migration (post-seed): Error: {col_err2}")
 
     # 5. 默认管理员账号初始化
     admin_exists = db.query(models.User).filter(models.User.username == settings.default_admin_username).first()
@@ -358,28 +393,35 @@ def init_system_data(db: Session):
     # 7. 播种蛋能量维度表与签到默认配置
     seed_energy_and_checkin_defaults(db)
 
-    # 8. 历史蛋能量流水自愈与自洽还原
+    # 8. 蛋能量加倍活动表结构、扩展列与逾期活动幂等初始化（必须先于流水自愈，确保扩展列已存在）
+    try:
+        from .energy_boost.schema_sync import ensure_energy_boost_schema
+        ensure_energy_boost_schema(db)
+    except Exception as boost_err:
+        logger.error(f"EnergyBoost Schema Init Error: {boost_err}")
+
+    # 9. 历史蛋能量流水自愈与自洽还原
     try:
         from .energy_backfill import backfill_historical_energy_transactions
         backfill_historical_energy_transactions(db)
     except Exception as bf_err:
         logger.error(f"Energy Backfill: Error during backfill: {bf_err}")
 
-    # 9. 历史日记多媒体奖励补发流水自愈
+    # 10. 历史日记多媒体奖励补发流水自愈
     try:
         from .energy_repair import repair_missing_media_reward_transactions
         repair_missing_media_reward_transactions(db)
     except Exception as er_err:
         logger.error(f"Energy Repair: Error during repair: {er_err}")
 
-    # 10. 历史流水 UTC 时区时差自愈修复
+    # 11. 历史流水 UTC 时区时差自愈修复
     try:
         from .energy_repair import fix_timezone_of_historical_transactions
         fix_timezone_of_historical_transactions(db)
     except Exception as tz_err:
         logger.error(f"Timezone Repair: Error during timezone fix: {tz_err}")
 
-    # 11. 日记奖励与配图加成流水时序倒挂自愈修复
+    # 12. 日记奖励与配图加成流水时序倒挂自愈修复
     try:
         from .energy_repair import repair_inverted_log_reward_timestamps
         repair_inverted_log_reward_timestamps(db)

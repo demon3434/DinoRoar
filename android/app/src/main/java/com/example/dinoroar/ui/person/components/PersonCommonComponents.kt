@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -126,7 +127,8 @@ fun PersonNameAbbrevFields(
     onNameChange: (String) -> Unit,
     onAbbrevChange: (String) -> Unit,
     abbrevLabel: String = "首字母缩写",
-    spacing: Dp = 8.dp
+    spacing: Dp = 8.dp,
+    onNameFocusChanged: (Boolean) -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
         OutlinedTextField(
@@ -137,7 +139,9 @@ fun PersonNameAbbrevFields(
             },
             label = { Text("姓名") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onNameFocusChanged(it.isFocused) }
         )
         OutlinedTextField(
             value = abbrev,
@@ -161,7 +165,8 @@ fun PersonRelationField(
     labelText: String = "关系描述 (如爸爸, 同桌)",
     placeholderText: String? = null,
     suggestionTitle: String = "常用推荐:",
-    highlightSelected: Boolean = false
+    highlightSelected: Boolean = false,
+    onRelationFocusChanged: (Boolean) -> Unit = {}
 ) {
     OutlinedTextField(
         value = relation,
@@ -169,7 +174,9 @@ fun PersonRelationField(
         label = { Text(labelText) },
         placeholder = placeholderText?.let { text -> { Text(text) } },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { onRelationFocusChanged(it.isFocused) }
     )
 
     Text(
@@ -369,18 +376,22 @@ fun PersonFormFields(
     categoryPlaceholder: String = "选择分类",
     showColorSelector: Boolean = false,
     selectedColor: String = "red",
-    onSelectColor: (String) -> Unit = {}
+    onSelectColor: (String) -> Unit = {},
+    onNameFocusChanged: (Boolean) -> Unit = {},
+    onRelationFocusChanged: (Boolean) -> Unit = {}
 ) {
     PersonNameAbbrevFields(
         name = name,
         abbrev = abbrev,
         onNameChange = onNameChange,
-        onAbbrevChange = onAbbrevChange
+        onAbbrevChange = onAbbrevChange,
+        onNameFocusChanged = onNameFocusChanged
     )
     PersonRelationField(
         relation = relation,
         onRelationChange = onRelationChange,
-        maxSuggestions = 4
+        maxSuggestions = 4,
+        onRelationFocusChanged = onRelationFocusChanged
     )
     PersonCategoryDropdown(
         categories = categories,

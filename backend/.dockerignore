@@ -13,3 +13,8 @@ venv/
 *.db
 *.sqlite3
 *.log
+tests/
+.pytest_cache/
+.pytest_cache_tmp/
+.pytest_tmp_run/
+app/static/uploads/

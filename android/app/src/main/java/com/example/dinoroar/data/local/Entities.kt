@@ -109,9 +109,27 @@ data class LogPersonCrossRef(
     val userId: String = ""
 )
 
+@Entity(tableName = "asset_collections")
+data class AssetCollectionEntity(
+    @PrimaryKey val id: Int,
+    val name: String,
+    val description: String? = null,
+    val coverImageUrl: String? = null,
+    val sortOrder: Int = 0,
+    val isActive: Boolean = true,
+    val isDeleted: Boolean = false,
+    val stickerSeriesCount: Int = 0,
+    val stickerCount: Int = 0,
+    val canvasSeriesCount: Int = 0,
+    val canvasSetCount: Int = 0,
+    val hasActivePromo: Boolean = false,
+    val createdAt: String = ""
+)
+
 @Entity(tableName = "sticker_series")
 data class StickerSeriesEntity(
     @PrimaryKey val id: Int,
+    @ColumnInfo(name = "collection_id") val collectionId: Int? = null,
     val name: String,
     val sortOrder: Int = 0,
     val isActive: Boolean = true,
@@ -137,6 +155,7 @@ data class StickerEntity(
 @Entity(tableName = "canvas_series")
 data class CanvasSeriesEntity(
     @PrimaryKey val id: Int,
+    @ColumnInfo(name = "collection_id") val collectionId: Int? = null,
     val name: String,
     val sortOrder: Int = 0,
     val isActive: Boolean = true,
@@ -199,7 +218,8 @@ data class CanvasInstanceEntity(
 data class LogCanvasEntity(
     @PrimaryKey @ColumnInfo(name = "log_uuid") val logUuid: String,
     @ColumnInfo(name = "canvas_instance_id") val canvasInstanceId: Int?,
-    @ColumnInfo(name = "canvas_aspect_ratio") val canvasAspectRatio: String // "16:9", "4:3", "1:1", "2:1"
+    @ColumnInfo(name = "canvas_aspect_ratio") val canvasAspectRatio: String, // "16:9", "4:3", "1:1", "2:1"
+    @ColumnInfo(name = "canvas_image_url") val canvasImageUrl: String? = null
 )
 
 

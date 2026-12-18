@@ -26,6 +26,11 @@ export interface TransactionItem {
   created_at: string
   month_group: string
   asset_display: EnergyAssetDisplay
+  base_amount?: number | null
+  boost_campaign_id?: number | null
+  boost_multiplier?: number | null
+  boost_campaign_name?: string | null
+  bonus_amount?: number
 }
 
 export interface UserOption {

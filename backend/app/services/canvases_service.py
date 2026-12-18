@@ -8,9 +8,9 @@ from collections import defaultdict
 from PIL import Image
 from fastapi import UploadFile, HTTPException
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Set
 
-from ..models import CanvasSeries, CanvasSet, CanvasInstance
+from ..models import AssetCollection, CanvasSeries, CanvasSet, CanvasInstance
 from ..config import settings
 from .sort_utils import (
     batch_update_sort_order,
@@ -18,37 +18,94 @@ from .sort_utils import (
     reorder_item_in_series,
 )
 from .shop.items import (
+    compute_effective_asset_active,
     get_shop_item_map,
+    is_canvas_set_purchasable,
     set_asset_shop_items_active,
     soft_delete_asset_shop_items,
 )
 from .shop.pricing import calculate_item_price
 from .shop.promotions import get_active_promotion_targets
+from .canvases.crud_helpers import (
+    RATIO_FLOAT_MAP,
+    process_and_save_canvas_instance,
+    toggle_canvas_instance_active,
+    delete_canvas_instance,
+)
+from .canvases.series_crud import (
+    _serialize_canvas_series_with_col,
+    create_canvas_series,
+    update_canvas_series,
+    toggle_canvas_series_active,
+    delete_canvas_series_cascade,
+    sort_canvas_series,
+)
 
 RATIO_ORDER = {"16:9": 0, "4:3": 1, "1:1": 2, "2:1": 3}
-RATIO_FLOAT_MAP = {"16:9": 16 / 9, "4:3": 4 / 3, "1:1": 1.0, "2:1": 2.0, "9:16": 9 / 16, "3:4": 3 / 4}
 
 
-def get_canvases_config(db: Session, only_active: bool = True, apply_promo: bool = True) -> List[dict]:
+def parse_owned_canvas_set_ids(raw_inventory: Optional[str]) -> Set[int]:
+    """解析用户已购背景画布套件 ID 集合"""
+    if not raw_inventory:
+        return set()
+    result: Set[int] = set()
+    for part in str(raw_inventory).split(","):
+        cleaned = part.strip()
+        if cleaned.isdigit():
+            result.add(int(cleaned))
+    return result
+
+
+def is_builtin_canvas_3001_active(db: Session) -> bool:
+    """校验系统内置默认画布 3001（森林家园）、所属系列及至少一个可用比例实例是否有效启用"""
+    cset = db.query(CanvasSet).filter(CanvasSet.id == 3001).first()
+    return is_canvas_set_purchasable(db, cset)
+
+
+def get_canvases_config(
+    db: Session,
+    only_active: bool = True,
+    apply_promo: bool = True,
+    owned_set_ids: Optional[Set[int]] = None,
+) -> List[dict]:
     """
     获取画布系列分类及其嵌套的商品套、图片列表（批量预取消除 N+1 查询）。
-    apply_promo: True 则 exchange_price 为当前促销实付价；False 则为基础原价（供 Admin 端使用）
+    - only_active=False: 管理端返回全部未删除系列、套件与实例（含已停用、空系列）
+    - only_active=True & owned_set_ids is None: 商城模式，仅返回系列/套件/实例均有效启用的非空套与非空系列
+    - only_active=True & owned_set_ids is not None: 策略 B 模式，返回启用套件 + 用户已购停用套件（均需至少 1 个活跃实例）
+    - apply_promo: True 则 exchange_price 为当前促销实付价；False 则为基础原价（供 Admin 端使用）
     """
     active_targets = get_active_promotion_targets(db) if apply_promo else []
 
+    col_map = {
+        c.id: c
+        for c in db.query(AssetCollection).filter(AssetCollection.is_deleted == False).all()
+    }
+
     series_query = db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False)
-    if only_active:
+    if only_active and owned_set_ids is None:
         series_query = series_query.filter(CanvasSeries.is_active == True)
     series_list = series_query.order_by(CanvasSeries.sort_order.asc(), CanvasSeries.id.asc()).all()
     if not series_list:
         return []
 
-    series_ids = [s.id for s in series_list]
+    filtered_series_list = []
+    for s in series_list:
+        col = col_map.get(s.collection_id) if s.collection_id is not None else None
+        col_active = True if s.collection_id is None else bool(col and col.is_active and not col.is_deleted)
+        if only_active and owned_set_ids is None and not col_active:
+            continue
+        filtered_series_list.append(s)
+    if not filtered_series_list:
+        return []
+
+    series_map = {s.id: s for s in filtered_series_list}
+    series_ids = list(series_map.keys())
     set_query = db.query(CanvasSet).filter(
         CanvasSet.series_id.in_(series_ids),
         CanvasSet.is_deleted == False,
     )
-    if only_active:
+    if only_active and owned_set_ids is None:
         set_query = set_query.filter(CanvasSet.is_active == True)
     all_sets = set_query.order_by(CanvasSet.sort_order.asc(), CanvasSet.id.asc()).all()
 
@@ -64,14 +121,29 @@ def get_canvases_config(db: Session, only_active: bool = True, apply_promo: bool
         for inst in inst_query.all():
             instances_by_set[inst.canvas_set_id].append(inst)
 
-    shop_item_map = get_shop_item_map(db, "CANVAS_SET", all_set_ids)
-
-    sets_by_series = defaultdict(list)
+    filtered_sets = []
     for cset in all_sets:
         sorted_instances = sorted(
             instances_by_set.get(cset.id, []),
             key=lambda inst: RATIO_ORDER.get(inst.aspect_ratio, 99),
         )
+        if only_active:
+            if not sorted_instances:
+                continue
+            parent_series = series_map.get(cset.series_id)
+            col = col_map.get(parent_series.collection_id) if (parent_series and parent_series.collection_id is not None) else None
+            col_active = True if (not parent_series or parent_series.collection_id is None) else bool(col and col.is_active and not col.is_deleted)
+            effective_active = bool(col_active and parent_series and parent_series.is_active and cset.is_active)
+            if not effective_active and not (owned_set_ids and cset.id in owned_set_ids):
+                continue
+        filtered_sets.append((cset, sorted_instances))
+
+    shop_item_map = get_shop_item_map(db, "CANVAS_SET", [cs.id for cs, _ in filtered_sets])
+
+    sets_by_series = defaultdict(list)
+    for cset, sorted_instances in filtered_sets:
+        parent_series = series_map.get(cset.series_id)
+        col_id = parent_series.collection_id if parent_series else None
         shop_item = shop_item_map.get(cset.id)
         orig = shop_item.original_price if shop_item else (cset.exchange_price or 50)
         item_id = shop_item.id if shop_item else 7000 + cset.id
@@ -81,6 +153,7 @@ def get_canvases_config(db: Session, only_active: bool = True, apply_promo: bool
             shop_item_id=item_id,
             series_id=cset.series_id,
             active_targets=active_targets,
+            collection_id=col_id,
         )
         sets_by_series[cset.series_id].append({
             "id": cset.id,
@@ -97,93 +170,28 @@ def get_canvases_config(db: Session, only_active: bool = True, apply_promo: bool
             "instances": sorted_instances,
         })
 
-    return [
-        {
+    results = []
+    for series in filtered_series_list:
+        series_sets = sets_by_series.get(series.id, [])
+        if only_active and not series_sets:
+            continue
+        col = col_map.get(series.collection_id) if series.collection_id is not None else None
+        results.append({
             "id": series.id,
+            "collection_id": series.collection_id,
+            "collection_name": col.name if col else None,
+            "collection_sort_order": col.sort_order if col else 0,
+            "collection_is_active": bool(col.is_active and not col.is_deleted) if col else True,
+            "collection_cover_image_url": col.cover_image_url if col else None,
             "name": series.name,
             "sort_order": series.sort_order,
             "is_active": series.is_active,
             "is_deleted": series.is_deleted,
             "created_at": series.created_at,
-            "sets": sets_by_series.get(series.id, []),
-        }
-        for series in series_list
-    ]
-
-
-def create_canvas_series(db: Session, name: str, sort_order: int = 0) -> CanvasSeries:
-    """新建画布分类系列"""
-    max_id = db.query(CanvasSeries.id).order_by(CanvasSeries.id.desc()).first()
-    next_id = 1 if not max_id else max_id[0] + 1
-    series = CanvasSeries(id=next_id, name=name, sort_order=sort_order, is_active=True)
-    db.add(series)
-    db.commit()
-    db.refresh(series)
-    series.sets = []
-    return series
-
-
-def update_canvas_series(db: Session, series_id: int, name: str, sort_order: int) -> CanvasSeries:
-    """更新画布分类系列基本信息"""
-    series = db.query(CanvasSeries).filter(
-        CanvasSeries.id == series_id, CanvasSeries.is_deleted == False
-    ).first()
-    if not series:
-        raise HTTPException(status_code=404, detail="画布分类系列不存在")
-    series.name = name
-    series.sort_order = sort_order
-    db.commit()
-    db.refresh(series)
-    return series
-
-
-def toggle_canvas_series_active(db: Session, series_id: int) -> CanvasSeries:
-    """切换系列启用/停用状态"""
-    series = db.query(CanvasSeries).filter(
-        CanvasSeries.id == series_id, CanvasSeries.is_deleted == False
-    ).first()
-    if not series:
-        raise HTTPException(status_code=404, detail="画布分类系列不存在")
-    series.is_active = not series.is_active
-    db.commit()
-    db.refresh(series)
-    return series
-
-
-def delete_canvas_series_cascade(db: Session, series_id: int):
-    """级联软删除分类系列、下属画布套与图片，并同步下架 ShopItem"""
-    series = db.query(CanvasSeries).filter(
-        CanvasSeries.id == series_id, CanvasSeries.is_deleted == False
-    ).first()
-    if not series:
-        raise HTTPException(status_code=404, detail="画布分类系列不存在")
-
-    has_builtin_set = db.query(CanvasSet).filter(
-        CanvasSet.series_id == series_id,
-        CanvasSet.id == 3001,
-        CanvasSet.is_deleted == False,
-    ).first()
-    if series.name == "恐龙世界" or series.id == 1 or has_builtin_set:
-        raise HTTPException(status_code=400, detail="系统内置画布系列（恐龙世界）不允许删除，但可以停用")
-
-    series.is_deleted = True
-    sets = db.query(CanvasSet).filter(CanvasSet.series_id == series_id).all()
-    set_ids = [cset.id for cset in sets]
-    if set_ids:
-        db.query(CanvasSet).filter(CanvasSet.id.in_(set_ids)).update(
-            {"is_deleted": True}, synchronize_session=False
-        )
-        db.query(CanvasInstance).filter(CanvasInstance.canvas_set_id.in_(set_ids)).update(
-            {"is_deleted": True}, synchronize_session=False
-        )
-        soft_delete_asset_shop_items(db, "CANVAS_SET", set_ids)
-
-    db.commit()
-
-
-def sort_canvas_series(db: Session, series_ids: List[int]):
-    """更新画布分类系列排序顺序"""
-    batch_update_sort_order(db, CanvasSeries, series_ids, commit=True)
+            "sets": series_sets,
+        })
+    results.sort(key=lambda r: (r["collection_sort_order"], r["sort_order"], r["id"]))
+    return results
 
 
 def reorder_sets_in_series(
@@ -275,12 +283,26 @@ def update_canvas_set(
 
 
 def toggle_canvas_set_active(db: Session, set_id: int) -> CanvasSet:
-    """切换画布商品套启用/停用状态，并同步更新关联 ShopItem"""
+    """切换画布商品套启用/停用状态，结合父系列启用态联动更新 ShopItem"""
     cset = db.query(CanvasSet).filter(CanvasSet.id == set_id, CanvasSet.is_deleted == False).first()
     if not cset:
         raise HTTPException(status_code=404, detail="商品套件不存在")
     cset.is_active = not cset.is_active
-    set_asset_shop_items_active(db, "CANVAS_SET", [set_id], cset.is_active)
+    series = db.query(CanvasSeries).filter(CanvasSeries.id == cset.series_id).first()
+    col = (
+        db.query(AssetCollection).filter(AssetCollection.id == series.collection_id).first()
+        if (series and series.collection_id is not None)
+        else None
+    )
+    effective_active = compute_effective_asset_active(
+        series_active=bool(series.is_active) if series else True,
+        series_deleted=bool(series.is_deleted) if series else False,
+        asset_active=bool(cset.is_active),
+        asset_deleted=False,
+        collection_active=bool(col.is_active) if col else True,
+        collection_deleted=bool(col.is_deleted) if col else False,
+    )
+    set_asset_shop_items_active(db, "CANVAS_SET", [set_id], effective_active)
     db.commit()
     db.refresh(cset)
     return cset
@@ -337,86 +359,3 @@ def batch_delete_canvas_sets(db: Session, set_ids: List[int]) -> int:
 def sort_canvas_sets(db: Session, set_ids: List[int]):
     """更新商品套排序顺序 (1..N)"""
     batch_update_sort_order(db, CanvasSet, set_ids, commit=True)
-
-
-async def process_and_save_canvas_instance(
-    db: Session, canvas_set_id: int, aspect_ratio: str, file: UploadFile
-) -> CanvasInstance:
-    """处理上传的画布图片重采样并保存为 JPEG（quality=90），然后记录入库"""
-    cset = db.query(CanvasSet).filter(
-        CanvasSet.id == canvas_set_id, CanvasSet.is_deleted == False
-    ).first()
-    if not cset:
-        raise HTTPException(status_code=404, detail="画布套件不存在")
-
-    try:
-        content = await file.read()
-        image = Image.open(io.BytesIO(content))
-        r_val = RATIO_FLOAT_MAP.get(aspect_ratio, 16 / 9)
-        target_width = 1440
-        target_height = int(target_width / r_val)
-        resized_img = image.resize((target_width, target_height), Image.Resampling.LANCZOS).convert("RGB")
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"图片读取或缩放处理失败: {str(e)}")
-
-    ratio_suffix = aspect_ratio.replace(":", "_")
-    relative_dir = f"canvases/series_{cset.series_id}"
-    physical_dir = os.path.join(settings.upload_dir, relative_dir)
-    os.makedirs(physical_dir, exist_ok=True)
-
-    file_name = f"canvas_{cset.id}_{ratio_suffix}.jpg"
-    physical_path = os.path.join(physical_dir, file_name)
-    resized_img.save(physical_path, format="JPEG", quality=90)
-    image_url = f"/static/uploads/{relative_dir}/{file_name}"
-
-    instance = db.query(CanvasInstance).filter(
-        CanvasInstance.canvas_set_id == cset.id,
-        CanvasInstance.aspect_ratio == aspect_ratio,
-    ).first()
-
-    if not instance:
-        max_id = db.query(CanvasInstance.id).filter(CanvasInstance.id >= 4001).order_by(CanvasInstance.id.desc()).first()
-        next_id = 4001 if not max_id else max_id[0] + 1
-        instance = CanvasInstance(
-            id=next_id,
-            canvas_set_id=cset.id,
-            aspect_ratio=aspect_ratio,
-            image_url=image_url,
-            width=target_width,
-            height=target_height,
-            is_active=True,
-        )
-        db.add(instance)
-    else:
-        instance.image_url = image_url
-        instance.width = target_width
-        instance.height = target_height
-        instance.is_deleted = False
-
-    db.commit()
-    db.refresh(instance)
-    return instance
-
-
-def toggle_canvas_instance_active(db: Session, instance_id: int) -> CanvasInstance:
-    """切换单个图片实例的启用/停用状态"""
-    instance = db.query(CanvasInstance).filter(
-        CanvasInstance.id == instance_id, CanvasInstance.is_deleted == False
-    ).first()
-    if not instance:
-        raise HTTPException(status_code=404, detail="画布图片实例不存在")
-    instance.is_active = not instance.is_active
-    db.commit()
-    db.refresh(instance)
-    return instance
-
-
-def delete_canvas_instance(db: Session, instance_id: int):
-    """软删除单个画布图片实例"""
-    instance = db.query(CanvasInstance).filter(
-        CanvasInstance.id == instance_id, CanvasInstance.is_deleted == False
-    ).first()
-    if not instance:
-        raise HTTPException(status_code=404, detail="画布图片实例不存在")
-    instance.is_deleted = True
-    db.commit()

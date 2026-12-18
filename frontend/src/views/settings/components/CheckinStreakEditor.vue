@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Trash2 } from 'lucide-vue-next'
 import type { StreakRuleItem } from '@/api/checkin'
 import { showToast } from '@/utils/toast'
 
@@ -79,7 +80,7 @@ function addPresetStreak(days: number, reward: number) {
             title="删除该阶梯"
             @click="removeStreakRule(index)"
           >
-            🗑️
+            <Trash2 :size="15" :stroke-width="2.2" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -212,19 +213,26 @@ function addPresetStreak(days: number, reward: number) {
 }
 
 .btn-delete-streak {
-  background: none;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.09);
+  border: 1px solid rgba(239, 68, 68, 0.38);
   cursor: pointer;
-  padding: 4px;
-  font-size: 0.85rem;
-  border-radius: 4px;
   margin-left: auto;
-  opacity: 0.7;
-  transition: opacity 0.15s;
+  transition: all 0.2s ease;
 }
 
 .btn-delete-streak:hover {
-  opacity: 1;
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(239, 68, 68, 0.32);
 }
 
 .streak-actions-bar {

@@ -22,8 +22,6 @@ import com.example.dinoroar.data.local.DinoDatabase
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.LogCanvasDao
 import com.example.dinoroar.data.local.LogCanvasEntity
-import com.example.dinoroar.data.local.CanvasInstanceDao
-import com.example.dinoroar.data.local.CanvasInstanceEntity
 import kotlinx.coroutines.CancellationException
 
 @Singleton
@@ -33,50 +31,12 @@ class DiaryLogSyncer @Inject constructor(
     private val attachmentDao: AttachmentDao,
     private val logPersonDao: LogPersonDao,
     private val logCanvasDao: LogCanvasDao,
-    private val canvasInstanceDao: CanvasInstanceDao,
     private val apiService: DinoApiService,
     private val securePrefs: SecurePrefs,
     private val syncSessionGate: SyncSessionGate
 ) {
     companion object {
         private const val TAG = "DiaryLogSyncer"
-
-        /**
-         * 计算日志下发画布实例缓存的更新实体：
-         * - 本地不存在时按服务端路径新建；
-         * - 本地已存在但 `imageUrl` 或 `aspectRatio` 发生变化时覆写校准，杜绝切服/更图后沿用旧路径。
-         */
-        internal fun resolveCanvasInstanceUpsert(
-            existing: CanvasInstanceEntity?,
-            canvasInstanceId: Int?,
-            serverImageUrl: String?,
-            serverAspectRatio: String,
-            createdAt: String
-        ): CanvasInstanceEntity? {
-            val cleanUrl = serverImageUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            if (canvasInstanceId == null) return null
-
-            return if (existing == null) {
-                CanvasInstanceEntity(
-                    id = canvasInstanceId,
-                    canvasSetId = 3001,
-                    aspectRatio = serverAspectRatio,
-                    imageUrl = cleanUrl,
-                    width = 1440,
-                    height = 720,
-                    isActive = true,
-                    isDeleted = false,
-                    createdAt = createdAt
-                )
-            } else if (existing.imageUrl != cleanUrl || existing.aspectRatio != serverAspectRatio) {
-                existing.copy(
-                    aspectRatio = serverAspectRatio,
-                    imageUrl = cleanUrl
-                )
-            } else {
-                null
-            }
-        }
     }
 
     suspend fun syncLogs(isManual: Boolean): Set<String> = withContext(Dispatchers.IO) {
@@ -115,7 +75,7 @@ class DiaryLogSyncer @Inject constructor(
                 updated_at = it.updatedAt,
                 version = it.version,
                 person_uuids = personUuids,
-                canvas_instance_id = logCanvas?.canvasInstanceId,
+                canvas_instance_id = logCanvas?.canvasInstanceId?.takeIf { it > 0 },
                 canvas_aspect_ratio = logCanvas?.canvasAspectRatio ?: "2:1"
             )
         }
@@ -247,25 +207,17 @@ class DiaryLogSyncer @Inject constructor(
             isLocalOnly = false
         )
 
-        val canvasInstanceId = serverLog.canvas_instance_id
-        val imageUrl = serverLog.canvas_image_url
-        val existingInstance = if (canvasInstanceId != null && !imageUrl.isNullOrBlank()) {
-            canvasInstanceDao.getInstanceById(canvasInstanceId)
+        val validCanvasId = serverLog.canvas_instance_id?.takeIf { it > 0 }
+        val cleanCanvasUrl = if (validCanvasId != null) {
+            serverLog.canvas_image_url?.trim()?.takeIf { it.isNotEmpty() }
         } else {
             null
         }
-        val canvasInstanceToUpsert = resolveCanvasInstanceUpsert(
-            existing = existingInstance,
-            canvasInstanceId = canvasInstanceId,
-            serverImageUrl = imageUrl,
-            serverAspectRatio = serverLog.canvas_aspect_ratio,
-            createdAt = serverLog.created_at
-        )
-
         val logCanvasEntity = LogCanvasEntity(
             logUuid = serverLog.uuid,
-            canvasInstanceId = serverLog.canvas_instance_id,
-            canvasAspectRatio = serverLog.canvas_aspect_ratio
+            canvasInstanceId = validCanvasId,
+            canvasAspectRatio = serverLog.canvas_aspect_ratio,
+            canvasImageUrl = cleanCanvasUrl
         )
 
         val refs = serverLog.person_uuids.map { personUuid ->
@@ -274,7 +226,6 @@ class DiaryLogSyncer @Inject constructor(
 
         database.withTransaction {
             logDao.insertOrUpdate(logEntity)
-            canvasInstanceToUpsert?.let { canvasInstanceDao.insertOrUpdateAll(listOf(it)) }
             logCanvasDao.insertOrUpdate(logCanvasEntity)
             logPersonDao.deleteCrossRefsForLog(serverLog.uuid)
             logPersonDao.insertCrossRefs(refs)

@@ -1,23 +1,35 @@
 package com.example.dinoroar.ui.sticker
 
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StickerInventoryCodec
 import com.example.dinoroar.data.repository.StickerRepository
+import com.example.dinoroar.network.AssetCollectionDto
 import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.network.StickerSeriesDto
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.common.AssetTopAppBar
+import com.example.dinoroar.ui.common.CollectionCoverGrid
+import com.example.dinoroar.ui.common.CollectionSwitchHeader
+import com.example.dinoroar.ui.common.CollectionSwitcherDropdownOverlay
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
 import com.example.dinoroar.ui.common.LinkedCategorySplitPane
+import com.example.dinoroar.ui.common.voice.DinoVoiceIslandOverlay
+import com.example.dinoroar.ui.common.voice.rememberSingleFieldVoiceController
+import com.example.dinoroar.ui.diary.AssetRetentionFilter
+import com.example.dinoroar.ui.diary.CollectionRetentionFilter
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -61,10 +73,28 @@ fun StickerExchangeScreen(
 
     var eggEnergy by remember { mutableIntStateOf(securePrefs.eggEnergy) }
     var userInventory by remember { mutableStateOf(securePrefs.stickerInventory) }
+    var collectionsList by remember { mutableStateOf<List<AssetCollectionDto>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<StickerSeriesDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isOffline by remember { mutableStateOf(false) }
 
+    var selectedCollectionId by remember { mutableStateOf<Int?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var onlyUnowned by remember { mutableStateOf(false) }
+    var switcherExpanded by remember { mutableStateOf(false) }
+
+    val coverSearchVoiceController = rememberSingleFieldVoiceController(
+        label = "搜索合集",
+        isSearchField = true
+    ) { recognized ->
+        searchQuery = recognized
+    }
+
+    LaunchedEffect(selectedCollectionId) {
+        if (selectedCollectionId == null) switcherExpanded = false
+    }
+
+    // 购物车状态跨越合集切换与返回封面墙持久保留
     val cart = remember { mutableStateMapOf<Int, Int>() }
     var showCartConfirmDialog by remember { mutableStateOf(false) }
     var showCartDrawer by remember { mutableStateOf(false) }
@@ -78,129 +108,217 @@ fun StickerExchangeScreen(
     LaunchedEffect(Unit) {
         isLoading = true
         try {
-            val res = stickerRepository.fetchStickersAndInventory()
+            val res = stickerRepository.fetchStickersAndInventory(includeOwnedInactive = false)
             eggEnergy = res.eggEnergy
             userInventory = res.stickerInventory
-            seriesList = res.activeSeriesList
+            collectionsList = res.collections
+            seriesList = res.seriesList
             isOffline = false
         } catch (e: Exception) {
             isOffline = true
-            Log.w("StickerExchange", "Network load failed, falling back to local: ${e.message}")
+            Log.w("StickerExchange", "Network load failed: ${e.message}")
         } finally {
             isLoading = false
         }
     }
 
-    var onlyUnowned by remember { mutableStateOf(false) }
+    // 下钻专场按系统返回键优先回到封面墙
+    BackHandler(enabled = selectedCollectionId != null) {
+        selectedCollectionId = null
+    }
+
+    val collectionCards = remember(collectionsList, seriesList, inventoryMap, onlyUnowned) {
+        CollectionRetentionFilter.buildStickerMallCollections(
+            collections = collectionsList,
+            seriesList = seriesList,
+            inventoryMap = inventoryMap,
+            onlyUnowned = onlyUnowned
+        )
+    }
 
     val visibleSeriesList = remember(seriesList, inventoryMap, onlyUnowned) {
-        if (onlyUnowned) {
-            seriesList.filter { series ->
-                series.stickers.any { it.is_active && !it.is_deleted && (inventoryMap[it.id] ?: 0) == 0 }
-            }
-        } else {
-            seriesList
-        }
+        AssetRetentionFilter.filterMallStickerSeries(
+            seriesList = seriesList,
+            inventoryMap = inventoryMap,
+            onlyUnowned = onlyUnowned
+        )
+    }
+
+    val seriesInSelectedCollection = remember(visibleSeriesList, selectedCollectionId) {
+        if (selectedCollectionId == null) emptyList()
+        else visibleSeriesList.filter { it.collection_id == selectedCollectionId }
+    }
+
+    val activeCollectionCard = remember(collectionCards, selectedCollectionId) {
+        collectionCards.find { it.collectionId == selectedCollectionId }
     }
 
     val appColors = LocalAppColors.current
 
-    Scaffold(
-        modifier = modifier,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            if (showTopAppBar) {
-                AssetTopAppBar(
-                    title = "贴纸商城 🛒",
-                    onBack = onBack,
-                    eggEnergy = eggEnergy,
-                    filterText = "未拥有",
-                    filterSelected = onlyUnowned,
-                    onFilterToggle = { onlyUnowned = !onlyUnowned },
-                    showTrailingEnergy = true
-                )
-            }
-        },
-        bottomBar = {
-            if (cart.isNotEmpty()) {
-                val totalCost = cart.entries.sumOf { entry ->
-                    val st = seriesList.flatMap { it.stickers }.find { it.id == entry.key }
-                    (st?.exchange_price ?: 0) * entry.value
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                if (showTopAppBar) {
+                    AssetTopAppBar(
+                        title = if (selectedCollectionId == null) "贴纸商城 🛒" else (activeCollectionCard?.name ?: "贴纸专场"),
+                        onBack = {
+                            if (selectedCollectionId != null) selectedCollectionId = null else onBack()
+                        },
+                        eggEnergy = eggEnergy,
+                        filterText = "未拥有",
+                        filterSelected = onlyUnowned,
+                        onFilterToggle = { onlyUnowned = !onlyUnowned },
+                        showTrailingEnergy = true
+                    )
                 }
-                StickerExchangeBottomCartBar(
-                    totalCost = totalCost,
-                    totalQty = cart.values.sum(),
-                    eggEnergy = eggEnergy,
-                    onToggleDrawer = { showCartDrawer = !showCartDrawer },
-                    onCheckout = { showCartConfirmDialog = true }
-                )
-            }
-        },
-        containerColor = appColors.darkBg
-    ) { innerPadding ->
-        LinkedCategorySplitPane(
-            items = visibleSeriesList,
-            labelSelector = { it.name },
-            emptyMessage = if (onlyUnowned) "全馆贴纸均已拥有，太棒啦！ 🦖" else "暂无可用系列分类",
-            isLoading = isLoading,
-            leftPaneWidth = 100.dp,
-            leftItemVerticalPadding = 20.dp,
-            leftItemHorizontalPadding = 12.dp,
-            leftFontSize = 13.sp,
-            rightBottomPadding = 80.dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) { series ->
-            val rawStickers = series.stickers.filter { it.is_active && !it.is_deleted }
-            val stickers = if (onlyUnowned) {
-                rawStickers.filter { (inventoryMap[it.id] ?: 0) == 0 }
-            } else {
-                rawStickers
-            }
-            if (stickers.isEmpty()) {
-                Text(
-                    text = "暂无贴纸",
-                    color = appColors.textSecondary.copy(alpha = 0.5f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
+            },
+            bottomBar = {
+                if (cart.isNotEmpty()) {
+                    val totalCost = cart.entries.sumOf { entry ->
+                        val st = seriesList.flatMap { it.stickers }.find { it.id == entry.key }
+                        (st?.exchange_price ?: 0) * entry.value
+                    }
+                    StickerExchangeBottomCartBar(
+                        totalCost = totalCost,
+                        totalQty = cart.values.sum(),
+                        eggEnergy = eggEnergy,
+                        onToggleDrawer = { showCartDrawer = !showCartDrawer },
+                        onCheckout = { showCartConfirmDialog = true }
+                    )
+                }
+            },
+            containerColor = appColors.darkBg
+        ) { innerPadding ->
+            if (selectedCollectionId == null) {
+                CollectionCoverGrid(
+                    collections = collectionCards,
+                    serverBaseUrl = serverBaseUrl,
+                    isLoading = isLoading,
+                    emptyMessage = if (onlyUnowned) "全馆贴纸均已拥有，太棒啦！ 🦖" else "暂无可用贴纸主题合集",
+                    accentColor = appColors.neonAmber,
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    onSelectCollection = { cid -> selectedCollectionId = cid },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding()
                 )
             } else {
-                stickers.chunked(2).forEach { rowStickers ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowStickers.forEach { sticker ->
-                            val currentCartTotalCost = cart.entries.sumOf { entry ->
-                                val st = seriesList.flatMap { it.stickers }.find { it.id == entry.key }
-                                (st?.exchange_price ?: 0) * entry.value
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding()
+                ) {
+                    CollectionSwitchHeader(
+                        activeCollection = activeCollectionCard,
+                        accentColor = appColors.neonAmber,
+                        onBackToWall = { selectedCollectionId = null },
+                        onOpenSwitcher = { switcherExpanded = true }
+                    )
+
+                    if (seriesInSelectedCollection.size <= 1) {
+                        // 单系列合集自动隐藏左侧系列栏，100% 全宽 2 列展示
+                        val singleSeries = seriesInSelectedCollection.firstOrNull()
+                        val stickers = singleSeries?.stickers.orEmpty()
+                        if (stickers.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = androidx.compose.ui.Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (onlyUnowned) "该主题下的贴纸已全部拥有咯 🎨" else "暂无在售贴纸",
+                                    color = appColors.textSecondary,
+                                    fontSize = 13.sp
+                                )
                             }
-                            val cartQty = cart[sticker.id] ?: 0
-                            StickerExchangeGridCard(
-                                sticker = sticker,
-                                ownedCount = inventoryMap[sticker.id] ?: 0,
-                                cartQty = cartQty,
-                                currentCartTotalCost = currentCartTotalCost,
-                                eggEnergy = eggEnergy,
-                                isOffline = isOffline,
-                                serverBaseUrl = serverBaseUrl,
-                                modifier = Modifier.weight(1f),
-                                onAddOne = { cart[sticker.id] = cartQty + 1 },
-                                onRemoveOne = {
-                                    if (cartQty > 1) cart[sticker.id] = cartQty - 1 else cart.remove(sticker.id)
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 90.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                if (singleSeries != null) {
+                                    item {
+                                        Text(
+                                            text = singleSeries.name,
+                                            color = appColors.neonAmber,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(bottom = 4.dp)
+                                        )
+                                    }
                                 }
-                            )
+                                items(stickers.chunked(2).size) { rowIdx ->
+                                    val rowStickers = stickers.chunked(2)[rowIdx]
+                                    StickerExchangePairRow(
+                                        rowStickers = rowStickers,
+                                        seriesList = seriesList,
+                                        inventoryMap = inventoryMap,
+                                        cart = cart,
+                                        eggEnergy = eggEnergy,
+                                        isOffline = isOffline,
+                                        serverBaseUrl = serverBaseUrl
+                                    )
+                                }
+                            }
                         }
-                        repeat(2 - rowStickers.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    } else {
+                        LinkedCategorySplitPane(
+                            items = seriesInSelectedCollection,
+                            labelSelector = { it.name },
+                            emptyMessage = if (onlyUnowned) "该主题下的贴纸均已拥有！" else "暂无可用系列",
+                            isLoading = isLoading,
+                            leftPaneWidth = 96.dp,
+                            leftItemVerticalPadding = 18.dp,
+                            leftItemHorizontalPadding = 10.dp,
+                            leftFontSize = 12.5.sp,
+                            rightBottomPadding = 86.dp,
+                            modifier = Modifier.fillMaxSize()
+                        ) { series ->
+                            series.stickers.chunked(2).forEach { rowStickers ->
+                                StickerExchangePairRow(
+                                    rowStickers = rowStickers,
+                                    seriesList = seriesList,
+                                    inventoryMap = inventoryMap,
+                                    cart = cart,
+                                    eggEnergy = eggEnergy,
+                                    isOffline = isOffline,
+                                    serverBaseUrl = serverBaseUrl
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        // 封面墙态展示搜索语音灵动岛（避让购物车底栏与 IME）；下钻专场未展下拉时不展示
+        DinoVoiceIslandOverlay(
+            controller = coverSearchVoiceController,
+            visible = selectedCollectionId == null && !showCartDrawer && !showCartConfirmDialog,
+            idleBottomPadding = if (cart.isNotEmpty()) 78.dp else 16.dp,
+            idleEndPadding = 16.dp
+        )
+
+        // 专场切换下拉浮层：展开瞬间同窗浮现搜索文本框与语音灵动岛
+        CollectionSwitcherDropdownOverlay(
+            expanded = selectedCollectionId != null && switcherExpanded,
+            collections = collectionCards,
+            activeCollectionId = selectedCollectionId,
+            accentColor = appColors.neonAmber,
+            onDismiss = { switcherExpanded = false },
+            onSelectCollection = { cid ->
+                switcherExpanded = false
+                selectedCollectionId = cid
+            }
+        )
     }
 
     StickerExchangeCartDrawer(
@@ -239,5 +357,48 @@ fun StickerExchangeScreen(
             textPrimary = appColors.textPrimary,
             textSecondary = appColors.textSecondary
         )
+    }
+}
+
+@Composable
+private fun StickerExchangePairRow(
+    rowStickers: List<StickerConfigDto>,
+    seriesList: List<StickerSeriesDto>,
+    inventoryMap: Map<Int, Int>,
+    cart: MutableMap<Int, Int>,
+    eggEnergy: Int,
+    isOffline: Boolean,
+    serverBaseUrl: String
+) {
+    val currentCartTotalCost = cart.entries.sumOf { entry ->
+        val st = seriesList.flatMap { it.stickers }.find { it.id == entry.key }
+        (st?.exchange_price ?: 0) * entry.value
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        rowStickers.forEach { sticker ->
+            val cartQty = cart[sticker.id] ?: 0
+            StickerExchangeGridCard(
+                sticker = sticker,
+                ownedCount = inventoryMap[sticker.id] ?: 0,
+                cartQty = cartQty,
+                currentCartTotalCost = currentCartTotalCost,
+                eggEnergy = eggEnergy,
+                isOffline = isOffline,
+                serverBaseUrl = serverBaseUrl,
+                modifier = Modifier.weight(1f),
+                onAddOne = { cart[sticker.id] = cartQty + 1 },
+                onRemoveOne = {
+                    if (cartQty > 1) cart[sticker.id] = cartQty - 1 else cart.remove(sticker.id)
+                }
+            )
+        }
+        repeat(2 - rowStickers.size) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
     }
 }

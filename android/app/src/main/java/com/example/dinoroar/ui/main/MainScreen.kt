@@ -23,6 +23,8 @@ import com.example.dinoroar.data.sync.SyncState
 import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.voice.DinoVoiceIslandOverlay
+import com.example.dinoroar.ui.common.voice.rememberSingleFieldVoiceController
 import com.example.dinoroar.ui.main.components.*
 import kotlinx.coroutines.launch
 
@@ -59,6 +61,7 @@ fun MainScreen(
 
     val isProbing by networkRouteManager.isProbing.collectAsStateWithLifecycle()
     val probeMessage by networkRouteManager.probeMessage.collectAsStateWithLifecycle()
+    val isRouteReachable by networkRouteManager.isRouteReachable.collectAsStateWithLifecycle()
 
     // 从 ViewModel 中订阅数据流
     val logs by viewModel.logs.collectAsStateWithLifecycle()
@@ -150,17 +153,36 @@ fun MainScreen(
     val syncState by syncManager.syncState.collectAsStateWithLifecycle()
     val allDinoConfigs by repository.getAllActiveDinoConfigsFlow().collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // 触发启动同步与签到状态刷新 (仅拉取状态，不自动签到)
+    // 触发启动同步与签到状态刷新（先由 SyncManager 确认线路连通，不可达时不无谓发请求）
     LaunchedEffect(Unit) {
-        syncManager.sync()
-        viewModel.fetchCheckInStatus(apiService)
+        val syncRes = syncManager.sync()
+        if (syncRes !is SyncState.Error || networkRouteManager.isRouteReachable.value != false) {
+            viewModel.fetchCheckInStatus(apiService)
+            viewModel.refreshEnergyDeltaSummary(apiService)
+        }
+    }
+
+    // 每次后台/手动同步完成后，同步刷新首页真实账本增量（含加倍活动奖励）
+    LaunchedEffect(syncState) {
+        if (syncState is SyncState.Success) {
+            viewModel.refreshEnergyDeltaSummary(apiService)
+        }
     }
 
     val observedEggEnergy by securePrefs.eggEnergyFlow.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.DASHBOARD) }
+    var diarySearchQuery by rememberSaveable { mutableStateOf("") }
+    var showDiaryFilterSheet by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val listState = rememberLazyListState()
+
+    val diarySearchVoiceController = rememberSingleFieldVoiceController(
+        label = "搜索日记",
+        isSearchField = true
+    ) { recognized ->
+        diarySearchQuery = recognized
+    }
 
     val selectedFilterPersonsForBack by viewModel.selectedFilterPersonUuids.collectAsStateWithLifecycle()
 
@@ -209,157 +231,185 @@ fun MainScreen(
             }
         }
     ) {
-        Scaffold(
-            topBar = {
-                MainTopBar(
-                    currentTab = currentTab,
-                    hasFilterPersons = selectedFilterPersonsForBack.isNotEmpty(),
-                    onMenuClick = { coroutineScope.launch { drawerState.open() } },
-                    onBackClick = {
-                        if (currentTab == MainTab.HANDCRAFT_SHOP) {
-                            currentTab = MainTab.DASHBOARD
-                        } else if (currentTab == MainTab.DIARY_LIST && selectedFilterPersonsForBack.isNotEmpty()) {
-                            viewModel.clearFilter()
-                            currentTab = MainTab.DASHBOARD
-                        }
-                    },
-                    observedEggEnergy = observedEggEnergy,
-                    checkInStatus = checkInStatus,
-                    isCheckingIn = isCheckingIn,
-                    onCheckInClick = { handleCheckInAction() },
-                    onNavigateToEnergyLedger = onNavigateToEnergyLedger,
-                    currentServerUrl = serverBaseUrl,
-                    intranetUrl = securePrefs.intranetUrl ?: "",
-                    extranetUrl = securePrefs.extranetUrl ?: "",
-                    syncState = syncState,
-                    isProbing = isProbing,
-                    probeMessage = probeMessage,
-                    onProbeClick = {
-                        coroutineScope.launch {
-                            networkRouteManager.raceAndSwitchRoutes(isManualTrigger = true)
-                        }
-                    },
-                    onSyncClick = {
-                        coroutineScope.launch {
-                            val result = syncManager.sync(isManual = true)
-                            if (result is SyncState.Success) {
-                                Toast.makeText(context, "同步成功！", Toast.LENGTH_SHORT).show()
-                            } else if (result is SyncState.Error) {
-                                Toast.makeText(context, "同步失败: ${result.error}", Toast.LENGTH_SHORT).show()
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    MainTopBar(
+                        currentTab = currentTab,
+                        hasFilterPersons = selectedFilterPersonsForBack.isNotEmpty(),
+                        onMenuClick = { coroutineScope.launch { drawerState.open() } },
+                        onBackClick = {
+                            if (currentTab == MainTab.HANDCRAFT_SHOP) {
+                                currentTab = MainTab.DASHBOARD
+                            } else if (currentTab == MainTab.DIARY_LIST && selectedFilterPersonsForBack.isNotEmpty()) {
+                                viewModel.clearFilter()
+                                currentTab = MainTab.DASHBOARD
+                            }
+                        },
+                        observedEggEnergy = observedEggEnergy,
+                        checkInStatus = checkInStatus,
+                        isCheckingIn = isCheckingIn,
+                        onCheckInClick = { handleCheckInAction() },
+                        onNavigateToEnergyLedger = onNavigateToEnergyLedger,
+                        currentServerUrl = serverBaseUrl,
+                        intranetUrl = securePrefs.intranetUrl ?: "",
+                        extranetUrl = securePrefs.extranetUrl ?: "",
+                        syncState = syncState,
+                        isProbing = isProbing,
+                        probeMessage = probeMessage,
+                        isRouteReachable = isRouteReachable,
+                        onProbeClick = {
+                            coroutineScope.launch {
+                                networkRouteManager.raceAndSwitchRoutes(isManualTrigger = true)
+                            }
+                        },
+                        onSyncClick = {
+                            coroutineScope.launch {
+                                val result = syncManager.sync(isManual = true)
+                                if (result is SyncState.Success) {
+                                    Toast.makeText(context, "同步成功！", Toast.LENGTH_SHORT).show()
+                                } else if (result is SyncState.Error) {
+                                    Toast.makeText(context, "同步失败: ${result.error}", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
+                    )
+                },
+                floatingActionButton = {
+                    if (currentTab != MainTab.HANDCRAFT_SHOP) {
+                        FloatingActionButton(
+                            onClick = { onNavigateToCreate(null) },
+                            containerColor = appColors.neonAmber,
+                            contentColor = Color.Black
+                        ) {
+                            Icon(imageVector = Icons.Default.Add, contentDescription = "Add Diary")
+                        }
                     }
-                )
-            },
-            floatingActionButton = {
-                if (currentTab != MainTab.HANDCRAFT_SHOP) {
-                    FloatingActionButton(
-                        onClick = { onNavigateToCreate(null) },
-                        containerColor = appColors.neonAmber,
-                        contentColor = Color.Black
-                    ) {
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "Add Diary")
+                },
+                containerColor = appColors.darkBg
+            ) { innerPadding ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (currentTab) {
+                        MainTab.DASHBOARD -> {
+                            DashboardTab(
+                                logs = logs,
+                                allAttachments = allAttachments,
+                                allPersons = allPersons,
+                                allCrossRefs = allCrossRefs,
+                                allCategories = allCategories,
+                                securePrefs = securePrefs,
+                                eggEnergy = observedEggEnergy,
+                                energyDelta = energyDelta,
+                                reviewSummary = reviewSummary,
+                                categorySummaries = categorySummaries,
+                                apiService = apiService,
+                                onNavigateToDetail = onNavigateToDetail,
+                                onNavigateToCreate = onNavigateToCreate,
+                                onFilterPerson = { personUuid ->
+                                    viewModel.applyFilter(setOf(personUuid), emptySet(), emptySet())
+                                    currentTab = MainTab.DIARY_LIST
+                                },
+                                onNavigateToPersonManage = onNavigateToPersonCategoryManage,
+                                onNavigateToHandcraftShop = { currentTab = MainTab.HANDCRAFT_SHOP },
+                                checkInStatus = checkInStatus,
+                                onOpenCheckInDialog = { handleCheckInAction() },
+                                onOpenEnergyHistory = onNavigateToEnergyLedger,
+                                innerPadding = innerPadding
+                            )
+                        }
+                        MainTab.DIARY_LIST -> {
+                            DiaryListTab(
+                                filteredLogs = filteredLogs,
+                                logPersonMap = logPersonMap,
+                                logAttachmentsMap = logAttachmentsMap,
+                                stickerConfigMap = stickerConfigMap,
+                                serverBaseUrl = serverBaseUrl,
+                                allPersons = allPersons,
+                                selectedFilterPersonUuids = selectedFilterPersonUuids,
+                                selectedFilterMonths = selectedFilterMonths,
+                                selectedFilterMoods = selectedFilterMoods,
+                                searchQuery = diarySearchQuery,
+                                onSearchQueryInput = { diarySearchQuery = it },
+                                onOpenFilterSheet = { showDiaryFilterSheet = true },
+                                onSearchQueryChange = { q -> viewModel.searchQuery.value = q },
+                                onClearFilter = {
+                                    viewModel.clearFilter()
+                                },
+                                onRemovePersonFilter = { personUuid ->
+                                    viewModel.applyFilter(selectedFilterPersonUuids - personUuid, selectedFilterMonths, selectedFilterMoods)
+                                },
+                                onRemoveMonthFilter = { month ->
+                                    viewModel.applyFilter(selectedFilterPersonUuids, selectedFilterMonths - month, selectedFilterMoods)
+                                },
+                                onRemoveMoodFilter = { moodId ->
+                                    viewModel.applyFilter(selectedFilterPersonUuids, selectedFilterMonths, selectedFilterMoods - moodId)
+                                },
+                                onDeleteLog = { logUuid ->
+                                    coroutineScope.launch {
+                                        repository.softDeleteLog(logUuid)
+                                        Toast.makeText(context, "日记已删除，将在下次同步时上报", Toast.LENGTH_SHORT).show()
+                                        syncManager.sync()
+                                    }
+                                },
+                                onNavigateToCreate = onNavigateToCreate,
+                                onNavigateToDetail = onNavigateToDetail,
+                                repository = repository,
+                                syncManager = syncManager,
+                                listState = listState,
+                                innerPadding = innerPadding
+                            )
+                        }
+                        MainTab.PERSONS -> {
+                            PersonsTab(
+                                allPersons = allPersons,
+                                allCategories = allCategories,
+                                repository = repository,
+                                onNavigateToPersonCategoryManage = onNavigateToPersonCategoryManage,
+                                innerPadding = innerPadding
+                            )
+                        }
+                        MainTab.HANDCRAFT_SHOP -> {
+                            HandcraftShopMenuScreen(
+                                apiService = apiService,
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
                     }
-                }
-            },
-            containerColor = appColors.darkBg
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (currentTab) {
-                    MainTab.DASHBOARD -> {
-                        DashboardTab(
-                            logs = logs,
-                            allAttachments = allAttachments,
-                            allPersons = allPersons,
-                            allCrossRefs = allCrossRefs,
-                            allCategories = allCategories,
-                            securePrefs = securePrefs,
-                            eggEnergy = observedEggEnergy,
-                            energyDelta = energyDelta,
-                            reviewSummary = reviewSummary,
-                            categorySummaries = categorySummaries,
-                            apiService = apiService,
-                            onNavigateToDetail = onNavigateToDetail,
-                            onNavigateToCreate = onNavigateToCreate,
-                            onFilterPerson = { personUuid ->
-                                viewModel.applyFilter(setOf(personUuid), emptySet(), emptySet())
-                                currentTab = MainTab.DIARY_LIST
-                            },
-                            onNavigateToPersonManage = onNavigateToPersonCategoryManage,
-                            onNavigateToHandcraftShop = { currentTab = MainTab.HANDCRAFT_SHOP },
-                            checkInStatus = checkInStatus,
-                            onOpenCheckInDialog = { handleCheckInAction() },
-                            onOpenEnergyHistory = onNavigateToEnergyLedger,
-                            innerPadding = innerPadding
-                        )
-                    }
-                    MainTab.DIARY_LIST -> {
-                        DiaryListTab(
-                            filteredLogs = filteredLogs,
-                            logPersonMap = logPersonMap,
-                            logAttachmentsMap = logAttachmentsMap,
-                            stickerConfigMap = stickerConfigMap,
-                            serverBaseUrl = serverBaseUrl,
-                            allPersons = allPersons,
-                            allCategories = allCategories,
-                            allDinoConfigs = allDinoConfigs,
-                            availableMonths = availableMonths,
-                            selectedFilterPersonUuids = selectedFilterPersonUuids,
-                            selectedFilterMonths = selectedFilterMonths,
-                            selectedFilterMoods = selectedFilterMoods,
-                            sortedPersonsForFilter = sortedPersonsForFilter,
-                            onSearchQueryChange = { q -> viewModel.searchQuery.value = q },
-                            onConfirmFilter = { personUuids, months, moods ->
-                                viewModel.applyFilter(personUuids, months, moods)
-                            },
-                            onClearFilter = {
-                                viewModel.clearFilter()
-                            },
-                            onRemovePersonFilter = { personUuid ->
-                                viewModel.applyFilter(selectedFilterPersonUuids - personUuid, selectedFilterMonths, selectedFilterMoods)
-                            },
-                            onRemoveMonthFilter = { month ->
-                                viewModel.applyFilter(selectedFilterPersonUuids, selectedFilterMonths - month, selectedFilterMoods)
-                            },
-                            onRemoveMoodFilter = { moodId ->
-                                viewModel.applyFilter(selectedFilterPersonUuids, selectedFilterMonths, selectedFilterMoods - moodId)
-                            },
-                            onDeleteLog = { logUuid ->
-                                coroutineScope.launch {
-                                    repository.softDeleteLog(logUuid)
-                                    Toast.makeText(context, "日记已删除，将在下次同步时上报", Toast.LENGTH_SHORT).show()
-                                    syncManager.sync()
-                                }
-                            },
-                            onNavigateToCreate = onNavigateToCreate,
-                            onNavigateToDetail = onNavigateToDetail,
-                            repository = repository,
-                            syncManager = syncManager,
-                            listState = listState,
-                            innerPadding = innerPadding
-                        )
-                    }
-                    MainTab.PERSONS -> {
-                        PersonsTab(
-                            allPersons = allPersons,
-                            allCategories = allCategories,
-                            repository = repository,
-                            onNavigateToPersonCategoryManage = onNavigateToPersonCategoryManage,
-                            innerPadding = innerPadding
-                        )
-                    }
-                    MainTab.HANDCRAFT_SHOP -> {
-                        HandcraftShopMenuScreen(
-                            apiService = apiService,
-                            modifier = Modifier.padding(innerPadding)
-                        )
-                    }
-                }
 
-                // 每日签到敲蛋结果顶层提示弹窗 (Topmost Check-in Dialog)
-                CheckInBubble(
-                    state = bubbleState,
-                    onDismiss = { bubbleState = bubbleState.copy(isVisible = false) }
+                    // 每日签到敲蛋结果顶层提示弹窗 (Topmost Check-in Dialog)
+                    CheckInBubble(
+                        state = bubbleState,
+                        onDismiss = { bubbleState = bubbleState.copy(isVisible = false) }
+                    )
+                }
+            }
+
+            // 「我的日记」搜索语音灵动岛：常规态避让右下角 `+` FAB，弹出键盘时自动贴键盘右上方浮现
+            DinoVoiceIslandOverlay(
+                controller = diarySearchVoiceController,
+                visible = currentTab == MainTab.DIARY_LIST &&
+                    !showDiaryFilterSheet &&
+                    drawerState.isClosed &&
+                    !bubbleState.isVisible,
+                idleBottomPadding = 22.dp,
+                idleEndPadding = 86.dp
+            )
+
+            // 同窗筛选抽屉（完整覆盖顶栏与 FAB，内置按人名搜索的动态语音灵动岛）
+            if (showDiaryFilterSheet) {
+                FilterBottomSheet(
+                    onDismissRequest = { showDiaryFilterSheet = false },
+                    availableMonths = availableMonths,
+                    sortedPersonsForFilter = sortedPersonsForFilter,
+                    allCategories = allCategories,
+                    allDinoConfigs = allDinoConfigs,
+                    initialSelectedPersonUuids = selectedFilterPersonUuids,
+                    initialSelectedMonths = selectedFilterMonths,
+                    initialSelectedMoods = selectedFilterMoods,
+                    onConfirmFilter = { personUuids, months, moods ->
+                        viewModel.applyFilter(personUuids, months, moods)
+                        showDiaryFilterSheet = false
+                    }
                 )
             }
         }

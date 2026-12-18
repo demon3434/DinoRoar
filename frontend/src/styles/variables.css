@@ -20,6 +20,16 @@
   --reflection-bg: rgba(34, 197, 94, 0.08);
   --reflection-text: #bbf7d0;
 
+  /* 语义化表面与图表令牌（供看板、侧边栏与全部 16 套亮/暗主题共用） */
+  --surface-subtle: rgba(255, 255, 255, 0.04);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --surface-elevated: rgba(13, 27, 49, 0.8);
+  --surface-solid: #0d1b31;
+  --accent-soft: color-mix(in srgb, var(--primary) 15%, transparent);
+  --accent-border: color-mix(in srgb, var(--primary) 34%, transparent);
+  --card-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  --chart-grid: rgba(148, 163, 184, 0.16);
+
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;

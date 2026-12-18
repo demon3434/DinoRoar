@@ -90,12 +90,21 @@ const emit = defineEmits<{
           </td>
 
           <td style="text-align: center;">
-            <span
-              class="amount-pill font-mono"
-              :class="tx.change_amount > 0 ? 'text-emerald' : 'text-amber'"
-            >
-              {{ tx.change_amount > 0 ? '+' : '' }}{{ tx.change_amount }} 🥚
-            </span>
+            <div style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;">
+              <span
+                class="amount-pill font-mono"
+                :class="tx.change_amount > 0 ? 'text-emerald' : 'text-amber'"
+              >
+                {{ tx.change_amount > 0 ? '+' : '' }}{{ tx.change_amount }} 🥚
+              </span>
+              <span
+                v-if="tx.boost_multiplier && tx.boost_multiplier > 1"
+                class="boost-pill"
+                :title="tx.boost_campaign_name || '蛋能量加倍活动'"
+              >
+                🔥 {{ tx.boost_multiplier }}×
+              </span>
+            </div>
           </td>
 
           <td style="text-align: center;">
@@ -256,6 +265,18 @@ const emit = defineEmits<{
 .amount-pill {
   font-weight: 800;
   font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.boost-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #ffffff;
   white-space: nowrap;
 }
 

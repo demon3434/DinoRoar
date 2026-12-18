@@ -44,6 +44,7 @@ import com.example.dinoroar.media.AudioRecorder
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.stt.SttCoordinator
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.diary.components.EnergyBoostBanner
 
 /**
  * 日记编辑页面的纯 UI 渲染层（Box + Scaffold + 所有子 Section + 语音灵动岛 + 心情选择浮层）。
@@ -148,6 +149,16 @@ fun LogCreateScreenContent(
                     .verticalScroll(scrollState)
                     .padding(16.dp)
             ) {
+                // 0. 限时蛋能量加倍激励条（仅新建日记且存在有效活动时呈现，随滚动上移，绝不遮挡底部键盘与语音岛）
+                if (!state.isEditMode && state.activeBoostSummary?.has_active == true) {
+                    EnergyBoostBanner(
+                        summary = state.activeBoostSummary,
+                        rawContent = state.content,
+                        hasMedia = state.tempAttachments.isNotEmpty() || state.recordedFiles.isNotEmpty()
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
                 // 1. 守护恐龙心情
                 LogCreateMoodSection(
                     selectedMoodDinoId = state.selectedMoodDinoId,
@@ -295,12 +306,11 @@ fun LogCreateScreenContent(
         }
 
         // 🎙️ 顶层全局悬浮胶囊与底部恐龙语音岛
-        if (!state.showMoodSelectScreen && !state.isCompressing) {
-            NeonDinoVoiceIslandOverlay(
-                voiceController = voiceFormController,
-                sttCoordinator = sttCoordinator
-            )
-        }
+        NeonDinoVoiceIslandOverlay(
+            voiceController = voiceFormController,
+            sttCoordinator = sttCoordinator,
+            visible = !state.showMoodSelectScreen && !state.isCompressing && !state.hideMainVoiceIsland
+        )
 
         // 心情选择器全屏滑入覆盖层
         AnimatedVisibility(

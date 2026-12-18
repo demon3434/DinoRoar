@@ -1,5 +1,12 @@
 export type GroupKey = 'users' | 'stickers' | 'promotions' | 'checkin' | 'system' | 'personal'
 
+export interface NavTopLink {
+  key: string
+  to: string
+  emoji: string
+  label: string
+}
+
 export interface NavMenuItem {
   to: string
   label: string
@@ -12,6 +19,15 @@ export interface NavMenuGroup {
   matchPrefixes: string[]
   children: NavMenuItem[]
 }
+
+export const ADMIN_TOP_LINKS: NavTopLink[] = [
+  {
+    key: 'dashboard',
+    to: '/admin/dashboard',
+    emoji: '📊',
+    label: '首页看板'
+  }
+]
 
 export const DEFAULT_OPEN_GROUPS: Record<GroupKey, boolean> = {
   users: false,
@@ -34,8 +50,9 @@ export const ADMIN_NAV_GROUPS: NavMenuGroup[] = [
     key: 'stickers',
     emoji: '🎨',
     label: '手账资产管理',
-    matchPrefixes: ['/admin/stickers', '/admin/canvases'],
+    matchPrefixes: ['/admin/collections', '/admin/stickers', '/admin/canvases'],
     children: [
+      { to: '/admin/collections', label: '📚 主题合集管理' },
       { to: '/admin/stickers', label: '🦄 贴纸管理' },
       { to: '/admin/canvases', label: '🖼️ 画布管理' }
     ]
@@ -43,9 +60,12 @@ export const ADMIN_NAV_GROUPS: NavMenuGroup[] = [
   {
     key: 'promotions',
     emoji: '🎉',
-    label: '优惠活动',
-    matchPrefixes: ['/admin/promotions'],
-    children: [{ to: '/admin/promotions', label: '🏷️ 优惠活动管理' }]
+    label: '活动运营',
+    matchPrefixes: ['/admin/promotions', '/admin/energy-boosts'],
+    children: [
+      { to: '/admin/promotions', label: '🏷️ 商城优惠活动管理' },
+      { to: '/admin/energy-boosts', label: '⚡ 蛋能量加倍活动' }
+    ]
   },
   {
     key: 'checkin',
@@ -87,4 +107,3 @@ export function getGroupFromPath(path: string): GroupKey | null {
   const matched = ADMIN_NAV_GROUPS.find((group) => isGroupActive(group, path))
   return matched ? matched.key : null
 }
-

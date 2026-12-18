@@ -3,6 +3,16 @@ import apiClient from '@/api/client'
 import { triggerBlobDownload } from '@/utils/download'
 import { showToast } from '@/utils/toast'
 
+export interface ImportPackCollectionMeta {
+  name: string
+  description?: string
+  cover_file?: string
+  cover_b64?: string
+  matched_collection_id?: number | null
+  matched_collection_name?: string | null
+  will_create?: boolean
+}
+
 export interface ZipExportImportOptions<TSeries extends { id: number }, TImportSeries> {
   getVisibleSeries: () => TSeries[]
   exportUrl: string
@@ -14,7 +24,7 @@ export interface ZipExportImportOptions<TSeries extends { id: number }, TImportS
 }
 
 /**
- * 贴纸/画布通用的 ZIP 批量导出与导入预览状态管理。
+ * 贴纸/画布通用的 ZIP 批量导出与导入预览状态管理（支持 2.0/1.0 规范与按合集全选）。
  */
 export function useZipExportImport<TSeries extends { id: number }, TImportSeries = any>(
   options: ZipExportImportOptions<TSeries, TImportSeries>
@@ -27,6 +37,8 @@ export function useZipExportImport<TSeries extends { id: number }, TImportSeries
   const importTempToken = ref('')
   const importZipFileName = ref('')
   const importSeriesList = ref<TImportSeries[]>([]) as Ref<TImportSeries[]>
+  const importSpecVersion = ref('1.0')
+  const importPackCollections = ref<ImportPackCollectionMeta[]>([])
 
   function toggleExportMode() {
     isExportMode.value = !isExportMode.value
@@ -41,12 +53,33 @@ export function useZipExportImport<TSeries extends { id: number }, TImportSeries
     }
   }
 
+  function toggleExportSelectBatch(seriesIds: number[]) {
+    if (seriesIds.length === 0) return
+    const currentSet = new Set(selectedExportSeriesIds.value)
+    const allSelected = seriesIds.every((id) => currentSet.has(id))
+    if (allSelected) {
+      const dropSet = new Set(seriesIds)
+      selectedExportSeriesIds.value = selectedExportSeriesIds.value.filter((id) => !dropSet.has(id))
+    } else {
+      for (const id of seriesIds) {
+        if (!currentSet.has(id)) currentSet.add(id)
+      }
+      selectedExportSeriesIds.value = Array.from(currentSet)
+    }
+  }
+
   function toggleSelectAllExport() {
     const visible = options.getVisibleSeries()
-    if (selectedExportSeriesIds.value.length === visible.length) {
-      selectedExportSeriesIds.value = []
+    const visibleIds = visible.map((s) => s.id)
+    if (visibleIds.length === 0) return
+    const currentSet = new Set(selectedExportSeriesIds.value)
+    const allSelected = visibleIds.every((id) => currentSet.has(id))
+    if (allSelected) {
+      const dropSet = new Set(visibleIds)
+      selectedExportSeriesIds.value = selectedExportSeriesIds.value.filter((id) => !dropSet.has(id))
     } else {
-      selectedExportSeriesIds.value = visible.map((s) => s.id)
+      visibleIds.forEach((id) => currentSet.add(id))
+      selectedExportSeriesIds.value = Array.from(currentSet)
     }
   }
 
@@ -98,6 +131,8 @@ export function useZipExportImport<TSeries extends { id: number }, TImportSeries
       importTempToken.value = res.temp_token
       importZipFileName.value = file.name
       importSeriesList.value = res.series_list || []
+      importSpecVersion.value = res.spec_version || '1.0'
+      importPackCollections.value = res.collections || []
       isImportPreviewModalOpen.value = true
     } catch {
       // 错误已由 apiClient 统一弹窗
@@ -112,12 +147,14 @@ export function useZipExportImport<TSeries extends { id: number }, TImportSeries
     importTempToken,
     importZipFileName,
     importSeriesList,
+    importSpecVersion,
+    importPackCollections,
     toggleExportMode,
     toggleExportSelect,
+    toggleExportSelectBatch,
     toggleSelectAllExport,
     handleExportSubmit,
     triggerImportZipFile,
     handleImportZipFileSelect
   }
 }
-

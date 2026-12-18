@@ -80,8 +80,9 @@ def sticker_env(tmp_path, monkeypatch):
         is_admin=False,
         is_active=True,
     )
-    series = models.StickerSeries(id=101, name="仙剑测试", sort_order=1, is_active=True)
-    db.add_all([admin, child, series])
+    col = models.AssetCollection(id=8001, name="测试主题", sort_order=1, is_active=True)
+    series = models.StickerSeries(id=101, collection_id=8001, name="仙剑测试", sort_order=1, is_active=True)
+    db.add_all([admin, child, col, series])
     db.commit()
 
     yield {

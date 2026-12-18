@@ -2,6 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
+import {
+  STANDARD_CANVAS_RATIOS,
+  type StandardCanvasRatio,
+  appendImageVersion,
+  findValidCanvasInstance,
+  getCanvasImageVersionKey,
+  resolveEffectiveCanvasRatio
+} from '@/utils/canvasRatios'
 import BaseModal from '@/components/common/BaseModal.vue'
 import CropperDropzone from '@/components/common/CropperDropzone.vue'
 
@@ -10,6 +18,7 @@ interface CanvasInstance {
   set_id: number
   aspect_ratio: string
   image_url: string
+  is_deleted?: boolean
 }
 
 interface CanvasSet {
@@ -23,37 +32,73 @@ interface CanvasSet {
   instances: CanvasInstance[]
 }
 
+export interface CanvasUploadedPayload {
+  setId: number
+  aspectRatio: string
+  uploadedAt: number
+}
+
 const props = defineProps<{
   open: boolean
   targetSet: CanvasSet | null
   initialRatio?: string
+  imageVersionMap?: Record<string, number>
 }>()
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
-  (e: 'uploaded'): void
+  (e: 'uploaded', payload: CanvasUploadedPayload): void
 }>()
 
-const ratioMap: Record<string, number> = {
-  '16:9': 16 / 9,
-  '4:3': 4 / 3,
-  '1:1': 1.0,
-  '2:1': 2.0
+const RATIO_META_MAP: Record<StandardCanvasRatio, { value: number; desc: string }> = {
+  '16:9': { value: 16 / 9, desc: '横向宽屏' },
+  '4:3': { value: 4 / 3, desc: '小横屏' },
+  '1:1': { value: 1.0, desc: '正方形' },
+  '2:1': { value: 2.0, desc: '超宽横幅' }
 }
 
-const selectedRatio = ref('16:9')
+const selectedRatio = ref<StandardCanvasRatio>('16:9')
 const cropperRef = ref<InstanceType<typeof CropperDropzone> | null>(null)
 const cropperPlaceholder = ref(true)
 const isUploading = ref(false)
 
-const currentAspectRatio = computed(() => ratioMap[selectedRatio.value] || 16 / 9)
+const currentAspectRatio = computed(() => RATIO_META_MAP[selectedRatio.value]?.value || 16 / 9)
+
+function isStandardRatio(ratio?: string): ratio is StandardCanvasRatio {
+  return Boolean(ratio && ratio in RATIO_META_MAP)
+}
+
+const ratioOptions = computed(() =>
+  STANDARD_CANVAS_RATIOS.map((ratio) => {
+    const existingInst = findValidCanvasInstance(props.targetSet?.instances, ratio)
+    const hasImage = Boolean(existingInst?.image_url)
+    const version = props.targetSet
+      ? props.imageVersionMap?.[getCanvasImageVersionKey(props.targetSet.id, ratio)]
+      : undefined
+    return {
+      value: ratio,
+      desc: RATIO_META_MAP[ratio].desc,
+      hasImage,
+      existingUrl: hasImage ? appendImageVersion(existingInst?.image_url, version) : '',
+      label: `${ratio} 比例 (${RATIO_META_MAP[ratio].desc} · ${hasImage ? '已上传，将覆盖' : '未上传'})`
+    }
+  })
+)
+
+const currentRatioOption = computed(
+  () => ratioOptions.value.find((item) => item.value === selectedRatio.value) || ratioOptions.value[0]
+)
+
+const currentRatioHasExisting = computed(() => Boolean(currentRatioOption.value?.hasImage))
+const currentRatioExistingUrl = computed(() => currentRatioOption.value?.existingUrl || '')
 
 watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      selectedRatio.value =
-        props.initialRatio && ratioMap[props.initialRatio] ? props.initialRatio : '16:9'
+      const preferred = isStandardRatio(props.initialRatio) ? props.initialRatio : null
+      const fallback = resolveEffectiveCanvasRatio(props.targetSet?.instances, preferred)
+      selectedRatio.value = preferred || (isStandardRatio(fallback || undefined) ? (fallback as StandardCanvasRatio) : '16:9')
       cropperPlaceholder.value = true
       isUploading.value = false
     } else {
@@ -93,19 +138,26 @@ async function handleUploadCroppedCanvas() {
     return
   }
 
+  const targetSetId = props.targetSet.id
+  const targetRatio = selectedRatio.value
   const formData = new FormData()
-  formData.append('set_id', String(props.targetSet.id))
-  formData.append('canvas_set_id', String(props.targetSet.id))
-  formData.append('aspect_ratio', selectedRatio.value)
-  formData.append('file', blob, `canvas_${props.targetSet.id}_${selectedRatio.value.replace(':', '_')}.png`)
+  formData.append('set_id', String(targetSetId))
+  formData.append('canvas_set_id', String(targetSetId))
+  formData.append('aspect_ratio', targetRatio)
+  formData.append('file', blob, `canvas_${targetSetId}_${targetRatio.replace(':', '_')}.png`)
 
   try {
     await apiClient.post('/api/canvases/admin/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
+    const payload: CanvasUploadedPayload = {
+      setId: targetSetId,
+      aspectRatio: targetRatio,
+      uploadedAt: Date.now()
+    }
     showToast('画布图片上传成功！', 'success')
     handleClose()
-    emit('uploaded')
+    emit('uploaded', payload)
   } catch {
     // 错误已由 apiClient 全局拦截器统一提示
   } finally {
@@ -126,7 +178,7 @@ async function handleUploadCroppedCanvas() {
     <template v-if="targetSet">
       <div class="modal-header">
         <h3 class="modal-title" style="font-weight: 800; font-size: 1.15rem; color: var(--text-main); margin: 0;">
-          上传并裁剪画布图片
+          上传并裁剪画布图片 · {{ targetSet.name }}
         </h3>
         <span class="modal-close-icon" title="关闭" style="cursor: pointer; font-size: 1.5rem;" @click="handleClose">✕</span>
       </div>
@@ -137,6 +189,8 @@ async function handleUploadCroppedCanvas() {
             ref="cropperRef"
             :open="open"
             :aspect-ratio="currentAspectRatio"
+            :existing-image-url="currentRatioExistingUrl"
+            :existing-image-tip="`当前 ${selectedRatio} 底图 · 选图/拖拽/粘贴可替换`"
             file-label="选择本地底图"
             placeholder-icon="🖼️"
             placeholder-text="拖拽/粘贴图片或点击上方选择文件"
@@ -145,7 +199,7 @@ async function handleUploadCroppedCanvas() {
             clipboard-filename="clipboard_canvas.png"
             paste-success-tip="已粘贴底图！"
             clipboard-success-tip="已从剪贴板读取底图！"
-            :cropper-extra-options="{ guides: true, center: true, highlight: false, cropBoxMovable: true, cropBoxResizable: true }"
+            :cropper-extra-options="{ viewMode: 1, guides: true, center: true, highlight: false, cropBoxMovable: true, cropBoxResizable: true }"
             @placeholder-change="cropperPlaceholder = $event"
           />
         </div>
@@ -159,15 +213,18 @@ async function handleUploadCroppedCanvas() {
                 class="form-control-input"
                 style="padding: 0 8px; width: 100%; height: 38px; box-sizing: border-box;"
               >
-                <option value="16:9">16:9 比例 (横向宽屏)</option>
-                <option value="4:3">4:3 比例 (小横屏)</option>
-                <option value="1:1">1:1 比例 (正方形)</option>
-                <option value="2:1">2:1 比例 (超宽横幅)</option>
+                <option v-for="opt in ratioOptions" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
               </select>
+              <div class="ratio-status-pill" :class="{ 'is-overwrite': currentRatioHasExisting }">
+                <span v-if="currentRatioHasExisting">🔄 当前 {{ selectedRatio }} 已有底图，确认上传将直接覆盖</span>
+                <span v-else>✨ 当前 {{ selectedRatio }} 尚未上传，确认后将补传该比例</span>
+              </div>
             </div>
-            <div style="font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; margin-top: 10px; background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; border: 1px solid var(--card-border);">
+            <div class="crop-guide-card">
               💡 <b>提示说明：</b><br />
-              您可以在左侧框内拖动/缩放选框进行裁剪。图片将统一物理重采样为宽度 <b>1440px</b> 格式化存储，杜绝拉伸变形。
+              您可以在左侧框内拖动/缩放选框进行裁剪，选框已限制在原图物理边界内，避免产生黑边。图片将统一物理重采样为宽度 <b>1440px</b> 格式化存储，杜绝拉伸变形。
             </div>
           </div>
 
@@ -200,22 +257,50 @@ async function handleUploadCroppedCanvas() {
 }
 
 :deep(.form-control-input) {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-subtle);
   border: 1px solid var(--card-border);
   border-radius: 10px;
   color: var(--text-main);
   padding: 8px 12px;
   font-size: 0.85rem;
   outline: none;
-  transition: all 0.2s;
+  transition: border-color 0.2s;
 }
 
 :deep(.form-control-input:focus) {
-  border-color: #8b5cf6;
+  border-color: var(--primary);
+}
+
+.ratio-status-pill {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--surface-subtle);
+  border: 1px solid var(--card-border);
+  color: var(--text-muted);
+}
+
+.ratio-status-pill.is-overwrite {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-main);
+}
+
+.crop-guide-card {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-top: 10px;
+  background: var(--surface-subtle);
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #8b5cf6, #a78bfa);
+  background: linear-gradient(135deg, var(--primary), var(--primary-hover));
   border: none;
   color: white;
   padding: 8px 20px;
@@ -227,7 +312,7 @@ async function handleUploadCroppedCanvas() {
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 5px 15px rgba(139, 92, 246, 0.4);
+  box-shadow: 0 5px 15px var(--accent-soft);
 }
 
 .btn-primary:disabled {
@@ -236,7 +321,7 @@ async function handleUploadCroppedCanvas() {
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-subtle);
   border: 1px solid var(--card-border);
   color: var(--text-main);
   padding: 8px 16px;
@@ -247,7 +332,7 @@ async function handleUploadCroppedCanvas() {
 }
 
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-hover);
 }
 
 .modal-close-icon {

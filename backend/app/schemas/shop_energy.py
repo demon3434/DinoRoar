@@ -32,9 +32,9 @@ class ShopExchangeRequest(BaseModel):
 
 
 class PromotionTargetCreate(BaseModel):
-    target_scope: str = Field("ALL", description="作用范围: ALL | ITEM_TYPE | SERIES | SHOP_ITEM")
-    target_type: Optional[str] = Field(None, description="STICKER | CANVAS_SET")
-    target_id: Optional[int] = Field(None, description="系列 ID 或 shop_item_id")
+    target_scope: str = Field("ALL", description="作用范围: ALL | ITEM_TYPE | COLLECTION | SERIES | SHOP_ITEM")
+    target_type: Optional[str] = Field(None, description="ALL | STICKER | CANVAS_SET")
+    target_id: Optional[int] = Field(None, description="主题合集 ID、系列 ID 或 shop_item_id")
     discount_rate: Optional[float] = Field(None, ge=0.01, le=1.0, description="折扣率，如 0.8 表示 8 折")
     fixed_price: Optional[int] = Field(None, ge=1, description="单品指定特惠一口价蛋能量")
 
@@ -186,6 +186,11 @@ class EnergyTransactionDto(BaseModel):
     direction: Optional[str] = "EARN"
     detail_info: Optional[dict] = None
     asset_display: Optional[EnergyAssetDisplayDto] = None
+    base_amount: Optional[int] = None
+    boost_campaign_id: Optional[int] = None
+    boost_multiplier: Optional[float] = None
+    boost_campaign_name: Optional[str] = None
+    bonus_amount: int = 0
 
 
 class EnergySummaryDto(BaseModel):
@@ -194,6 +199,8 @@ class EnergySummaryDto(BaseModel):
     today_expense: int = 0
     week_income: int = 0
     week_expense: int = 0
+    last_week_income: int = 0
+    last_week_expense: int = 0
     month_total_income: int = 0
     month_total_expense: int = 0
     month_net: int = 0

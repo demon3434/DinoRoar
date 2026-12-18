@@ -104,6 +104,7 @@ fun MainNavigation(
                     if (isDisconnect) {
                         connectionManager.clearVerifiedEndpoints()
                         connectionManager.disconnect()
+                        networkRouteManager.resetRouteCache()
                     }
                     clearUiCallbacks()
                     sessionManager.resetExpiredFlag()
@@ -130,6 +131,7 @@ fun MainNavigation(
                     clearActiveServerUrl = false
                 )
                 connectionManager.clearVerifiedEndpoints()
+                networkRouteManager.resetRouteCache()
                 securePrefs.intranetUrl = normalizeServerUrl(intranetUrl)
                 securePrefs.extranetUrl = normalizeServerUrl(extranetUrl)
                 val cleanPreferred = normalizeServerUrl(preferredUrl)
@@ -169,7 +171,7 @@ fun MainNavigation(
     )
 
     val navDeps = remember(
-        nsdHelper, connectionManager, networkRouteManager, securePrefs, apiService,
+        nsdHelper, connectionManager, networkRouteManager, securePrefs, System.identityHashCode(apiService),
         repository, syncManager, audioRecorder, sttModelManager, sttCoordinator,
         mediaCompressor, sessionManager, sessionResetCoordinator
     ) {

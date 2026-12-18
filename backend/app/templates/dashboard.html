@@ -3,6 +3,21 @@
 {% block title %}小恐龙 DinoRoar - 秘密基地看板{% endblock %}
 
 {% block content %}
+<!-- ⚡ 蛋能量限时加倍活动横幅 (有活跃加倍活动时动态呈现，与商城特惠横幅独立共存) -->
+<div id="dashboardBoostBanner" style="display: none; margin-bottom: 14px; padding: 14px 20px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(234, 88, 12, 0.12)); border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 18px; box-shadow: 0 4px 15px rgba(245, 158, 11, 0.08); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+        <span style="font-size: 1.6rem; flex-shrink: 0;">⚡</span>
+        <div style="min-width: 0;">
+            <div id="dashboardBoostTitle" style="font-weight: 800; font-size: 0.98rem; color: #d97706;">蛋能量限时加倍进行中！</div>
+            <div id="dashboardBoostDesc" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 2px;">在恐龙手账本 App 写日记可享限时加倍蛋能量奖励！</div>
+        </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span id="dashboardBoostPreview" style="background: rgba(245, 158, 11, 0.16); color: #b45309; border: 1px solid rgba(245, 158, 11, 0.35); padding: 5px 12px; border-radius: 10px; font-weight: 800; font-size: 0.78rem; font-family: monospace;">✍️ +10 / 🖼️ +30</span>
+        <button type="button" onclick="document.getElementById('eggEnergyHelpModal').style.display='flex';" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white; border: none; padding: 6px 14px; border-radius: 10px; font-weight: 800; font-size: 0.8rem; cursor: pointer; box-shadow: 0 2px 8px rgba(234,88,12,0.28);">❓ 查看规则</button>
+    </div>
+</div>
+
 <!-- 节日特惠活动横幅 (有活动时动态呈现) -->
 <div id="dashboardPromoBanner" style="display: none; margin-bottom: 20px; padding: 14px 20px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(245, 158, 11, 0.12)); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 18px; box-shadow: 0 4px 15px rgba(0,0,0,0.04); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
     <div style="display: flex; align-items: center; gap: 12px;">
@@ -148,8 +163,9 @@
             </div>
             <div>
                 <strong style="color: #22c55e;">⭐ 怎么获得蛋能量？</strong><br>
-                • ✍️ 记一篇纯文字悄悄话，获得 <strong>10 蛋能量</strong><br>
-                • 🖼️ 记一篇包含图片/视频/录音的悄悄话，获得 <strong>30 蛋能量！</strong>
+                • ✍️ 记一篇纯文字悄悄话，基础获得 <strong>10 蛋能量</strong><br>
+                • 🖼️ 记一篇包含图片/视频/录音的悄悄话，基础获得 <strong>30 蛋能量</strong><br>
+                • ⚡ <strong>限时蛋能量加倍活动：</strong>在活动开放期间写新日记且满足范围/字数条件，还可叠加最高活动倍率（1.5×、2× 等，向上取整）；仅对写日记生效，每日签到不参与翻倍，每日限额与今日剩余次数以顶部横幅提示为准。
             </div>
             <div>
                 <strong style="color: #3b82f6;">⭐ 怎么使用蛋能量？</strong><br>
@@ -275,6 +291,25 @@
             <div style="display: flex; justify-content: space-between;">
                 <span style="color: var(--text-muted);">交易时间：</span>
                 <span id="receiptTime" style="color: var(--text-main);">--</span>
+            </div>
+            <!-- 加倍活动额外明细（仅触发倍率加赠时显示） -->
+            <div id="receiptBoostBox" style="display: none; flex-direction: column; gap: 4px; background: rgba(245, 158, 11, 0.1); border: 1px dashed rgba(245, 158, 11, 0.45); border-radius: 10px; padding: 8px 10px; margin: 2px 0;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span style="color: #d97706; font-weight: 800;">🔥 限时加倍活动：</span>
+                    <span id="receiptBoostCampaign" style="color: #b45309; font-weight: 800; text-align: right;">--</span>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                    <span style="color: var(--text-muted);">原始基础奖励：</span>
+                    <span id="receiptBoostBase" style="color: var(--text-main); font-weight: 700;">--</span>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                    <span style="color: var(--text-muted);">锁定生效倍率：</span>
+                    <span id="receiptBoostMultiplier" style="color: #ea580c; font-weight: 800;">--</span>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                    <span style="color: var(--text-muted);">活动额外加赠：</span>
+                    <span id="receiptBoostBonus" style="color: var(--dino-green, #16a34a); font-weight: 800;">--</span>
+                </div>
             </div>
             <div style="display: flex; justify-content: space-between;">
                 <span style="color: var(--text-muted);">变动前余额：</span>

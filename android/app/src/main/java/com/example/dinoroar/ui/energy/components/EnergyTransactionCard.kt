@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.network.EnergyTransactionDto
 import com.example.dinoroar.theme.LocalAppColors
 
@@ -121,6 +122,27 @@ fun EnergyTransactionCard(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
+
+                    val mul = tx.boost_multiplier
+                    if (mul != null && mul > 1.0) {
+                        val mulText = EnergyBoostCacheStore.formatMultiplier(mul)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFFF59E0B).copy(alpha = 0.16f))
+                                .border(0.5.dp, Color(0xFFF59E0B).copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "🔥 ${mulText}×",
+                                color = Color(0xFFD97706),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 

@@ -18,6 +18,7 @@ import com.example.dinoroar.data.local.ActivityStateTracker
 import com.example.dinoroar.data.local.AttachmentEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.media.AudioRecorder
+import com.example.dinoroar.network.ActiveEnergyBoostSummaryResponse
 import com.example.dinoroar.ui.main.StickerInfo
 import java.io.File
 
@@ -65,7 +66,10 @@ data class LogCreateUiState(
     val initialAttachments: List<AttachmentEntity>,
     val isCompressing: Boolean,
     val showExitConfirmDialog: Boolean,
-    val previewImageUri: Uri?
+    val previewImageUri: Uri?,
+    val hideMainVoiceIsland: Boolean = false,
+    val isEditMode: Boolean = false,
+    val activeBoostSummary: ActiveEnergyBoostSummaryResponse? = null
 )
 
 /**
@@ -233,10 +237,11 @@ fun rememberLogCreateLaunchers(
             val returnedInstanceId = result.data?.getIntExtra("selected_canvas_instance_id", -1) ?: -1
             val returnedRatio = result.data?.getStringExtra("selected_canvas_aspect_ratio") ?: "2:1"
             val returnedImageUrl = result.data?.getStringExtra("selected_canvas_image_url")
+            val validId = if (returnedInstanceId <= 0) null else returnedInstanceId
             viewModel.updateCanvas(
-                instanceId = if (returnedInstanceId == -1) null else returnedInstanceId,
+                instanceId = validId,
                 ratio = returnedRatio,
-                imageUrl = returnedImageUrl
+                imageUrl = if (validId == null) null else returnedImageUrl
             )
         }
     }

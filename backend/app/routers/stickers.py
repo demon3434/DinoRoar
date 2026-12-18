@@ -4,7 +4,7 @@ C 端贴纸配置查询、用户背包同步与蛋能量兑换接口。
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 
 from ..database import get_db
 from ..models import User, StickerConfig
@@ -13,10 +13,15 @@ from ..schemas import (
     StickerInventoryResponse,
     StickerSeriesResponse,
     StickerExchangeRequest,
+    StickerRenderItemResponse,
 )
-from ..auth import get_current_user
+from ..auth import get_current_user, get_optional_current_user
 from ..services import stickers as stickers_service
-from ..services.shop.items import sync_asset_shop_item, exchange_shop_items
+from ..services.shop.items import (
+    sync_asset_shop_item,
+    exchange_shop_items,
+    is_sticker_purchasable,
+)
 
 router = APIRouter(prefix="/api/stickers", tags=["Stickers"])
 
@@ -24,12 +29,36 @@ router = APIRouter(prefix="/api/stickers", tags=["Stickers"])
 @router.get("/config", response_model=List[StickerSeriesResponse])
 async def get_stickers_config(
     for_admin: bool = False,
+    include_owned_inactive: bool = False,
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
     """
-    获取系统中所有可用的贴纸系列及内部嵌套的贴纸基础配置清单
+    获取系统中贴纸系列及嵌套贴纸配置：
+    - for_admin=True: 返回管理端全量视图（含已停用、空系列）
+    - include_owned_inactive=True 且已登录: 策略 B 模式，启用贴纸 + 用户已拥有库存(>0)的已停用贴纸
+    - 默认 C 端商城模式: 仅返回系列与贴纸均启用且非空的系列
     """
-    return stickers_service.get_nested_stickers_config(db, apply_promo=not for_admin)
+    if for_admin:
+        return stickers_service.get_nested_stickers_config(
+            db, only_active=False, apply_promo=False, owned_sticker_ids=None
+        )
+
+    owned_ids = None
+    if include_owned_inactive and current_user is not None:
+        owned_ids = stickers_service.parse_owned_sticker_ids(current_user.sticker_inventory)
+
+    return stickers_service.get_nested_stickers_config(
+        db, only_active=True, apply_promo=True, owned_sticker_ids=owned_ids
+    )
+
+
+@router.get("/render-map", response_model=List[StickerRenderItemResponse])
+async def get_stickers_render_map(db: Session = Depends(get_db)):
+    """
+    获取全量贴纸渲染元数据（含已停用/已软删贴纸），供存量日记与编辑回显解析图片路径。
+    """
+    return stickers_service.get_stickers_render_map(db)
 
 
 @router.get("/inventory", response_model=StickerInventoryResponse)
@@ -87,13 +116,19 @@ async def exchange_sticker(
     if not sticker:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="贴纸未找到或已删除")
 
+    if not is_sticker_purchasable(db, sticker):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该贴纸或所属系列已停用，暂不可兑换",
+        )
+
     shop_item = sync_asset_shop_item(
         db=db,
         item_type="STICKER",
         target_id=sticker.id,
         original_price=sticker.exchange_price or 20,
         sort_order=sticker.sort_order,
-        is_active=sticker.is_active
+        is_active=True,
     )
 
     exchange_shop_items(db, user_id=current_user.id, shop_item_ids=[shop_item.id])

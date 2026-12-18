@@ -45,7 +45,10 @@ class EnergyEngineService:
         target_id: int,
         request_uuid: str,
         created_at: Optional[datetime.datetime] = None,
-        commit: bool = True
+        commit: bool = True,
+        base_amount: Optional[int] = None,
+        boost_campaign_id: Optional[int] = None,
+        boost_multiplier: Optional[float] = None,
     ) -> models.EggEnergyTransaction:
         """
         原子执行一笔蛋能量变动事务（支持基于 request_uuid 的幂等拦截）
@@ -88,7 +91,10 @@ class EnergyEngineService:
             target_type_id=target_type_id,
             target_id=target_id,
             request_uuid=request_uuid,
-            created_at=actual_created_at
+            created_at=actual_created_at,
+            base_amount=base_amount,
+            boost_campaign_id=boost_campaign_id,
+            boost_multiplier=boost_multiplier,
         )
         db.add(tx)
         user.egg_energy = new_balance
@@ -120,6 +126,7 @@ class EnergyEngineService:
         week_start = datetime.datetime.combine(
             now.date() - datetime.timedelta(days=now.weekday()), datetime.time.min
         )
+        last_week_start = week_start - datetime.timedelta(days=7)
         month_start = datetime.datetime.combine(now.date().replace(day=1), datetime.time.min)
         last_day_of_prev_month = now.date().replace(day=1) - datetime.timedelta(days=1)
         last_m_start = datetime.datetime.combine(
@@ -144,6 +151,8 @@ class EnergyEngineService:
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= today_start, tx_cls.change_amount < 0), func.abs(tx_cls.change_amount)), else_=0)), 0).label("today_expense"),
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= week_start, tx_cls.change_amount > 0), tx_cls.change_amount), else_=0)), 0).label("week_income"),
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= week_start, tx_cls.change_amount < 0), func.abs(tx_cls.change_amount)), else_=0)), 0).label("week_expense"),
+            func.coalesce(func.sum(case((and_(tx_cls.created_at >= last_week_start, tx_cls.created_at < week_start, tx_cls.change_amount > 0), tx_cls.change_amount), else_=0)), 0).label("last_week_income"),
+            func.coalesce(func.sum(case((and_(tx_cls.created_at >= last_week_start, tx_cls.created_at < week_start, tx_cls.change_amount < 0), func.abs(tx_cls.change_amount)), else_=0)), 0).label("last_week_expense"),
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= target_m_start, tx_cls.created_at < target_m_end, tx_cls.change_amount > 0), tx_cls.change_amount), else_=0)), 0).label("month_income"),
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= target_m_start, tx_cls.created_at < target_m_end, tx_cls.change_amount < 0), func.abs(tx_cls.change_amount)), else_=0)), 0).label("month_expense"),
             func.coalesce(func.sum(case((and_(tx_cls.created_at >= last_m_start, tx_cls.created_at < month_start, tx_cls.change_amount > 0), tx_cls.change_amount), else_=0)), 0).label("last_month_income"),
@@ -160,6 +169,8 @@ class EnergyEngineService:
             "today_expense": int(stats.today_expense) if stats else 0,
             "week_income": int(stats.week_income) if stats else 0,
             "week_expense": int(stats.week_expense) if stats else 0,
+            "last_week_income": int(stats.last_week_income) if stats else 0,
+            "last_week_expense": int(stats.last_week_expense) if stats else 0,
             "month_total_income": month_inc,
             "month_total_expense": month_exp,
             "month_net": month_inc - month_exp,

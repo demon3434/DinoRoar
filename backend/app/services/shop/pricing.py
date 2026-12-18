@@ -13,7 +13,8 @@ def calculate_item_price(
     item_type: str,
     shop_item_id: int,
     series_id: Optional[int],
-    active_targets: List[PromotionTarget]
+    active_targets: List[PromotionTarget],
+    collection_id: Optional[int] = None,
 ) -> Tuple[int, bool]:
     """
     根据当前所有生效活动规则，采用向下取整（Floor）与最优价原则（Min Price）计算最终实付蛋能量
@@ -29,6 +30,13 @@ def calculate_item_price(
         if target.target_scope == "ALL":
             matched = True
         elif target.target_scope == "ITEM_TYPE" and target.target_type == item_type:
+            matched = True
+        elif (
+            target.target_scope == "COLLECTION"
+            and collection_id is not None
+            and target.target_id == collection_id
+            and (target.target_type in (None, "", "ALL") or target.target_type == item_type)
+        ):
             matched = True
         elif target.target_scope == "SERIES" and target.target_type == item_type and series_id is not None and series_id == target.target_id:
             matched = True

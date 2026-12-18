@@ -1,32 +1,7 @@
 <script setup lang="ts">
 import { showToast } from '@/utils/toast'
 import { useBackdropClose, useModalStack } from '@/composables/useModalStack'
-
-interface TransactionItem {
-  id: number
-  user_id: number
-  username: string
-  nickname: string | null
-  event_type_id: number
-  event_name: string
-  change_amount: number
-  balance_after: number
-  target_type_id: number
-  target_id: number
-  request_uuid: string | null
-  created_at: string
-  month_group: string
-  asset_display: {
-    title: string
-    subtitle?: string
-    badge_label: string
-    type_icon?: string
-    image_url: string | null
-    theme_color: string
-    direction?: string
-    detail_info: Record<string, any> | null
-  }
-}
+import type { TransactionItem } from '@/api/energy'
 
 const props = defineProps<{
   modelValue: boolean
@@ -113,6 +88,13 @@ function copyUUID(uuid: string | null) {
               <span class="val">{{ tx.asset_display.subtitle }}</span>
             </div>
 
+            <div class="receipt-row" v-if="tx.boost_multiplier && tx.boost_multiplier > 1">
+              <span class="label">⚡ 活动加倍：</span>
+              <span class="val" style="color: #ea580c; font-weight: 800; text-align: right;">
+                {{ tx.boost_campaign_name || '限时加倍' }}（基础 {{ tx.base_amount }} × {{ tx.boost_multiplier }} = +{{ tx.change_amount }}，加赠 +{{ tx.bonus_amount ?? 0 }} 🥚）
+              </span>
+            </div>
+
             <div class="receipt-row">
               <span class="label">变动前余额：</span>
               <span class="val mono-id">{{ tx.balance_after - tx.change_amount }} 🥚</span>
@@ -175,12 +157,12 @@ function copyUUID(uuid: string | null) {
 .receipt-drawer {
   width: 440px;
   max-width: 90vw;
-  background: var(--card-bg, #0f172a);
+  background: var(--surface-solid, #0d1b31);
   height: 100%;
   border-left: 1px solid var(--card-border, rgba(255, 255, 255, 0.1));
   display: flex;
   flex-direction: column;
-  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.5);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.35);
   animation: slideIn 0.25s ease-out;
 }
 
@@ -230,13 +212,13 @@ function copyUUID(uuid: string | null) {
 }
 
 .receipt-card {
-  background: var(--card-bg, rgba(255, 255, 255, 0.9));
+  background: color-mix(in srgb, var(--surface-solid, #0d1b31) 96%, var(--primary) 4%);
   border: 1px dashed var(--card-border, rgba(0, 0, 0, 0.15));
   border-radius: 14px;
   padding: 22px;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
 .watermark {

@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import apiClient from '@/api/client'
+import { fetchAdminCollections, type AssetCollectionItem } from '@/api/collections'
 import { showToast } from '@/utils/toast'
 import { showConfirm } from '@/composables/useConfirm'
-import { useDragReorder } from '@/composables/useDragReorder'
 import { useZipExportImport } from '@/composables/useZipExportImport'
-import { useAssetSeriesList } from '@/composables/useAssetSeriesList'
+import { useCollectionDrilldown } from '@/composables/useCollectionDrilldown'
+import { getCanvasImageVersionKey } from '@/utils/canvasRatios'
 import AssetSeriesHeader from '@/components/common/AssetSeriesHeader.vue'
+import CollectionFolderGrid from '@/components/common/CollectionFolderGrid.vue'
+import CollectionBreadcrumbBar from '@/components/common/CollectionBreadcrumbBar.vue'
+import MoveToCollectionModal from '@/components/common/MoveToCollectionModal.vue'
+import SeriesEditModal, { type EditableSeriesItem } from '@/components/common/SeriesEditModal.vue'
 import CanvasSeriesCard from './components/CanvasSeriesCard.vue'
 import CanvasDetailModal from './components/CanvasDetailModal.vue'
 import CanvasImportModal from './components/CanvasImportModal.vue'
-import CanvasUploadCropModal from './components/CanvasUploadCropModal.vue'
+import CanvasUploadCropModal, { type CanvasUploadedPayload } from './components/CanvasUploadCropModal.vue'
 import CanvasSetModal from './components/CanvasSetModal.vue'
 import CanvasSeriesModal from './components/CanvasSeriesModal.vue'
 
@@ -35,14 +40,18 @@ interface CanvasSet {
 
 interface CanvasSeries {
   id: number
+  collection_id?: number | null
+  collection_name?: string | null
   name: string
   sort_order: number
   is_active: boolean
   sets: CanvasSet[]
 }
 
+const collections = ref<AssetCollectionItem[]>([])
 const seriesList = ref<CanvasSeries[]>([])
 const loading = ref(false)
+const searchKeyword = ref('')
 const currentDetailSeries = ref<CanvasSeries | null>(null)
 const isDetailModalOpen = ref(false)
 const isAddSeriesModalOpen = ref(false)
@@ -51,25 +60,17 @@ const editingSet = ref<CanvasSet | null>(null)
 const isUploadModalOpen = ref(false)
 const targetUploadSet = ref<CanvasSet | null>(null)
 const selectedUploadRatio = ref('16:9')
+const imageVersionMap = ref<Record<string, number>>({})
+const lastUploadedTarget = ref<{ setId: number; aspectRatio: string; seq: number } | null>(null)
+const isEditSeriesModalOpen = ref(false)
+const editingSeriesTarget = ref<EditableSeriesItem | null>(null)
+let uploadRefreshSeq = 0
 
-const {
-  searchKeyword,
-  editingSeriesId,
-  filteredSeries,
-  defaultSeriesSort,
-  startRenameSeries,
-  cancelRenameSeries,
-  handleSaveSeriesRename
-} = useAssetSeriesList({
-  seriesList,
-  getChildNames: (s) => (s.sets || []).map((st) => st.name),
-  onRename: async (target, newName) => {
-    await apiClient.put(`/api/canvases/admin/series/${target.id}`, {
-      name: newName,
-      sort_order: target.sort_order
-    })
-  }
-})
+const visibleCollections = computed(() =>
+  collections.value.filter((col) => seriesList.value.some((s) => s.collection_id === col.id))
+)
+
+let resolveVisibleSeries = (): CanvasSeries[] => seriesList.value
 
 const {
   isExportMode,
@@ -79,14 +80,17 @@ const {
   importTempToken,
   importZipFileName,
   importSeriesList,
+  importSpecVersion,
+  importPackCollections,
   toggleExportMode,
   toggleExportSelect,
+  toggleExportSelectBatch,
   toggleSelectAllExport,
   handleExportSubmit,
   triggerImportZipFile,
   handleImportZipFileSelect
-} = useZipExportImport({
-  getVisibleSeries: () => filteredSeries.value,
+} = useZipExportImport<CanvasSeries, any>({
+  getVisibleSeries: () => resolveVisibleSeries(),
   exportUrl: '/api/canvases/admin/export',
   importPreviewUrl: '/api/canvases/admin/import/preview',
   exportFilePrefix: 'dinoroar_canvases_export',
@@ -96,37 +100,62 @@ const {
 })
 
 const {
-  handleDragStart: handleSeriesDragStart,
-  handleDragOver: handleSeriesDragOver,
-  handleDragEnter: handleSeriesDragEnter,
-  handleDragLeave: handleSeriesDragLeave,
-  handleDrop: handleSeriesDrop,
-  handleDragEnd: handleSeriesDragEnd
-} = useDragReorder<CanvasSeries>({
-  getList: () => seriesList.value,
-  setList: (next) => {
-    seriesList.value = next
-  },
-  itemSelector: '.folder-card',
-  isDisabled: () => isExportMode.value,
-  onReorder: async (orderedIds) => {
+  activeCollectionId,
+  activeCollection,
+  viewMode,
+  displayedSeries,
+  isBatchMoveMode,
+  selectedMoveSeriesIds,
+  isMoveModalOpen,
+  movingSeriesIds,
+  enterCollection,
+  exitToCollections,
+  ensureValidActiveCollection,
+  toggleBatchMoveMode,
+  toggleMoveSelect,
+  openMoveModalFor,
+  seriesDrag
+} = useCollectionDrilldown<CanvasSeries>({
+  collections: visibleCollections,
+  seriesList,
+  searchKeyword,
+  isExportMode,
+  getChildNames: (s) => (s.sets || []).map((st) => st.name),
+  onSeriesReorder: async (orderedIds) => {
     await apiClient.post('/api/canvases/admin/series/reorder', { ordered_ids: orderedIds })
-    showToast('系列排序更新成功！', 'success')
+    showToast('合集内画布系列排序更新成功！', 'success')
   }
 })
+resolveVisibleSeries = () => displayedSeries.value
+
+const collectionDefaultSeriesSort = computed(() => {
+  const list = activeCollectionId.value !== null ? displayedSeries.value : seriesList.value
+  if (list.length === 0) return 1
+  return list.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1
+})
+
+const allVisibleExportSelected = computed(
+  () =>
+    displayedSeries.value.length > 0 &&
+    displayedSeries.value.every((s) => selectedExportSeriesIds.value.includes(s.id))
+)
 
 const defaultCanvasSort = computed(() => {
   const sets = currentDetailSeries.value?.sets || []
   if (sets.length === 0) return 1
-  const maxSort = sets.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0)
-  return maxSort + 1
+  return sets.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1
 })
 
 async function loadData() {
   loading.value = true
   try {
-    const res: any = await apiClient.get('/api/canvases/config?for_admin=true')
-    seriesList.value = res || []
+    const [colRes, serRes]: any[] = await Promise.all([
+      fetchAdminCollections(),
+      apiClient.get('/api/canvases/config?for_admin=true')
+    ])
+    collections.value = colRes || []
+    seriesList.value = serRes || []
+    ensureValidActiveCollection()
     if (currentDetailSeries.value) {
       const refreshed = seriesList.value.find((s) => s.id === currentDetailSeries.value!.id)
       if (refreshed) currentDetailSeries.value = refreshed
@@ -139,13 +168,28 @@ async function loadData() {
 }
 
 function openDetailModal(series: CanvasSeries) {
-  if (editingSeriesId.value === series.id) return
   if (isExportMode.value) {
     toggleExportSelect(series.id)
     return
   }
   currentDetailSeries.value = series
   isDetailModalOpen.value = true
+}
+
+function openEditSeriesModal(series: CanvasSeries) {
+  editingSeriesTarget.value = {
+    id: series.id,
+    collection_id: series.collection_id,
+    name: series.name,
+    sort_order: series.sort_order,
+    is_active: series.is_active
+  }
+  isEditSeriesModalOpen.value = true
+}
+
+async function handleSeriesCreated(collectionId: number) {
+  await loadData()
+  enterCollection(collectionId)
 }
 
 async function handleToggleSeriesActive(e: Event, series: CanvasSeries) {
@@ -218,20 +262,19 @@ async function promptDeleteSet(e: Event, set: CanvasSet) {
   }
 }
 
-function openAddSetModal() {
-  editingSet.value = null
-  isSetModalOpen.value = true
-}
-
-function openEditSetModal(set: CanvasSet) {
-  editingSet.value = set
-  isSetModalOpen.value = true
-}
-
-function openUploadModal(set: CanvasSet, ratio = '16:9') {
-  targetUploadSet.value = set
-  selectedUploadRatio.value = ratio
-  isUploadModalOpen.value = true
+async function handleCanvasUploaded(payload: CanvasUploadedPayload) {
+  const versionKey = getCanvasImageVersionKey(payload.setId, payload.aspectRatio)
+  imageVersionMap.value = {
+    ...imageVersionMap.value,
+    [versionKey]: payload.uploadedAt
+  }
+  await loadData()
+  uploadRefreshSeq += 1
+  lastUploadedTarget.value = {
+    setId: payload.setId,
+    aspectRatio: payload.aspectRatio,
+    seq: uploadRefreshSeq
+  }
 }
 
 onMounted(() => {
@@ -255,7 +298,7 @@ onMounted(() => {
       v-model:search-keyword="searchKeyword"
       :is-export-mode="isExportMode"
       :selected-export-count="selectedExportSeriesIds.length"
-      :all-export-selected="selectedExportSeriesIds.length === filteredSeries.length && filteredSeries.length > 0"
+      :all-export-selected="allVisibleExportSelected"
       @trigger-import="triggerImportZipFile"
       @toggle-export-mode="toggleExportMode"
       @toggle-select-all-export="toggleSelectAllExport"
@@ -265,44 +308,85 @@ onMounted(() => {
 
     <div v-if="loading" style="text-align: center; padding: 60px; color: var(--text-muted);">
       <div class="spinner" style="margin: 0 auto 12px;"></div>
-      加载画布系列中...
+      加载主题合集与画布系列中...
     </div>
 
-    <div v-else-if="filteredSeries.length === 0" style="text-align: center; padding: 60px; color: var(--text-muted);">
-      <span style="font-size: 2.5rem; display: block; margin-bottom: 12px; opacity: 0.6;">🖼️</span>
-      未找到任何画布系列
-    </div>
-
-    <div v-else class="folder-grid">
-      <CanvasSeriesCard
-        v-for="series in filteredSeries"
-        :key="series.id"
-        :series="series"
+    <template v-else-if="viewMode === 'COLLECTIONS'">
+      <CollectionFolderGrid
+        v-if="visibleCollections.length > 0"
+        :collections="visibleCollections"
+        :all-series="seriesList"
+        asset-type="CANVAS_SET"
         :is-export-mode="isExportMode"
-        :is-selected-for-export="selectedExportSeriesIds.includes(series.id)"
-        :editing-series-id="editingSeriesId"
-        @click="openDetailModal(series)"
-        @toggle-export="toggleExportSelect(series.id)"
-        @start-rename="startRenameSeries"
-        @submit-rename="handleSaveSeriesRename"
-        @cancel-rename="cancelRenameSeries"
-        @toggle-active="handleToggleSeriesActive($event, series)"
-        @delete="promptDeleteSeries($event, series)"
-        @dragstart="handleSeriesDragStart($event, series)"
-        @dragover="handleSeriesDragOver"
-        @dragenter="handleSeriesDragEnter"
-        @dragleave="handleSeriesDragLeave"
-        @drop="handleSeriesDrop($event, series)"
-        @dragend="handleSeriesDragEnd"
+        :selected-export-series-ids="selectedExportSeriesIds"
+        @enter="enterCollection"
+        @toggle-collection-export="toggleExportSelectBatch"
       />
-    </div>
+      <div v-else style="text-align: center; padding: 60px; color: var(--text-muted);">
+        当前尚无包含画布系列的主题合集，可点击右上角「+ 新建系列」选择归属合集创建
+      </div>
+    </template>
+
+    <template v-else>
+      <CollectionBreadcrumbBar
+        v-if="viewMode === 'SERIES'"
+        :collections="visibleCollections"
+        :active-collection="activeCollection"
+        :series-count="displayedSeries.length"
+        :is-batch-move-mode="isBatchMoveMode"
+        :selected-move-count="selectedMoveSeriesIds.length"
+        :is-export-mode="isExportMode"
+        asset-type="CANVAS_SET"
+        @back="exitToCollections"
+        @switch-collection="enterCollection"
+        @toggle-batch-move="toggleBatchMoveMode"
+        @open-batch-move="openMoveModalFor(selectedMoveSeriesIds)"
+      />
+      <div v-else style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted); font-weight: 700;">
+        🔍 穿透搜索命中 {{ displayedSeries.length }} 个画布系列（清空搜索词返回合集视角）
+      </div>
+
+      <div v-if="displayedSeries.length === 0" style="text-align: center; padding: 60px; color: var(--text-muted);">
+        <span style="font-size: 2.5rem; display: block; margin-bottom: 12px; opacity: 0.6;">🖼️</span>
+        {{ viewMode === 'SERIES' ? '该主题合集下暂无画布系列，可点击右上角新建或导入' : '未搜索到匹配的画布系列' }}
+      </div>
+
+      <div v-else class="folder-grid">
+        <CanvasSeriesCard
+          v-for="series in displayedSeries"
+          :key="series.id"
+          :series="series"
+          :is-export-mode="isExportMode"
+          :is-selected-for-export="selectedExportSeriesIds.includes(series.id)"
+          :is-batch-move-mode="isBatchMoveMode"
+          :is-selected-for-move="selectedMoveSeriesIds.includes(series.id)"
+          :collection-badge-name="viewMode === 'SEARCH' ? (series.collection_name || `#${series.collection_id}`) : null"
+          :image-version-map="imageVersionMap"
+          @click="openDetailModal(series)"
+          @toggle-export="toggleExportSelect(series.id)"
+          @move-collection="openMoveModalFor([series.id])"
+          @toggle-move-select="toggleMoveSelect(series.id)"
+          @edit-series="openEditSeriesModal"
+          @toggle-active="handleToggleSeriesActive($event, series)"
+          @delete="promptDeleteSeries($event, series)"
+          @dragstart="seriesDrag.handleDragStart($event, series)"
+          @dragover="seriesDrag.handleDragOver"
+          @dragenter="seriesDrag.handleDragEnter"
+          @dragleave="seriesDrag.handleDragLeave"
+          @drop="seriesDrag.handleDrop($event, series)"
+          @dragend="seriesDrag.handleDragEnd"
+        />
+      </div>
+    </template>
 
     <CanvasDetailModal
       v-model:open="isDetailModalOpen"
       :series="currentDetailSeries"
-      @open-add-set="openAddSetModal"
-      @open-edit-set="openEditSetModal"
-      @open-upload-instance="openUploadModal"
+      :image-version-map="imageVersionMap"
+      :last-uploaded-target="lastUploadedTarget"
+      @open-add-set="editingSet = null; isSetModalOpen = true"
+      @open-edit-set="(st) => { editingSet = st; isSetModalOpen = true }"
+      @open-upload-instance="(st, r = '16:9') => { targetUploadSet = st; selectedUploadRatio = r; isUploadModalOpen = true }"
       @toggle-set-active="handleToggleSetActive"
       @delete-set="promptDeleteSet"
       @reorder-success="loadData"
@@ -311,8 +395,20 @@ onMounted(() => {
 
     <CanvasSeriesModal
       v-model:open="isAddSeriesModalOpen"
-      :default-sort-order="defaultSeriesSort"
-      @created="loadData"
+      :collections="collections"
+      :all-series="seriesList"
+      :default-collection-id="activeCollectionId"
+      :default-sort-order="collectionDefaultSeriesSort"
+      @created="handleSeriesCreated"
+    />
+
+    <SeriesEditModal
+      v-model:open="isEditSeriesModalOpen"
+      asset-type="CANVAS_SET"
+      :series="editingSeriesTarget"
+      :collections="collections"
+      :all-series="seriesList"
+      @saved="loadData"
     />
 
     <CanvasSetModal
@@ -327,7 +423,8 @@ onMounted(() => {
       v-model:open="isUploadModalOpen"
       :target-set="targetUploadSet"
       :initial-ratio="selectedUploadRatio"
-      @uploaded="loadData"
+      :image-version-map="imageVersionMap"
+      @uploaded="handleCanvasUploaded"
     />
 
     <CanvasImportModal
@@ -335,7 +432,20 @@ onMounted(() => {
       :zip-file-name="importZipFileName"
       :temp-token="importTempToken"
       :series-list="importSeriesList"
+      :spec-version="importSpecVersion"
+      :pack-collections="importPackCollections"
+      :existing-collections="collections"
+      :default-collection-id="activeCollectionId"
       @import-success="loadData"
+    />
+
+    <MoveToCollectionModal
+      v-model:open="isMoveModalOpen"
+      asset-type="CANVAS_SET"
+      :series-ids="movingSeriesIds"
+      :collections="collections"
+      :current-collection-id="activeCollectionId"
+      @moved="isBatchMoveMode = false; selectedMoveSeriesIds = []; loadData()"
     />
   </div>
 </template>

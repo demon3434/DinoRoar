@@ -8,13 +8,21 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from ...models import (
-    User, ShopItem, StickerConfig, StickerSeries,
+    User, ShopItem, AssetCollection, StickerConfig, StickerSeries,
     CanvasSet, CanvasSeries, CanvasInstance
 )
 
 from .pricing import calculate_item_price
 from .promotions import get_active_promotion_targets
-from .migration import get_next_shop_item_id
+from .migration import get_next_shop_item_id, compute_effective_asset_active
+from .active_sync import (
+    set_asset_shop_items_active,
+    sync_series_shop_items_active,
+    sync_collection_shop_items_active,
+    is_sticker_purchasable,
+    is_canvas_set_purchasable,
+    soft_delete_asset_shop_items,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,39 +81,6 @@ def get_shop_item_map(
     return {row.target_id: row for row in rows}
 
 
-def set_asset_shop_items_active(
-    db: Session,
-    item_type: str,
-    target_ids: List[int],
-    is_active: bool
-) -> None:
-    """
-    批量同步上下架关联的统一商品条目（由调用方统一 commit）
-    """
-    if not target_ids:
-        return
-    db.query(ShopItem).filter(
-        ShopItem.item_type == item_type,
-        ShopItem.target_id.in_(target_ids)
-    ).update({"is_active": is_active}, synchronize_session=False)
-
-
-def soft_delete_asset_shop_items(
-    db: Session,
-    item_type: str,
-    target_ids: List[int]
-) -> None:
-    """
-    批量软删除并下架关联的统一商品条目（由调用方统一 commit）
-    """
-    if not target_ids:
-        return
-    db.query(ShopItem).filter(
-        ShopItem.item_type == item_type,
-        ShopItem.target_id.in_(target_ids)
-    ).update({"is_deleted": True, "is_active": False}, synchronize_session=False)
-
-
 def list_shop_items(
     db: Session,
     item_type: Optional[str] = None,
@@ -146,11 +121,17 @@ def list_shop_items(
                 except ValueError:
                     pass
 
+    collections_map = {
+        c.id: c for c in db.query(AssetCollection).filter(AssetCollection.is_deleted == False).all()
+    }
+
     result = []
     for item in items:
         asset_info: Dict[str, Any] = {}
         s_id: Optional[int] = None
         s_name = ""
+        col_id: Optional[int] = None
+        col_name = ""
         is_owned = False
         owned_count = 0
 
@@ -162,16 +143,29 @@ def list_shop_items(
             if not sticker:
                 continue
             s_id = sticker.series_id
+            series = None
+            col = None
             if s_id:
                 series = db.query(StickerSeries).filter(StickerSeries.id == s_id).first()
                 s_name = series.name if series else ""
+                if series and series.collection_id is not None:
+                    col_id = series.collection_id
+                    col = collections_map.get(col_id)
+                    col_name = col.name if col else ""
+            if not admin_view:
+                series_ok = True if not s_id else bool(series and not series.is_deleted and series.is_active)
+                col_ok = True if col_id is None else bool(col and not col.is_deleted and col.is_active)
+                if not sticker.is_active or not series_ok or not col_ok:
+                    continue
 
             asset_info = {
                 "name": sticker.name,
                 "image_url": sticker.image_url,
                 "description": sticker.description or "",
                 "series_id": s_id,
-                "series_name": s_name
+                "series_name": s_name,
+                "collection_id": col_id,
+                "collection_name": col_name,
             }
             owned_count = owned_sticker_counts.get(sticker.id, 0)
             is_owned = owned_count > 0
@@ -184,9 +178,15 @@ def list_shop_items(
             if not canvas:
                 continue
             s_id = canvas.series_id
+            cseries = None
+            col = None
             if s_id:
                 cseries = db.query(CanvasSeries).filter(CanvasSeries.id == s_id).first()
                 s_name = cseries.name if cseries else ""
+                if cseries and cseries.collection_id is not None:
+                    col_id = cseries.collection_id
+                    col = collections_map.get(col_id)
+                    col_name = col.name if col else ""
 
             # 获取该画布套下的全部比例实例
             instances = db.query(CanvasInstance).filter(
@@ -195,11 +195,19 @@ def list_shop_items(
                 CanvasInstance.is_active == True
             ).all()
 
+            if not admin_view:
+                cseries_ok = True if not s_id else bool(cseries and not cseries.is_deleted and cseries.is_active)
+                col_ok = True if col_id is None else bool(col and not col.is_deleted and col.is_active)
+                if not canvas.is_active or not cseries_ok or not col_ok or not instances:
+                    continue
+
             asset_info = {
                 "name": canvas.name,
                 "description": canvas.description or "",
                 "series_id": s_id,
                 "series_name": s_name,
+                "collection_id": col_id,
+                "collection_name": col_name,
                 "instances": [
                     {
                         "id": inst.id,
@@ -223,7 +231,8 @@ def list_shop_items(
             item_type=item.item_type,
             shop_item_id=item.id,
             series_id=s_id,
-            active_targets=active_targets
+            active_targets=active_targets,
+            collection_id=col_id,
         )
 
         result.append({
@@ -292,23 +301,33 @@ def exchange_shop_items(
         if not item:
             raise HTTPException(status_code=404, detail=f"商品 (ID: {item_id}) 不存在或已下架")
 
-        # 查找系列 ID 辅助计价
+        # 运行时强校验资产、所属系列及所属主题合集的启用状态，防止停用后通过 ShopItem 绕过购买
         s_id = None
+        col_id = None
         if item.item_type == "STICKER":
             st = db.query(StickerConfig).filter(StickerConfig.id == item.target_id).first()
-            if st:
-                s_id = st.series_id
+            if not is_sticker_purchasable(db, st):
+                raise HTTPException(status_code=400, detail="该贴纸、所属系列或主题合集已停用，无法兑换")
+            s_id = st.series_id
+            if s_id is not None:
+                ser = db.query(StickerSeries).filter(StickerSeries.id == s_id).first()
+                col_id = ser.collection_id if ser else None
         elif item.item_type == "CANVAS_SET":
             cs = db.query(CanvasSet).filter(CanvasSet.id == item.target_id).first()
-            if cs:
-                s_id = cs.series_id
+            if not is_canvas_set_purchasable(db, cs):
+                raise HTTPException(status_code=400, detail="该背景画布、所属系列或主题合集已停用，无法兑换")
+            s_id = cs.series_id
+            if s_id is not None:
+                ser = db.query(CanvasSeries).filter(CanvasSeries.id == s_id).first()
+                col_id = ser.collection_id if ser else None
 
         current_price, _ = calculate_item_price(
             original_price=item.original_price,
             item_type=item.item_type,
             shop_item_id=item.id,
             series_id=s_id,
-            active_targets=active_targets
+            active_targets=active_targets,
+            collection_id=col_id,
         )
 
         total_cost += current_price

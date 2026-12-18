@@ -2,6 +2,7 @@ package com.example.dinoroar.network
 
 import android.util.Log
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.media.DiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,12 +48,15 @@ class AuthInterceptor @Inject constructor(
         try {
             response = chain.proceed(request)
         } catch (e: java.io.IOException) {
+            if (chain.call().isCanceled() || e.message.equals("Canceled", ignoreCase = true)) {
+                throw e
+            }
             val intranetUrl = normalizeServerUrl(securePrefs.intranetUrl)
             val extranetUrl = normalizeServerUrl(securePrefs.extranetUrl)
             val currentServerUrl = normalizeServerUrl(securePrefs.serverUrl)
 
             val isCurrentIntranet = (intranetUrl.isNotBlank() && currentServerUrl == intranetUrl) ||
-                isPrivateNetwork(currentServerUrl)
+                isPrivateNetworkAddress(currentServerUrl)
 
             if (isCurrentIntranet && extranetUrl.isNotBlank() && currentServerUrl != extranetUrl) {
                 // 容灾降级前校验外网端点与当前会话 server_id 一致，严禁向异服重放带鉴权业务请求
@@ -69,7 +73,12 @@ class AuthInterceptor @Inject constructor(
                     throw e
                 }
 
-                Log.w(TAG, "内网请求异常 (${e.message})，外网指纹校验一致，降级重试外网: $extranetUrl")
+                DiagnosticLogger.log(
+                    TAG,
+                    "W",
+                    "内网请求异常 path=${request.url.encodedPath} (${e.javaClass.simpleName}: ${e.message})，外网指纹校验一致，降级重试外网: $extranetUrl",
+                    alwaysRecord = true
+                )
                 securePrefs.serverUrl = extranetUrl
                 connectionManager.forceConnection(extranetUrl)
 
@@ -175,26 +184,5 @@ class AuthInterceptor @Inject constructor(
             Log.e(TAG, "重定向请求地址到 $baseUrl 失败: ${e.message}")
         }
         return request
-    }
-
-    private fun isPrivateNetwork(url: String): Boolean {
-        if (url.isBlank()) return false
-        val host = url.trim()
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore("/")
-            .substringBefore(":")
-            .lowercase()
-
-        if (host == "localhost" || host == "127.0.0.1") return true
-        if (host.startsWith("192.168.") || host.startsWith("10.")) return true
-        if (host.startsWith("172.")) {
-            val parts = host.split(".")
-            if (parts.size >= 2) {
-                val second = parts[1].toIntOrNull() ?: 0
-                if (second in 16..31) return true
-            }
-        }
-        return false
     }
 }

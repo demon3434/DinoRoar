@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import apiClient from '@/api/client'
+import { fetchAdminCollections, type AssetCollectionItem } from '@/api/collections'
 import { showToast } from '@/utils/toast'
 import { showConfirm } from '@/composables/useConfirm'
-import { useDragReorder } from '@/composables/useDragReorder'
 import { useZipExportImport } from '@/composables/useZipExportImport'
-import { useAssetSeriesList } from '@/composables/useAssetSeriesList'
+import { useCollectionDrilldown } from '@/composables/useCollectionDrilldown'
 import AssetSeriesHeader from '@/components/common/AssetSeriesHeader.vue'
+import CollectionFolderGrid from '@/components/common/CollectionFolderGrid.vue'
+import CollectionBreadcrumbBar from '@/components/common/CollectionBreadcrumbBar.vue'
+import MoveToCollectionModal from '@/components/common/MoveToCollectionModal.vue'
+import SeriesEditModal, { type EditableSeriesItem } from '@/components/common/SeriesEditModal.vue'
 import StickerImportModal from './components/StickerImportModal.vue'
 import StickerUploadCropModal from './components/StickerUploadCropModal.vue'
 import StickerDetailModal from './components/StickerDetailModal.vue'
@@ -24,36 +28,31 @@ interface StickerItem {
 
 interface StickerSeries {
   id: number
+  collection_id?: number | null
+  collection_name?: string | null
   name: string
   sort_order: number
   is_active: boolean
   stickers: StickerItem[]
 }
 
+const collections = ref<AssetCollectionItem[]>([])
 const seriesList = ref<StickerSeries[]>([])
 const loading = ref(false)
+const searchKeyword = ref('')
 const currentDetailSeries = ref<StickerSeries | null>(null)
 const isDetailModalOpen = ref(false)
 const isAddSeriesModalOpen = ref(false)
 const isAddStickerModalOpen = ref(false)
 const editingSticker = ref<StickerItem | null>(null)
+const isEditSeriesModalOpen = ref(false)
+const editingSeriesTarget = ref<EditableSeriesItem | null>(null)
 
-const {
-  searchKeyword,
-  editingSeriesId,
-  filteredSeries,
-  defaultSeriesSort,
-  startRenameSeries,
-  cancelRenameSeries,
-  handleSaveSeriesRename
-} = useAssetSeriesList({
-  seriesList,
-  getChildNames: (s) => (s.stickers || []).map((stk) => stk.name),
-  onRename: async (target, newName) => {
-    await apiClient.put(`/api/stickers/admin/series/${target.id}`, { name: newName })
-  },
-  renameSuccessText: (newName) => `系列已重命名为「${newName}」`
-})
+const visibleCollections = computed(() =>
+  collections.value.filter((col) => seriesList.value.some((s) => s.collection_id === col.id))
+)
+
+let resolveVisibleSeries = (): StickerSeries[] => seriesList.value
 
 const {
   isExportMode,
@@ -63,14 +62,17 @@ const {
   importTempToken,
   importZipFileName,
   importSeriesList,
+  importSpecVersion,
+  importPackCollections,
   toggleExportMode,
   toggleExportSelect,
+  toggleExportSelectBatch,
   toggleSelectAllExport,
   handleExportSubmit,
   triggerImportZipFile,
   handleImportZipFileSelect
-} = useZipExportImport({
-  getVisibleSeries: () => filteredSeries.value,
+} = useZipExportImport<StickerSeries, any>({
+  getVisibleSeries: () => resolveVisibleSeries(),
   exportUrl: '/api/stickers/admin/export',
   importPreviewUrl: '/api/stickers/admin/import/preview',
   exportFilePrefix: 'dinoroar_stickers_export',
@@ -80,24 +82,45 @@ const {
 })
 
 const {
-  handleDragStart: handleSeriesDragStart,
-  handleDragOver: handleSeriesDragOver,
-  handleDragEnter: handleSeriesDragEnter,
-  handleDragLeave: handleSeriesDragLeave,
-  handleDrop: handleSeriesDrop,
-  handleDragEnd: handleSeriesDragEnd
-} = useDragReorder<StickerSeries>({
-  getList: () => seriesList.value,
-  setList: (next) => {
-    seriesList.value = next
-  },
-  itemSelector: '.folder-card',
-  isDisabled: () => isExportMode.value,
-  onReorder: async (orderedIds) => {
+  activeCollectionId,
+  activeCollection,
+  viewMode,
+  displayedSeries,
+  isBatchMoveMode,
+  selectedMoveSeriesIds,
+  isMoveModalOpen,
+  movingSeriesIds,
+  enterCollection,
+  exitToCollections,
+  ensureValidActiveCollection,
+  toggleBatchMoveMode,
+  toggleMoveSelect,
+  openMoveModalFor,
+  seriesDrag
+} = useCollectionDrilldown<StickerSeries>({
+  collections: visibleCollections,
+  seriesList,
+  searchKeyword,
+  isExportMode,
+  getChildNames: (s) => (s.stickers || []).map((stk) => stk.name),
+  onSeriesReorder: async (orderedIds) => {
     await apiClient.post('/api/stickers/admin/series/reorder', { ordered_ids: orderedIds })
-    showToast('系列排序更新成功！', 'success')
+    showToast('合集内系列排序更新成功！', 'success')
   }
 })
+resolveVisibleSeries = () => displayedSeries.value
+
+const collectionDefaultSeriesSort = computed(() => {
+  const list = activeCollectionId.value !== null ? displayedSeries.value : seriesList.value
+  if (list.length === 0) return 1
+  return list.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1
+})
+
+const allVisibleExportSelected = computed(
+  () =>
+    displayedSeries.value.length > 0 &&
+    displayedSeries.value.every((s) => selectedExportSeriesIds.value.includes(s.id))
+)
 
 const defaultStickerSort = computed(() => {
   const stickers = currentDetailSeries.value?.stickers || []
@@ -109,8 +132,13 @@ const defaultStickerSort = computed(() => {
 async function loadData() {
   loading.value = true
   try {
-    const res: any = await apiClient.get('/api/stickers/config?for_admin=true')
-    seriesList.value = res || []
+    const [colRes, serRes]: any[] = await Promise.all([
+      fetchAdminCollections(),
+      apiClient.get('/api/stickers/config?for_admin=true')
+    ])
+    collections.value = colRes || []
+    seriesList.value = serRes || []
+    ensureValidActiveCollection()
     if (currentDetailSeries.value) {
       const refreshed = seriesList.value.find((s) => s.id === currentDetailSeries.value!.id)
       if (refreshed) currentDetailSeries.value = refreshed
@@ -123,7 +151,6 @@ async function loadData() {
 }
 
 function openDetailModal(series: StickerSeries) {
-  if (editingSeriesId.value === series.id) return
   if (isExportMode.value) {
     toggleExportSelect(series.id)
     return
@@ -132,14 +159,15 @@ function openDetailModal(series: StickerSeries) {
   isDetailModalOpen.value = true
 }
 
-function openAddStickerModal() {
-  editingSticker.value = null
-  isAddStickerModalOpen.value = true
-}
-
-function openEditStickerModal(sticker: StickerItem) {
-  editingSticker.value = sticker
-  isAddStickerModalOpen.value = true
+function openEditSeriesModal(series: StickerSeries) {
+  editingSeriesTarget.value = {
+    id: series.id,
+    collection_id: series.collection_id,
+    name: series.name,
+    sort_order: series.sort_order,
+    is_active: series.is_active
+  }
+  isEditSeriesModalOpen.value = true
 }
 
 async function handleToggleSeriesActive(e: Event, series: StickerSeries) {
@@ -150,6 +178,19 @@ async function handleToggleSeriesActive(e: Event, series: StickerSeries) {
     })
     series.is_active = res.is_active
     showToast(series.is_active ? `已启用「${series.name}」` : `已停用「${series.name}」`, 'info')
+  } catch {
+    // 全局拦截器统一处理提示
+  }
+}
+
+async function handleToggleStickerActive(sticker: StickerItem) {
+  const nextActive = sticker.is_active === false
+  try {
+    const res: any = await apiClient.post(`/api/stickers/admin/stickers/${sticker.id}/toggle-active`, {
+      is_active: nextActive
+    })
+    sticker.is_active = res.is_active
+    showToast(sticker.is_active ? `已启用贴纸「${sticker.name}」` : `已停用贴纸「${sticker.name}」`, 'info')
   } catch {
     // 全局拦截器统一处理提示
   }
@@ -198,12 +239,13 @@ async function promptDeleteSingleSticker(sticker: StickerItem) {
   }
 }
 
-async function handleCreateSeries(data: { name: string; sort_order: number }) {
+async function handleCreateSeries(data: { collection_id: number; name: string; sort_order: number }) {
   try {
     await apiClient.post('/api/stickers/admin/series', data)
     showToast('贴纸系列创建成功！', 'success')
     isAddSeriesModalOpen.value = false
     await loadData()
+    enterCollection(data.collection_id)
   } catch {
     // 全局拦截器统一处理提示
   }
@@ -225,12 +267,12 @@ onMounted(() => {
     />
 
     <AssetSeriesHeader
-      title="🎨 贴纸管理"
+      title="🦄 贴纸管理"
       import-label="📥 导入贴纸包"
       v-model:search-keyword="searchKeyword"
       :is-export-mode="isExportMode"
       :selected-export-count="selectedExportSeriesIds.length"
-      :all-export-selected="selectedExportSeriesIds.length === filteredSeries.length && filteredSeries.length > 0"
+      :all-export-selected="allVisibleExportSelected"
       @trigger-import="triggerImportZipFile"
       @toggle-export-mode="toggleExportMode"
       @toggle-select-all-export="toggleSelectAllExport"
@@ -240,43 +282,82 @@ onMounted(() => {
 
     <div v-if="loading" style="text-align: center; padding: 60px; color: var(--text-muted);">
       <div class="spinner" style="margin: 0 auto 12px;"></div>
-      加载贴纸系列中...
+      加载主题合集与贴纸系列中...
     </div>
 
-    <div v-else-if="filteredSeries.length === 0" style="text-align: center; padding: 60px; color: var(--text-muted);">
-      <span style="font-size: 2.5rem; display: block; margin-bottom: 12px; opacity: 0.6;">📂</span>
-      未找到任何贴纸系列
-    </div>
-
-    <div v-else class="folder-grid">
-      <StickerSeriesCard
-        v-for="series in filteredSeries"
-        :key="series.id"
-        :series="series"
+    <template v-else-if="viewMode === 'COLLECTIONS'">
+      <CollectionFolderGrid
+        v-if="visibleCollections.length > 0"
+        :collections="visibleCollections"
+        :all-series="seriesList"
+        asset-type="STICKER"
         :is-export-mode="isExportMode"
-        :is-selected-for-export="selectedExportSeriesIds.includes(series.id)"
-        :editing-series-id="editingSeriesId"
-        @click="openDetailModal(series)"
-        @toggle-active="handleToggleSeriesActive($event, series)"
-        @delete="promptDeleteSeries($event, series)"
-        @start-rename="startRenameSeries"
-        @submit-rename="handleSaveSeriesRename"
-        @cancel-rename="cancelRenameSeries"
-        @toggle-export="toggleExportSelect(series.id)"
-        @dragstart="handleSeriesDragStart($event, series)"
-        @dragover="handleSeriesDragOver"
-        @dragenter="handleSeriesDragEnter"
-        @dragleave="handleSeriesDragLeave"
-        @drop="handleSeriesDrop($event, series)"
-        @dragend="handleSeriesDragEnd"
+        :selected-export-series-ids="selectedExportSeriesIds"
+        @enter="enterCollection"
+        @toggle-collection-export="toggleExportSelectBatch"
       />
-    </div>
+      <div v-else style="text-align: center; padding: 60px; color: var(--text-muted);">
+        当前尚无包含贴纸系列的主题合集，可点击右上角「+ 新建系列」选择归属合集创建
+      </div>
+    </template>
+
+    <template v-else>
+      <CollectionBreadcrumbBar
+        v-if="viewMode === 'SERIES'"
+        :collections="visibleCollections"
+        :active-collection="activeCollection"
+        :series-count="displayedSeries.length"
+        :is-batch-move-mode="isBatchMoveMode"
+        :selected-move-count="selectedMoveSeriesIds.length"
+        :is-export-mode="isExportMode"
+        asset-type="STICKER"
+        @back="exitToCollections"
+        @switch-collection="enterCollection"
+        @toggle-batch-move="toggleBatchMoveMode"
+        @open-batch-move="openMoveModalFor(selectedMoveSeriesIds)"
+      />
+      <div v-else style="margin-bottom: 14px; font-size: 0.85rem; color: var(--text-muted); font-weight: 700;">
+        🔍 穿透搜索命中 {{ displayedSeries.length }} 个贴纸系列（清空搜索词返回合集视角）
+      </div>
+
+      <div v-if="displayedSeries.length === 0" style="text-align: center; padding: 60px; color: var(--text-muted);">
+        <span style="font-size: 2.5rem; display: block; margin-bottom: 12px; opacity: 0.6;">📂</span>
+        {{ viewMode === 'SERIES' ? '该主题合集下暂无贴纸系列，可点击右上角新建或导入' : '未搜索到匹配的贴纸系列' }}
+      </div>
+
+      <div v-else class="folder-grid">
+        <StickerSeriesCard
+          v-for="series in displayedSeries"
+          :key="series.id"
+          :series="series"
+          :is-export-mode="isExportMode"
+          :is-selected-for-export="selectedExportSeriesIds.includes(series.id)"
+          :is-batch-move-mode="isBatchMoveMode"
+          :is-selected-for-move="selectedMoveSeriesIds.includes(series.id)"
+          :collection-badge-name="viewMode === 'SEARCH' ? (series.collection_name || `#${series.collection_id}`) : null"
+          @click="openDetailModal(series)"
+          @toggle-active="handleToggleSeriesActive($event, series)"
+          @move-collection="openMoveModalFor([series.id])"
+          @toggle-move-select="toggleMoveSelect(series.id)"
+          @delete="promptDeleteSeries($event, series)"
+          @edit-series="openEditSeriesModal"
+          @toggle-export="toggleExportSelect(series.id)"
+          @dragstart="seriesDrag.handleDragStart($event, series)"
+          @dragover="seriesDrag.handleDragOver"
+          @dragenter="seriesDrag.handleDragEnter"
+          @dragleave="seriesDrag.handleDragLeave"
+          @drop="seriesDrag.handleDrop($event, series)"
+          @dragend="seriesDrag.handleDragEnd"
+        />
+      </div>
+    </template>
 
     <StickerDetailModal
       v-model:open="isDetailModalOpen"
       :series="currentDetailSeries"
-      @open-add-sticker="openAddStickerModal"
-      @open-edit-sticker="openEditStickerModal"
+      @open-add-sticker="editingSticker = null; isAddStickerModalOpen = true"
+      @open-edit-sticker="(s) => { editingSticker = s; isAddStickerModalOpen = true }"
+      @toggle-sticker-active="handleToggleStickerActive"
       @prompt-delete-single="promptDeleteSingleSticker"
       @reorder-success="loadData"
       @batch-delete-success="loadData"
@@ -284,8 +365,20 @@ onMounted(() => {
 
     <StickerAddSeriesModal
       v-model="isAddSeriesModalOpen"
-      :default-sort-order="defaultSeriesSort"
+      :collections="collections"
+      :all-series="seriesList"
+      :default-collection-id="activeCollectionId"
+      :default-sort-order="collectionDefaultSeriesSort"
       @confirm="handleCreateSeries"
+    />
+
+    <SeriesEditModal
+      v-model:open="isEditSeriesModalOpen"
+      asset-type="STICKER"
+      :series="editingSeriesTarget"
+      :collections="collections"
+      :all-series="seriesList"
+      @saved="loadData"
     />
 
     <StickerUploadCropModal
@@ -303,7 +396,20 @@ onMounted(() => {
       :zip-file-name="importZipFileName"
       :temp-token="importTempToken"
       :series-list="importSeriesList"
+      :spec-version="importSpecVersion"
+      :pack-collections="importPackCollections"
+      :existing-collections="collections"
+      :default-collection-id="activeCollectionId"
       @import-success="loadData"
+    />
+
+    <MoveToCollectionModal
+      v-model:open="isMoveModalOpen"
+      asset-type="STICKER"
+      :series-ids="movingSeriesIds"
+      :collections="collections"
+      :current-collection-id="activeCollectionId"
+      @moved="isBatchMoveMode = false; selectedMoveSeriesIds = []; loadData()"
     />
   </div>
 </template>

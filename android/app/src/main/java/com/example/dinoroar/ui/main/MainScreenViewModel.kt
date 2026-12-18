@@ -161,45 +161,15 @@ class MainScreenViewModel(
         return !date.isBefore(start) && !date.isAfter(end)
     }
 
-    // 7. 蛋能量历史新增增量统计 Flow
-    val energyDeltaSummary: StateFlow<EnergyDeltaSummary> = combine(logs, allAttachments) { logsList, attachmentsList ->
-        val today = LocalDate.now()
-        val startOfThisWeek = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val endOfThisWeek = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-        val startOfLastWeek = startOfThisWeek.minusWeeks(1)
-        val endOfLastWeek = startOfThisWeek.minusDays(1)
-        val startOfThisMonth = today.with(TemporalAdjusters.firstDayOfMonth())
-        val endOfThisMonth = today.with(TemporalAdjusters.lastDayOfMonth())
+    // 7. 蛋能量历史新增增量统计 Flow（优先服务端真实账本，离线回退本地日记估算）
+    private val serverEnergyDelta = MutableStateFlow<EnergyDeltaSummary?>(null)
 
-        val mediaLogUuids = attachmentsList.filter { !it.isDeleted }.mapNotNull { it.logUuid }.toSet()
-
-        fun calculateEnergy(filteredLogs: List<LogEntity>): Int {
-            val mediaCount = filteredLogs.count { it.uuid in mediaLogUuids }
-            val textCount = filteredLogs.size - mediaCount
-            return mediaCount * 30 + textCount * 10
-        }
-
-        val activeLogs = logsList.map { it.log }.filter { !it.isDeleted }
-
-        val todayLogs = activeLogs.filter { log ->
-            getLocalDateFromIncidentDate(log.incidentDate)?.isEqual(today) == true
-        }
-        val thisWeekLogs = activeLogs.filter { log ->
-            getLocalDateFromIncidentDate(log.incidentDate)?.let { isDateInPeriod(it, startOfThisWeek, endOfThisWeek) } == true
-        }
-        val lastWeekLogs = activeLogs.filter { log ->
-            getLocalDateFromIncidentDate(log.incidentDate)?.let { isDateInPeriod(it, startOfLastWeek, endOfLastWeek) } == true
-        }
-        val thisMonthLogs = activeLogs.filter { log ->
-            getLocalDateFromIncidentDate(log.incidentDate)?.let { isDateInPeriod(it, startOfThisMonth, endOfThisMonth) } == true
-        }
-
-        EnergyDeltaSummary(
-            today = calculateEnergy(todayLogs),
-            thisWeek = calculateEnergy(thisWeekLogs),
-            lastWeek = calculateEnergy(lastWeekLogs),
-            thisMonth = calculateEnergy(thisMonthLogs)
-        )
+    val energyDeltaSummary: StateFlow<EnergyDeltaSummary> = combine(
+        serverEnergyDelta,
+        logs,
+        allAttachments
+    ) { remoteDelta, logsList, attachmentsList ->
+        remoteDelta ?: DashboardEnergyDeltaHelper.computeLocalFallback(logsList, attachmentsList)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), EnergyDeltaSummary(0, 0, 0, 0))
 
     // 8. 自然周期回顾数据流 (快乐时光机)
@@ -370,6 +340,7 @@ class MainScreenViewModel(
     fun resetState() {
         clearFilter()
         searchQuery.value = ""
+        serverEnergyDelta.value = null
     }
 
     // 9. 每日签到与蛋能量明细状态流
@@ -402,13 +373,25 @@ class MainScreenViewModel(
                 val reqUuid = java.util.UUID.randomUUID().toString()
                 val result = apiService.performCheckIn(com.example.dinoroar.network.CheckInRequest(reqUuid))
                 securePrefs.eggEnergy = result.total_egg_energy
-                // 重新刷新签到状态
+                // 重新刷新签到状态与真实账本统计
                 fetchCheckInStatus(apiService)
+                refreshEnergyDeltaSummary(apiService)
                 onSuccess(result)
             } catch (e: Exception) {
                 onError(e.message ?: "敲蛋签到失败，请检查网络连接")
             } finally {
                 isCheckingIn.value = false
+            }
+        }
+    }
+
+    fun refreshEnergyDeltaSummary(apiService: com.example.dinoroar.network.DinoApiService) {
+        viewModelScope.launch {
+            try {
+                val res = apiService.getEnergyTransactions(page = 1, pageSize = 1)
+                res.summary?.let { serverEnergyDelta.value = DashboardEnergyDeltaHelper.fromServerSummary(it) }
+            } catch (_: Exception) {
+                // 离线保留现有摘要或自动降级本地计算
             }
         }
     }
@@ -420,6 +403,7 @@ class MainScreenViewModel(
             try {
                 val res = apiService.getEnergyTransactions(page = 1, pageSize = 30)
                 energyTransactions.value = res.items
+                res.summary?.let { serverEnergyDelta.value = DashboardEnergyDeltaHelper.fromServerSummary(it) }
             } catch (e: Exception) {
                 // 静默失败
             } finally {

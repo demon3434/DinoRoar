@@ -29,7 +29,7 @@ class CheckMd5Request(BaseModel):
 def _reward_media_bonus_if_first_attachment(db: Session, log_uuid: Optional[str], current_user: User, incoming_uuid: str):
     """
     当上传/关联首个多媒体附件到日记时，若该日记在新建同步时因网络时序未获得多媒体奖励，
-    在此自动为用户补发 20 蛋能量差额（将基础 10 蛋能量补齐至 30 蛋能量满额），并标记 media_rewarded = True。
+    在此自动为用户补发多媒体奖励差额（无活动为 +20；若命中写日记加倍活动则锁定一致倍率补足差额），并标记 media_rewarded = True。
     后续无论对该日记进行多少次修改追加多媒体，均直接拦截，绝不重复发放。
     """
     if not log_uuid or not current_user:
@@ -37,19 +37,36 @@ def _reward_media_bonus_if_first_attachment(db: Session, log_uuid: Optional[str]
     log = db.query(Log).filter(Log.uuid == log_uuid, Log.user_id == current_user.id).first()
     if log and not getattr(log, "media_rewarded", False):
         log.media_rewarded = True
+        from ..services.energy_boost import resolve_log_media_boost_reward
         from ..services.energy_service import EnergyEngineService
+
+        now_dt = datetime.now()
+        change_amt, base_amt, boost_cid, boost_mult = resolve_log_media_boost_reward(
+            db=db,
+            log=log,
+            user_id=current_user.id,
+            server_now=now_dt,
+        )
         EnergyEngineService.apply_transaction(
             db=db,
             user_id=current_user.id,
             event_type_id=201, # LOG_REWARD
-            change_amount=20,
+            change_amount=change_amt,
             target_type_id=3,  # LOG
             target_id=log.id,
             request_uuid=f"log_media_reward_{log.uuid}",
-            commit=False
+            created_at=now_dt,
+            commit=False,
+            base_amount=base_amt,
+            boost_campaign_id=boost_cid,
+            boost_multiplier=boost_mult,
         )
         import logging
-        logging.getLogger(__name__).info(f"Sticker Economy: User {current_user.id} rewarded +20 bonus energy for first media attachment on log {log_uuid} (media_rewarded set to True)")
+        logging.getLogger(__name__).info(
+            f"Sticker Economy: User {current_user.id} rewarded +{change_amt} bonus energy "
+            f"(base={base_amt}, boost_cid={boost_cid}, mult={boost_mult}) "
+            f"for first media attachment on log {log_uuid} (media_rewarded set to True)"
+        )
 
 
 @router.post("/check-md5")

@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +63,8 @@ import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.sync.SyncManager
+import com.example.dinoroar.ui.common.voice.DinoVoiceIslandOverlay
+import com.example.dinoroar.ui.common.voice.rememberSingleFieldVoiceController
 import com.example.dinoroar.ui.person.components.PersonSelectChip
 import com.example.dinoroar.ui.person.components.PersonTagChip
 import com.example.dinoroar.ui.person.components.QuickCreateFormalPersonDialog
@@ -86,6 +90,13 @@ fun PersonSelectScreen(
     var currentSelectedUuids by remember { mutableStateOf(selectedUuids.toSet()) }
     var activeCategoryUuid by remember { mutableStateOf("RECENT") }
     var showCreateFormalDialog by remember { mutableStateOf(false) }
+
+    val searchVoiceController = rememberSingleFieldVoiceController(
+        label = "搜索人物",
+        isSearchField = true
+    ) { recognized ->
+        searchQuery = recognized
+    }
 
     val allPersons by repository.allPersons.collectAsStateWithLifecycle(initialValue = emptyList())
     val allCategories by repository.allCategories.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -152,44 +163,48 @@ fun PersonSelectScreen(
         onNavigateBack()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("关联关系人物", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { onNavigateToPersonEdit("NEW", false, null) }) {
-                        Text(text = "➕", fontSize = 18.sp)
-                    }
-                    TextButton(onClick = ::confirmAndBack) {
-                        Text("完成 (${currentSelectedUuids.size})", fontWeight = FontWeight.Bold)
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            if (currentSelectedUuids.isNotEmpty()) {
-                SelectedPersonsBottomBar(
-                    selectedPersons = remember(allPersons, currentSelectedUuids) {
-                        allPersons.filter { currentSelectedUuids.contains(it.uuid) }
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = { Text("关联关系人物", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     },
-                    selectedCount = currentSelectedUuids.size,
-                    onRemovePerson = { uuid -> currentSelectedUuids = currentSelectedUuids - uuid },
-                    onConfirm = ::confirmAndBack
+                    actions = {
+                        IconButton(onClick = { onNavigateToPersonEdit("NEW", false, null) }) {
+                            Text(text = "➕", fontSize = 18.sp)
+                        }
+                        TextButton(onClick = ::confirmAndBack) {
+                            Text("完成 (${currentSelectedUuids.size})", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 )
+            },
+            bottomBar = {
+                if (currentSelectedUuids.isNotEmpty()) {
+                    SelectedPersonsBottomBar(
+                        selectedPersons = remember(allPersons, currentSelectedUuids) {
+                            allPersons.filter { currentSelectedUuids.contains(it.uuid) }
+                        },
+                        selectedCount = currentSelectedUuids.size,
+                        onRemovePerson = { uuid -> currentSelectedUuids = currentSelectedUuids - uuid },
+                        onConfirm = ::confirmAndBack
+                    )
+                }
             }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = modifier
-                .padding(innerPadding)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .imePadding()
+            ) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -247,7 +262,7 @@ fun PersonSelectScreen(
                         .weight(1f)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp)
                 ) {
                     items(leftCategories) { cat ->
                         val isSelected = activeCategoryUuid == cat.uuid
@@ -289,7 +304,7 @@ fun PersonSelectScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(1),
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 84.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -317,6 +332,13 @@ fun PersonSelectScreen(
                 }
             }
         }
+        }
+
+        DinoVoiceIslandOverlay(
+            controller = searchVoiceController,
+            visible = !showCreateFormalDialog,
+            idleBottomPadding = if (currentSelectedUuids.isNotEmpty()) 76.dp else 14.dp
+        )
     }
 
     if (showCreateFormalDialog) {

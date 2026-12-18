@@ -264,6 +264,10 @@ function renderLedgerList(container) {
         const displaySubtitle = tx.subtitle || (tx.asset_display && tx.asset_display.subtitle) || '';
         const rawImgUrl = tx.image_url || (tx.asset_display && tx.asset_display.image_url) || null;
         const timeStr = tx.created_at ? tx.created_at.replace('T', ' ').substring(0, 16) : '';
+        const rawMul = Number(tx.boost_multiplier || (tx.asset_display && tx.asset_display.detail_info && tx.asset_display.detail_info.boost_multiplier) || 0);
+        const boostBadgeHtml = rawMul > 1
+            ? `<span style="font-size:0.62rem; font-weight:800; color:#b45309; background:rgba(245, 158, 11, 0.16); border:1px solid rgba(245, 158, 11, 0.45); padding:1px 5px; border-radius:4px; flex-shrink:0;">🔥 ${Number(rawMul.toFixed(2))}×</span>`
+            : '';
 
         html += `
             <div onclick="openEnergyReceiptByIndex(${idx})" style="background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; cursor:pointer; transition:all 0.2s;" onmouseover="this.style.borderColor='var(--accent-sunny, #f59e0b)'" onmouseout="this.style.borderColor='var(--card-border)'">
@@ -272,9 +276,10 @@ function renderLedgerList(container) {
                         ${typeEmoji}
                     </div>
                     <div style="overflow:hidden; flex:1; min-width:0;">
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <span style="font-weight:800; font-size:0.84rem; color:var(--text-main); white-space:nowrap;">${displayTitle}</span>
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap;">
+                            <span style="font-weight:800; font-size:0.84rem; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${displayTitle}</span>
                             <span style="font-size:0.62rem; font-weight:700; color:${amtColor}; background:${bgLightColor}; border:1px solid ${borderLightColor}; padding:1px 5px; border-radius:4px; flex-shrink:0;">${dirTagText}</span>
+                            ${boostBadgeHtml}
                         </div>
                         ${displaySubtitle ? `<div style="font-size:0.73rem; color:var(--text-muted); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${displaySubtitle}">${displaySubtitle}</div>` : ''}
                         <div style="font-size:0.68rem; color:var(--text-muted); opacity:0.85; margin-top:2px;">🕒 ${timeStr}</div>

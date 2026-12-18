@@ -4,6 +4,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import com.example.dinoroar.data.sync.ResetScope
 import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 
 /**
  * 归一化服务器基地址（去首尾空格与末尾斜杠）。
@@ -270,7 +275,7 @@ fun isPrivateNetworkAddress(url: String): Boolean {
     if (url.isBlank()) return false
     val host = url.trim().removePrefix("http://").removePrefix("https://")
         .substringBefore("/").substringBefore(":").lowercase()
-    if (host == "localhost" || host == "127.0.0.1") return true
+    if (host == "localhost" || host == "127.0.0.1" || host.endsWith(".local")) return true
     if (host.startsWith("192.168.") || host.startsWith("10.")) return true
     if (host.startsWith("172.")) {
         val parts = host.split(".")
@@ -279,4 +284,76 @@ fun isPrivateNetworkAddress(url: String): Boolean {
     }
     return false
 }
+
+/**
+ * 私有局域网直连代理选择器：
+ * 当目标为 RFC 1918 内网 IP 或本地回环地址时强制返回 [Proxy.NO_PROXY]，
+ * 防止手机开启 Wi-Fi HTTP 代理 / VPN 全局规则时把 `192.168.x.x` 劫持送入代理通道导致竞速超时。
+ */
+object LanBypassProxySelector : ProxySelector() {
+    override fun select(uri: URI?): List<Proxy> {
+        val host = uri?.host.orEmpty()
+        if (host.isNotBlank() && isPrivateNetworkAddress(host)) {
+            return listOf(Proxy.NO_PROXY)
+        }
+        return runCatching { getDefault()?.select(uri) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf(Proxy.NO_PROXY)
+    }
+
+    override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+        val host = uri?.host.orEmpty()
+        if (host.isBlank() || !isPrivateNetworkAddress(host)) {
+            runCatching { getDefault()?.connectFailed(uri, sa, ioe) }
+        }
+    }
+}
+
+/**
+ * 将单端健康探测未命中原因归纳为简洁可读标签（如“内网超时”、“外网域名解析失败”），供顶栏弹窗与登录页快速定位根因。
+ */
+fun formatProbeFailureReason(
+    prefix: String,
+    probe: HealthProbeResult,
+    blockedMismatch: Boolean = false
+): String {
+    if (blockedMismatch) return "已拦截异服$prefix"
+    if (probe.httpCode != null && !probe.isReachable) {
+        return "${prefix}HTTP ${probe.httpCode}"
+    }
+    val err = probe.errorMessage.orEmpty().lowercase()
+    return when {
+        err.contains("timeout") || err.contains("timed out") -> "${prefix}超时"
+        err.contains("refused") || err.contains("econnrefused") -> "${prefix}拒绝连接"
+        err.contains("unknownhost") || err.contains("resolve") || err.contains("nodename") || err.contains("gaierror") -> "${prefix}域名解析失败"
+        err.contains("ssl") || err.contains("cert") || err.contains("handshake") || err.contains("trust") -> "${prefix}证书异常"
+        err.contains("route") || err.contains("unreachable") || err.contains("enetunreach") || err.contains("ehostunreach") -> "${prefix}无路由"
+        err.contains("permission") || err.contains("eacces") || err.contains("cleartext") -> "${prefix}被拦截"
+        else -> "${prefix}不可达"
+    }
+}
+
+/**
+ * 汇总双轨探测均不可达时的端到端诊断摘要（例如“内网无路由 · 外网超时”）。
+ */
+fun formatDualUnreachableSummary(
+    intraProbe: HealthProbeResult?,
+    extraProbe: HealthProbeResult?
+): String {
+    val parts = listOfNotNull(
+        intraProbe?.let { formatProbeFailureReason("内网", it) },
+        extraProbe?.let { formatProbeFailureReason("外网", it) }
+    )
+    return if (parts.isEmpty()) "内外网线路均不可达" else parts.joinToString(" · ")
+}
+
+/**
+ * 将内网健康检查未命中的原因归纳为简洁可读标签，供顶栏网络状态弹出窗快速排查。
+ */
+fun formatIntranetFallbackSummary(
+    intraProbe: HealthProbeResult,
+    blockedMismatch: Boolean
+): String = formatProbeFailureReason("内网", intraProbe, blockedMismatch)
+
 

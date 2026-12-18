@@ -1,17 +1,35 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import apiClient from '@/api/client'
+import type { AssetCollectionItem } from '@/api/collections'
+import type { ImportPackCollectionMeta } from '@/composables/useZipExportImport'
 import { showToast } from '@/utils/toast'
 import BaseModal from '@/components/common/BaseModal.vue'
+import ImportCollectionSelector, {
+  type ImportCollectionConfig
+} from '@/components/common/ImportCollectionSelector.vue'
+import { resolveEffectiveCanvasRatio } from '@/utils/canvasRatios'
 import CanvasLightboxModal from './CanvasLightboxModal.vue'
 import CanvasImportSeriesAccordion, { type ImportCanvasSeries } from './CanvasImportSeriesAccordion.vue'
 
-const props = defineProps<{
-  open: boolean
-  zipFileName: string
-  tempToken: string
-  seriesList: ImportCanvasSeries[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    zipFileName: string
+    tempToken: string
+    seriesList: ImportCanvasSeries[]
+    specVersion?: string
+    packCollections?: ImportPackCollectionMeta[]
+    existingCollections?: AssetCollectionItem[]
+    defaultCollectionId?: number | null
+  }>(),
+  {
+    specVersion: '1.0',
+    packCollections: () => [],
+    existingCollections: () => [],
+    defaultCollectionId: null
+  }
+)
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
@@ -23,15 +41,31 @@ const selectedSetsMap = ref<Record<string, string[]>>({})
 const importConflictResolution = ref<'rename' | 'merge' | 'skip'>('rename')
 const isImporting = ref(false)
 const localSeriesList = ref<ImportCanvasSeries[]>([])
+const collectionConfig = ref<ImportCollectionConfig>({
+  mode: 'pack',
+  usePackCollections: true,
+  targetCollectionId: null,
+  newCollectionName: '',
+  newCollectionDescription: '',
+  isReady: false
+})
 
 const isLightboxOpen = ref(false)
 const lightboxImageUrl = ref('')
 const lightboxTitle = ref('')
 
+const seriesHaveCollectionName = computed(() =>
+  localSeriesList.value.some((s: any) => Boolean(s.collection_name && s.collection_name.trim()))
+)
+
 function openLightbox(url: string, title: string) {
   lightboxImageUrl.value = url
   lightboxTitle.value = title
   isLightboxOpen.value = true
+}
+
+function pickDefaultEffectiveRatio(cs: ImportCanvasSeries['canvas_sets'][number]): string {
+  return resolveEffectiveCanvasRatio(cs.instances, cs.activeRatio) || '16:9'
 }
 
 watch(
@@ -45,7 +79,7 @@ watch(
         isExpanded: true,
         canvas_sets: (s.canvas_sets || []).map((cs) => ({
           ...cs,
-          activeRatio: cs.activeRatio || cs.instances?.[0]?.aspect_ratio || '16:9'
+          activeRatio: pickDefaultEffectiveRatio(cs)
         }))
       }
     })
@@ -109,6 +143,11 @@ async function handleClose() {
 }
 
 async function handleConfirmImportSubmit() {
+  if (!collectionConfig.value.isReady) {
+    showToast('请先选择已有主题合集或输入名称新建主题合集！', 'warning')
+    return
+  }
+
   const selectedSeriesNames: string[] = []
   const selectedSetsMapPayload: Record<string, string[]> = {}
 
@@ -131,7 +170,11 @@ async function handleConfirmImportSubmit() {
       temp_token: props.tempToken,
       selected_series_names: selectedSeriesNames,
       conflict_resolution: importConflictResolution.value,
-      selected_sets_map: selectedSetsMapPayload
+      selected_sets_map: selectedSetsMapPayload,
+      use_pack_collections: collectionConfig.value.usePackCollections,
+      target_collection_id: collectionConfig.value.targetCollectionId,
+      new_collection_name: collectionConfig.value.newCollectionName || null,
+      new_collection_description: collectionConfig.value.newCollectionDescription || null
     })
     showToast(res?.message || `成功导入 ${totalSelectedSetsCount.value} 套画布！`, 'success')
     emit('update:open', false)
@@ -163,6 +206,16 @@ async function handleConfirmImportSubmit() {
         <span class="modal-close-icon" title="关闭" @click="handleClose">✕</span>
       </div>
     </div>
+
+    <ImportCollectionSelector
+      :spec-version="specVersion"
+      :pack-collections="packCollections"
+      :existing-collections="existingCollections"
+      :default-collection-id="defaultCollectionId"
+      :series-have-collection-name="seriesHaveCollectionName"
+      asset-type="CANVAS_SET"
+      @change="collectionConfig = $event"
+    />
 
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-shrink: 0;">
       <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-main);">
@@ -198,14 +251,14 @@ async function handleConfirmImportSubmit() {
       />
     </div>
 
-    <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(255,255,255,0.1); flex-shrink: 0;">
-      <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-main); margin-bottom: 6px;">⚙️ 遇到同名系列处理策略：</div>
+    <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--card-border); flex-shrink: 0;">
+      <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-main); margin-bottom: 6px;">⚙️ 目标合集内同名系列处理策略：</div>
       <div style="display: flex; gap: 20px; font-size: 0.82rem; color: var(--text-main); flex-wrap: wrap;">
         <label style="cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
-          <input v-model="importConflictResolution" type="radio" value="rename" /> 自动重命名为 "名称 (导入)"
+          <input v-model="importConflictResolution" type="radio" value="rename" /> 自动重命名为 "名称_1"
         </label>
         <label style="cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
-          <input v-model="importConflictResolution" type="radio" value="merge" /> 追加/合并到现有同名系列
+          <input v-model="importConflictResolution" type="radio" value="merge" /> 追加/合并到同合集同名系列
         </label>
         <label style="cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
           <input v-model="importConflictResolution" type="radio" value="skip" /> 跳过同名系列
@@ -215,7 +268,12 @@ async function handleConfirmImportSubmit() {
 
     <div style="margin-top: 14px; display: flex; justify-content: flex-end; gap: 12px; flex-shrink: 0;">
       <button type="button" class="btn btn-secondary" style="width: 85px;" @click="handleClose">取消</button>
-      <button type="button" class="btn btn-primary-purple" :disabled="isImporting" @click="handleConfirmImportSubmit">
+      <button
+        type="button"
+        class="btn btn-primary-purple"
+        :disabled="isImporting || !collectionConfig.isReady"
+        @click="handleConfirmImportSubmit"
+      >
         {{ isImporting ? '⏳ 正在写入落库...' : `🚀 确认导入已选 (${totalSelectedSetsCount}) 套画布` }}
       </button>
     </div>
@@ -236,7 +294,14 @@ async function handleConfirmImportSubmit() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-right: 6px;
+  padding-right: 8px;
+  padding-bottom: 4px;
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-border) transparent;
 }
+.import-series-scroll-container::-webkit-scrollbar { width: 7px; }
+.import-series-scroll-container::-webkit-scrollbar-track { background: var(--surface-subtle); border-radius: 999px; }
+.import-series-scroll-container::-webkit-scrollbar-thumb { background: var(--accent-border); border-radius: 999px; }
+.import-series-scroll-container::-webkit-scrollbar-thumb:hover { background: var(--primary); }
 </style>

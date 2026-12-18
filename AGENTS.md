@@ -38,4 +38,9 @@
   - **L1 设备级永久区**：仅限纯端侧无关环境的离线语音模型（`filesDir/stt_models/`）与 `dinoroar_device_prefs` 白名单（全局共享服务器地址及 STT 引擎偏好），退登/换号/切服时 100% 保留。
   - **L2 服务器公共素材大文件**：带服务端自增 ID 的大体积公共素材物理缓存落入 `cacheDir/server_scoped/<asset_type>/`，同服换号复用，换服或断连时整目录清空。
   - **L3 会话临时区（默认全清）**：所有业务数据库表统一落 Room（重置时整库 `clearAllTables()`）、所有业务/背包/锚点键值统一落 `dinoroar_session_prefs`（重置时整文件 `clear()`）、隐私媒体缓存落 `cacheDir/user_scoped/`；所有配置同步须单事务全量替换并响应式订阅 `serverUrlFlow`，页面 ViewModel 须挂载路由级 `ViewModelStoreNavEntryDecorator` 自动销毁。
+- **Android 文本输入语音灵动岛默认接入与 IME 防遮挡约定**：为方便低龄儿童免打字检索与自然语言录入，今后任何新增或重构包含自然语言文本输入框或关键字搜索框的 Android 页面、下拉面板、底部抽屉或输入弹窗，在规格设计（OpenSpec）与代码实现阶段**必须**默认评估并接入通用语音灵动岛底座（`ui/common/voice/`）：
+  - **统一底座与注入**：复用 `LocalSttCoordinator`（由 `MainActivity.kt` / `ExternalProtectedActivity.kt` 根层注入）、`DinoVoiceIslandOverlay`、`VoiceEnabledBottomSheetOverlay` 与 `VoiceEnabledDialogContainer`；单字段搜索须启用 `isSearchField = true`（紧凑 `🎙️ 说话` 胶囊并自动剥离尾部句号），多文本字段表单须传入 `VoiceTargetSpec` 与 `onFieldFocusChanged` 支持免键盘切框连录。
+  - **按需动态显隐**：无持续文本输入框的纯浏览/点选态（如商城专场商品网格、选择器常规浏览态）**严禁**常驻显示语音胶囊；必须仅在用户点击展开搜索下拉、索引抽屉或打开输入弹窗的瞬间动态浮现，收起或离开输入上下文时立即隐藏并调用 `cancelSession()` 安全终止录音。
+  - **同窗防 IME 遮挡**：禁止在独立窗口（`ModalBottomSheet`、`DropdownMenu`、未设 `SOFT_INPUT_ADJUST_RESIZE` 的 `Dialog`）内部或跨窗下方叠加 `DinoVoiceIslandOverlay`。所有带搜索/输入的下拉、抽屉、弹窗**必须**采用同窗根布局覆盖或 `VoiceEnabled*` 容器配合 `.navigationBarsPadding().imePadding()`，确保软键盘弹出时输入弹窗/抽屉本体、搜索框与灵动岛同步上浮避让，且下方滚动区与浮层预留充足底距（列表/网格底留白 `≥ 84.dp`、有底栏/FAB 时动态避让），杜绝挡住卡片或确认按钮。
+  - **合理豁免边界**：登录密码、服务器 URL、IP 端口、恐龙九宫格解锁等纯技术凭据与安全密钥场景豁免接入语音灵动岛。
 

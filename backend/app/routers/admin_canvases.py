@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, Form,
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User
+from ..models import User, CanvasSeries
 from ..schemas import (
     CanvasSeriesResponse,
     CanvasSetResponse,
@@ -22,7 +22,7 @@ from ..schemas import (
 )
 from ..auth import get_current_admin
 from ..services import canvases_service
-from ..services.shop.items import sync_asset_shop_item
+from ..services.shop.items import compute_effective_asset_active, sync_asset_shop_item
 
 router = APIRouter(prefix="/api/canvases", tags=["Canvases Admin"])
 
@@ -47,9 +47,9 @@ async def create_canvas_series(
     db: Session = Depends(get_db)
 ):
     """
-    新建画布系列分类 (仅限管理员)
+    新建画布系列分类（强制绑定有效主题合集）(仅限管理员)
     """
-    return canvases_service.create_canvas_series(db, payload.name, payload.sort_order)
+    return canvases_service.create_canvas_series(db, payload.name, payload.sort_order, payload.collection_id)
 
 
 @router.put("/admin/series/sort")
@@ -75,9 +75,15 @@ async def update_canvas_series(
     db: Session = Depends(get_db)
 ):
     """
-    修改画布系列分类 (仅限管理员)
+    单事务修改画布系列分类名称、所属主题合集及顺位 (仅限管理员)
     """
-    return canvases_service.update_canvas_series(db, series_id, payload.name, payload.sort_order)
+    return canvases_service.update_canvas_series(
+        db=db,
+        series_id=series_id,
+        name=payload.name,
+        sort_order=payload.sort_order,
+        collection_id=payload.collection_id,
+    )
 
 
 @router.post("/admin/series/{series_id}/toggle-active", response_model=CanvasSeriesResponse)
@@ -125,12 +131,20 @@ async def create_canvas_set(
         payload.exchange_price,
         payload.sort_order
     )
+    series = db.query(CanvasSeries).filter(CanvasSeries.id == payload.series_id).first()
+    effective_active = compute_effective_asset_active(
+        series_active=bool(series.is_active) if series else True,
+        series_deleted=bool(series.is_deleted) if series else False,
+        asset_active=bool(res.is_active),
+        asset_deleted=False,
+    )
     sync_asset_shop_item(
         db,
         item_type="CANVAS_SET",
         target_id=res.id,
         original_price=payload.exchange_price,
-        sort_order=payload.sort_order
+        sort_order=payload.sort_order,
+        is_active=effective_active,
     )
     db.commit()
     return res
@@ -198,12 +212,20 @@ async def update_canvas_set(
         payload.exchange_price,
         payload.sort_order
     )
+    series = db.query(CanvasSeries).filter(CanvasSeries.id == res.series_id).first()
+    effective_active = compute_effective_asset_active(
+        series_active=bool(series.is_active) if series else True,
+        series_deleted=bool(series.is_deleted) if series else False,
+        asset_active=bool(res.is_active),
+        asset_deleted=False,
+    )
     sync_asset_shop_item(
         db,
         item_type="CANVAS_SET",
         target_id=set_id,
         original_price=payload.exchange_price,
-        sort_order=payload.sort_order
+        sort_order=payload.sort_order,
+        is_active=effective_active,
     )
     db.commit()
     return res

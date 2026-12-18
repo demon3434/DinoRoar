@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
+import {
+  appendImageVersion,
+  findValidCanvasInstance,
+  getCanvasImageVersionKey,
+  resolveEffectiveCanvasRatio
+} from '@/utils/canvasRatios'
+import AssetSeriesActionBar from '@/components/common/AssetSeriesActionBar.vue'
 
 interface CanvasInstance {
   id: number
   set_id: number
   aspect_ratio: string
   image_url: string
+  is_deleted?: boolean
 }
 
 interface CanvasSet {
@@ -21,6 +29,8 @@ interface CanvasSet {
 
 interface CanvasSeries {
   id: number
+  collection_id?: number | null
+  collection_name?: string | null
   name: string
   sort_order: number
   is_active: boolean
@@ -31,15 +41,18 @@ const props = defineProps<{
   series: CanvasSeries
   isExportMode: boolean
   isSelectedForExport: boolean
-  editingSeriesId: number | null
+  imageVersionMap?: Record<string, number>
+  isBatchMoveMode?: boolean
+  isSelectedForMove?: boolean
+  collectionBadgeName?: string | null
 }>()
 
 const emit = defineEmits<{
   (e: 'click'): void
   (e: 'toggle-export'): void
-  (e: 'start-rename', series: CanvasSeries): void
-  (e: 'submit-rename', newName: string): void
-  (e: 'cancel-rename'): void
+  (e: 'toggle-move-select'): void
+  (e: 'move-collection', ev: Event): void
+  (e: 'edit-series', series: CanvasSeries): void
   (e: 'toggle-active', ev: Event): void
   (e: 'delete', ev: Event): void
   (e: 'dragstart', ev: DragEvent): void
@@ -50,26 +63,19 @@ const emit = defineEmits<{
   (e: 'dragend'): void
 }>()
 
-const localEditName = ref(props.series.name)
-
 const isBuiltinSeries = computed(
   () => props.series.name === '恐龙世界' || props.series.id === 1 || props.series.sets?.some((s) => s.id === 3001)
 )
 
-function handleStartRename() {
-  localEditName.value = props.series.name
-  emit('start-rename', props.series)
-}
-
-function handleSaveRename() {
-  emit('submit-rename', localEditName.value)
-}
-
 function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | null {
   const set = series.sets?.[index]
   if (!set || !set.instances || set.instances.length === 0) return null
-  const inst169 = set.instances.find((i) => i.aspect_ratio === '16:9')
-  return inst169 ? inst169.image_url : set.instances[0].image_url
+  const ratio = resolveEffectiveCanvasRatio(set.instances)
+  if (!ratio) return null
+  const inst = findValidCanvasInstance(set.instances, ratio)
+  if (!inst?.image_url) return null
+  const version = props.imageVersionMap?.[getCanvasImageVersionKey(set.id, ratio)]
+  return appendImageVersion(inst.image_url, version)
 }
 </script>
 
@@ -81,8 +87,8 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
       'export-mode-active': isExportMode,
       'export-selected': isExportMode && isSelectedForExport
     }"
-    :draggable="!isExportMode && editingSeriesId !== series.id"
-    @click="emit('click')"
+    :draggable="!isExportMode && !isBatchMoveMode && !collectionBadgeName"
+    @click="isBatchMoveMode ? emit('toggle-move-select') : emit('click')"
     @dragstart="emit('dragstart', $event)"
     @dragover="emit('dragover', $event)"
     @dragenter="emit('dragenter', $event)"
@@ -90,10 +96,10 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
     @drop="emit('drop', $event)"
     @dragend="emit('dragend')"
   >
-    <!-- 左上角红底白字数量胶囊 -->
+    <!-- 左上角贴边红底白字数量胶囊 -->
     <div class="folder-count-badge">{{ series.sets?.length || 0 }}</div>
 
-    <!-- 右上角：导出模式复选框 或 重命名铅笔图标 -->
+    <!-- 右上角在导出或批量移动模式展示复选框，否则穿透搜索时显示合集角标 -->
     <input
       v-if="isExportMode"
       type="checkbox"
@@ -101,31 +107,26 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
       :checked="isSelectedForExport"
       @click.stop="emit('toggle-export')"
     />
-    <div
-      v-else
-      class="rename-trigger"
-      title="重命名分类"
-      @click.stop="handleStartRename"
+    <input
+      v-else-if="isBatchMoveMode"
+      type="checkbox"
+      class="batch-move-checkbox"
+      :checked="Boolean(isSelectedForMove)"
+      @click.stop="emit('toggle-move-select')"
+    />
+    <span
+      v-else-if="collectionBadgeName"
+      class="series-collection-pill"
+      style="position: absolute; top: 4px; right: 4px; z-index: 9;"
+      :title="`所属主题合集：${collectionBadgeName}`"
     >
-      ✏️
-    </div>
+      📚 {{ collectionBadgeName }}
+    </span>
 
-    <!-- 分类标题 -->
-    <div class="folder-title-box" @click.stop>
-      <div v-if="editingSeriesId === series.id" style="width: 85%;">
-        <input
-          v-model="localEditName"
-          type="text"
-          class="form-control"
-          style="height: 28px; font-size: 0.8rem; text-align: center; padding: 2px 4px;"
-          autofocus
-          @blur="handleSaveRename"
-          @keyup.enter="handleSaveRename"
-          @keyup.esc="emit('cancel-rename')"
-        />
-      </div>
-      <div v-else class="folder-name-text">
-        <span>{{ series.name }}</span>
+    <!-- 分类标题（与顶部角标上下错开，不再遮挡长名称） -->
+    <div class="folder-title-box">
+      <div class="folder-name-text" :title="series.name">
+        {{ series.name }}
       </div>
     </div>
 
@@ -146,35 +147,15 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
       </div>
     </div>
 
-    <!-- 底部操作栏 -->
-    <div class="folder-btn-bar" @click.stop>
-      <div
-        class="card-capsule-switch"
-        :class="{ active: series.is_active }"
-        :title="series.is_active ? '点击停用此系列' : '点击启用此系列'"
-        @click="emit('toggle-active', $event)"
-      >
-        <span class="capsule-thumb"></span>
-        <span class="capsule-text">{{ series.is_active ? '启用' : '停用' }}</span>
-      </div>
-      <button
-        v-if="isBuiltinSeries"
-        type="button"
-        class="small-action-btn del-btn disabled"
-        disabled
-        title="系统内置画布系列不可删除，但可以停用"
-        style="opacity: 0.3; cursor: not-allowed;"
-      >
-        删除
-      </button>
-      <button
-        v-else
-        type="button"
-        class="small-action-btn del-btn"
-        @click="emit('delete', $event)"
-      >
-        删除
-      </button>
-    </div>
+    <AssetSeriesActionBar
+      :is-active="series.is_active"
+      :is-builtin="isBuiltinSeries"
+      :show-move-collection="true"
+      asset-noun="画布系列"
+      @toggle-active="emit('toggle-active', $event)"
+      @edit-series="emit('edit-series', series)"
+      @move-collection="emit('move-collection', $event)"
+      @delete="emit('delete', $event)"
+    />
   </div>
 </template>

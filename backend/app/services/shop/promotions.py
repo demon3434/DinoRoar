@@ -8,6 +8,14 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from ...models import Promotion, PromotionTarget
+from ..campaign_lifecycle import (
+    apply_campaign_status_filter,
+    assert_can_manual_enable,
+    auto_expire_campaigns,
+    normalize_to_local_naive,
+    resolve_active_state_on_save,
+    validate_time_range,
+)
 
 
 PROMOTION_START_ID = 5001
@@ -29,9 +37,10 @@ def get_next_promotion_target_id(db: Session) -> int:
 
 def get_active_promotion_targets(db: Session) -> List[PromotionTarget]:
     """
-    获取当前所有有效且处于生效时间窗口内的促销规则
+    获取当前所有有效且处于生效时间窗口内的促销规则（先惰性停用已逾期活动）
     """
     now = datetime.datetime.now()
+    auto_expire_campaigns(db, Promotion, now=now, mark_auto_expired=False, commit=True)
     return db.query(PromotionTarget).join(Promotion).filter(
         Promotion.is_active == True,
         Promotion.is_deleted == False,
@@ -44,6 +53,7 @@ def get_active_promotions_summary(db: Session) -> List[Dict[str, Any]]:
     获取当前生效活动简报（包含活动下所有规则的结构化描述，用于客户端横幅及首页微徽标）
     """
     now = datetime.datetime.now()
+    auto_expire_campaigns(db, Promotion, now=now, mark_auto_expired=False, commit=True)
     promotions = db.query(Promotion).filter(
         Promotion.is_active == True,
         Promotion.is_deleted == False,
@@ -62,18 +72,60 @@ def get_active_promotions_summary(db: Session) -> List[Dict[str, Any]]:
                     scope_name = "手账贴纸"
                 elif t.target_type == "CANVAS_SET":
                     scope_name = "背景画布"
+            elif t.target_scope == "COLLECTION":
+                from ...models import AssetCollection
+                col = db.query(AssetCollection).filter(
+                    AssetCollection.id == t.target_id,
+                    AssetCollection.is_deleted == False,
+                    AssetCollection.is_active == True,
+                ).first()
+                if not col:
+                    continue
+                if t.target_type == "STICKER":
+                    scope_name = f"{col.name}贴纸"
+                elif t.target_type == "CANVAS_SET":
+                    scope_name = f"{col.name}画布"
+                else:
+                    scope_name = f"{col.name}全合集"
             elif t.target_scope == "SERIES":
+                from ...models import AssetCollection
                 s_name = None
                 if t.target_type == "STICKER":
                     from ...models import StickerSeries
-                    ser = db.query(StickerSeries).filter(StickerSeries.id == t.target_id).first()
-                    if ser:
-                        s_name = f"{ser.name}贴纸"
+                    ser = db.query(StickerSeries).filter(
+                        StickerSeries.id == t.target_id,
+                        StickerSeries.is_deleted == False,
+                        StickerSeries.is_active == True,
+                    ).first()
+                    if not ser:
+                        continue
+                    if ser.collection_id is not None:
+                        p_col = db.query(AssetCollection).filter(
+                            AssetCollection.id == ser.collection_id,
+                            AssetCollection.is_deleted == False,
+                            AssetCollection.is_active == True,
+                        ).first()
+                        if not p_col:
+                            continue
+                    s_name = f"{ser.name}贴纸"
                 elif t.target_type == "CANVAS_SET":
                     from ...models import CanvasSeries
-                    ser = db.query(CanvasSeries).filter(CanvasSeries.id == t.target_id).first()
-                    if ser:
-                        s_name = f"{ser.name}画布"
+                    ser = db.query(CanvasSeries).filter(
+                        CanvasSeries.id == t.target_id,
+                        CanvasSeries.is_deleted == False,
+                        CanvasSeries.is_active == True,
+                    ).first()
+                    if not ser:
+                        continue
+                    if ser.collection_id is not None:
+                        p_col = db.query(AssetCollection).filter(
+                            AssetCollection.id == ser.collection_id,
+                            AssetCollection.is_deleted == False,
+                            AssetCollection.is_active == True,
+                        ).first()
+                        if not p_col:
+                            continue
+                    s_name = f"{ser.name}画布"
                 scope_name = s_name or f"指定系列#{t.target_id}"
 
             if t.fixed_price is not None:
@@ -86,6 +138,9 @@ def get_active_promotions_summary(db: Session) -> List[Dict[str, Any]]:
                 r_desc = f"{scope_name} 全场 {rate_str} 折"
                 rules.append(r_desc)
                 highlights.append(f"{scope_name}{rate_str}折")
+
+        if p.targets and not rules:
+            continue
 
 
         results.append({
@@ -110,7 +165,10 @@ def list_all_promotions(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None
 ) -> Dict[str, Any]:
-    """获取所有未被软删除的促销活动列表（按创建时间倒序），支持多维度组合筛选及分页"""
+    """获取所有未被软删除的促销活动列表（按创建时间倒序），支持四态口径与多维度筛选"""
+    now = datetime.datetime.now()
+    auto_expire_campaigns(db, Promotion, now=now, mark_auto_expired=False, commit=True)
+
     query = db.query(Promotion).filter(Promotion.is_deleted == False)
 
     # 1. 关键字筛选 (活动名称 / 说明)
@@ -120,28 +178,8 @@ def list_all_promotions(
             (Promotion.name.ilike(kw)) | (Promotion.description.ilike(kw))
         )
 
-    # 2. 状态筛选
-    now = datetime.datetime.now()
-    if status == "active":
-        query = query.filter(
-            Promotion.is_active == True,
-            Promotion.start_time <= now,
-            Promotion.end_time >= now
-        )
-    elif status == "upcoming":
-        query = query.filter(
-            Promotion.is_active == True,
-            Promotion.start_time > now
-        )
-    elif status == "ended":
-        query = query.filter(
-            Promotion.is_active == True,
-            Promotion.end_time < now
-        )
-    elif status == "disabled":
-        query = query.filter(
-            Promotion.is_active == False
-        )
+    # 2. 四态筛选（已结束优先于已停用）
+    query = apply_campaign_status_filter(query, Promotion, status, now=now)
 
     # 3. 时间范围筛选 (活动与指定时间段有交集)
     if start_date and start_date.strip():
@@ -183,15 +221,31 @@ def create_promotion(
     is_active: bool = True,
     targets_data: Optional[List[Dict[str, Any]]] = None
 ) -> Promotion:
-    """创建新促销活动及规则"""
+    """创建新促销活动及规则（自动规范化时间并对已逾期活动强制置为停用）"""
+    now = datetime.datetime.now()
+    norm_start = normalize_to_local_naive(start_time)
+    norm_end = normalize_to_local_naive(end_time)
+    validate_time_range(norm_start, norm_end)
+    final_active, _, _ = resolve_active_state_on_save(
+        old_start=None,
+        old_end=None,
+        old_active=True,
+        old_auto_expired=False,
+        new_start=norm_start,
+        new_end=norm_end,
+        requested_is_active=is_active,
+        is_create=True,
+        now=now,
+    )
+
     promo_id = get_next_promotion_id(db)
     promotion = Promotion(
         id=promo_id,
         name=name,
         description=description,
-        start_time=start_time,
-        end_time=end_time,
-        is_active=is_active,
+        start_time=norm_start,
+        end_time=norm_end,
+        is_active=final_active,
         is_deleted=False,
         created_at=datetime.datetime.utcnow()
     )
@@ -227,21 +281,37 @@ def update_promotion(
     is_active: Optional[bool] = None,
     targets_data: Optional[List[Dict[str, Any]]] = None
 ) -> Optional[Promotion]:
-    """更新促销活动基本信息及重新配置规则"""
+    """更新促销活动基本信息及规则；修改时间段时自动联动启停状态"""
     promotion = get_promotion_by_id(db, promotion_id)
     if not promotion:
         return None
+
+    now = datetime.datetime.now()
+    old_start = promotion.start_time
+    old_end = promotion.end_time
+    new_start = normalize_to_local_naive(start_time) if start_time is not None else old_start
+    new_end = normalize_to_local_naive(end_time) if end_time is not None else old_end
+    validate_time_range(new_start, new_end)
+
+    final_active, _, _ = resolve_active_state_on_save(
+        old_start=old_start,
+        old_end=old_end,
+        old_active=bool(promotion.is_active),
+        old_auto_expired=False,
+        new_start=new_start,
+        new_end=new_end,
+        requested_is_active=is_active,
+        is_create=False,
+        now=now,
+    )
 
     if name is not None:
         promotion.name = name
     if description is not None:
         promotion.description = description
-    if start_time is not None:
-        promotion.start_time = start_time
-    if end_time is not None:
-        promotion.end_time = end_time
-    if is_active is not None:
-        promotion.is_active = is_active
+    promotion.start_time = new_start
+    promotion.end_time = new_end
+    promotion.is_active = final_active
 
     if targets_data is not None:
         # 清理旧规则
@@ -267,10 +337,12 @@ def update_promotion(
     return promotion
 
 def toggle_promotion_active(db: Session, promotion_id: int, is_active: bool) -> Optional[Promotion]:
-    """快捷切换活动启用/停用状态"""
+    """快捷切换活动启用/停用状态（已逾期活动禁止直接启用）"""
     promotion = get_promotion_by_id(db, promotion_id)
     if not promotion:
         return None
+    if is_active:
+        assert_can_manual_enable(promotion.end_time)
     promotion.is_active = is_active
     db.commit()
     db.refresh(promotion)

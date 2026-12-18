@@ -6,7 +6,7 @@ import io
 import os
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
+from fastapi import APIRouter, Body, Depends, HTTPException, status, UploadFile, File, Form
 from PIL import Image
 from sqlalchemy.orm import Session
 
@@ -21,10 +21,10 @@ from ..schemas import (
     StickerSeriesToggleActiveRequest,
     StickerSeriesSortRequest,
     StickerBatchDeleteRequest,
+    StickerToggleActiveRequest,
 )
 from ..auth import get_current_admin
 from ..services import stickers as stickers_service
-from ..services.shop.items import sync_asset_shop_item
 
 router = APIRouter(prefix="/api/stickers", tags=["Stickers Admin"])
 
@@ -36,24 +36,17 @@ async def create_sticker_series(
     db: Session = Depends(get_db)
 ):
     """
-    新建贴纸系列分类 (仅限管理员)
+    新建贴纸系列分类（强制绑定至有效主题合集）(仅限管理员)
     """
-    max_id = db.query(StickerSeries.id).order_by(StickerSeries.id.desc()).first()
-    next_id = 101
-    if max_id and max_id[0] >= 101:
-        next_id = max_id[0] + 1
-
-    series = StickerSeries(
-        id=next_id,
-        name=payload.name,
-        sort_order=payload.sort_order,
-        is_active=True
-    )
-    db.add(series)
-    db.commit()
-    db.refresh(series)
-    series.stickers = []
-    return series
+    try:
+        return stickers_service.create_sticker_series(
+            db=db,
+            collection_id=payload.collection_id,
+            name=payload.name,
+            sort_order=payload.sort_order,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 def _validate_sticker_meta_and_series(
@@ -86,29 +79,18 @@ def _persist_new_sticker(
     exchange_price: int,
 ) -> StickerConfig:
     """将贴纸配置落库、重排系列内序号并同步统一商城条目。"""
-    sticker_cfg = StickerConfig(
-        series_id=series_id,
-        name=name,
-        image_url=image_url,
-        description=description,
-        sort_order=sort_order,
-        exchange_price=exchange_price,
-        is_active=True,
-    )
-    db.add(sticker_cfg)
-    db.flush()
-    stickers_service.reorder_stickers_in_series(db, series_id, sticker_cfg.id, sort_order)
-    sync_asset_shop_item(
-        db=db,
-        item_type="STICKER",
-        target_id=sticker_cfg.id,
-        original_price=exchange_price,
-        sort_order=sort_order,
-        is_active=True,
-    )
-    db.commit()
-    db.refresh(sticker_cfg)
-    return sticker_cfg
+    try:
+        return stickers_service.create_sticker_record(
+            db=db,
+            series_id=series_id,
+            name=name,
+            image_url=image_url,
+            description=description,
+            sort_order=sort_order,
+            exchange_price=exchange_price,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 @router.post("/admin/upload", response_model=StickerConfigResponse)
@@ -310,7 +292,13 @@ async def rename_admin_series(
     修改系列分类的名称 (仅限管理员)
     """
     try:
-        series = stickers_service.rename_sticker_series(db, series_id, payload.name)
+        series = stickers_service.rename_sticker_series(
+            db=db,
+            series_id=series_id,
+            new_name=payload.name,
+            collection_id=payload.collection_id,
+            sort_order=payload.sort_order,
+        )
         active_stickers = db.query(StickerConfig).filter(
             StickerConfig.series_id == series_id,
             StickerConfig.is_deleted == False
@@ -467,16 +455,25 @@ async def update_admin_sticker(
         sticker = stickers_service.update_sticker(
             db, sticker_id, clean_name, exchange_price, sort_order, description, image_url
         )
-        sync_asset_shop_item(
-            db=db,
-            item_type="STICKER",
-            target_id=sticker.id,
-            original_price=exchange_price,
-            sort_order=sort_order,
-            is_active=sticker.is_active
-        )
-        db.commit()
-        db.refresh(sticker)
         return sticker
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post("/admin/stickers/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
+@router.post("/admin/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
+@router.post("/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
+async def toggle_active_admin_sticker(
+    sticker_id: int,
+    payload: Optional[StickerToggleActiveRequest] = Body(default=None),
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    切换单张贴纸的启用/停用状态并联动商城上架状态 (仅限管理员)
+    """
+    try:
+        desired_state = payload.is_active if payload is not None else None
+        return stickers_service.toggle_sticker_active(db, sticker_id, desired_state)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

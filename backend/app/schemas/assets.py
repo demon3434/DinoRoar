@@ -8,6 +8,61 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 # ==========================================
+# 一级主题合集模型 (Asset Collection Schemas)
+# ==========================================
+
+class AssetCollectionResponse(BaseModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+    cover_image_url: Optional[str] = None
+    sort_order: int = 0
+    is_active: bool = True
+    is_deleted: bool = False
+    created_at: datetime.datetime
+    sticker_series_count: int = 0
+    sticker_count: int = 0
+    canvas_series_count: int = 0
+    canvas_set_count: int = 0
+    has_active_promo: bool = False
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AssetCollectionCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    description: Optional[str] = None
+    sort_order: int = 0
+
+
+class AssetCollectionUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=60)
+    description: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class AssetCollectionReorderRequest(BaseModel):
+    collection_ids: Optional[List[int]] = None
+    ordered_ids: Optional[List[int]] = None
+
+    def get_ids(self) -> List[int]:
+        return self.ordered_ids or self.collection_ids or []
+
+
+class AssetCollectionToggleActiveRequest(BaseModel):
+    is_active: Optional[bool] = None
+
+
+class SeriesMoveCollectionRequest(BaseModel):
+    target_collection_id: int
+
+
+class SeriesBatchMoveCollectionRequest(BaseModel):
+    series_ids: List[int] = Field(..., min_length=1)
+    target_collection_id: int
+
+
+# ==========================================
 # 贴纸体系模型 (Sticker Schemas)
 # ==========================================
 
@@ -42,6 +97,11 @@ class StickerConfigResponse(BaseModel):
 
 class StickerSeriesResponse(BaseModel):
     id: int
+    collection_id: Optional[int] = None
+    collection_name: Optional[str] = None
+    collection_sort_order: int = 0
+    collection_is_active: bool = True
+    collection_cover_image_url: Optional[str] = None
     name: str
     sort_order: int
     is_active: bool = True
@@ -53,6 +113,7 @@ class StickerSeriesResponse(BaseModel):
 
 
 class StickerSeriesCreate(BaseModel):
+    collection_id: int
     name: str
     sort_order: int = 0
 
@@ -71,10 +132,26 @@ class StickerSortRequest(BaseModel):
 
 class StickerSeriesRenameRequest(BaseModel):
     name: str
+    collection_id: Optional[int] = None
+    sort_order: Optional[int] = None
 
 
 class StickerSeriesToggleActiveRequest(BaseModel):
     is_active: bool
+
+
+class StickerToggleActiveRequest(BaseModel):
+    is_active: Optional[bool] = None
+
+
+class StickerRenderItemResponse(BaseModel):
+    id: int
+    name: str
+    image_url: str
+    is_active: bool = True
+    is_deleted: bool = False
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StickerSeriesSortRequest(BaseModel):
@@ -97,6 +174,10 @@ class StickerImportConfirmRequest(BaseModel):
     temp_token: str
     selected_series_names: List[str]
     conflict_resolution: str = "rename"
+    target_collection_id: Optional[int] = None
+    new_collection_name: Optional[str] = None
+    new_collection_description: Optional[str] = None
+    use_pack_collections: bool = True
 
 
 class StickerImportCancelRequest(BaseModel):
@@ -148,6 +229,11 @@ class CanvasSetResponse(BaseModel):
 
 class CanvasSeriesResponse(BaseModel):
     id: int
+    collection_id: Optional[int] = None
+    collection_name: Optional[str] = None
+    collection_sort_order: int = 0
+    collection_is_active: bool = True
+    collection_cover_image_url: Optional[str] = None
     name: str
     sort_order: int
     is_active: bool = True
@@ -168,6 +254,7 @@ class CanvasExchangeRequest(BaseModel):
 
 
 class CanvasSeriesCreate(BaseModel):
+    collection_id: int
     name: str
     sort_order: int = 0
 
@@ -182,7 +269,8 @@ class CanvasSetCreate(BaseModel):
 
 class CanvasSeriesUpdate(BaseModel):
     name: str
-    sort_order: int
+    sort_order: Optional[int] = None
+    collection_id: Optional[int] = None
 
 
 class CanvasSetUpdate(BaseModel):
@@ -223,6 +311,10 @@ class CanvasImportConfirmRequest(BaseModel):
     selected_series_names: List[str]
     conflict_resolution: str
     selected_sets_map: Optional[Dict[str, List[str]]] = None
+    target_collection_id: Optional[int] = None
+    new_collection_name: Optional[str] = None
+    new_collection_description: Optional[str] = None
+    use_pack_collections: bool = True
 
 
 class CanvasImportCancelRequest(BaseModel):

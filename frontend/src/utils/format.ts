@@ -33,7 +33,21 @@ export function toLocalDatetimeInputString(date: Date): string {
 }
 
 /**
- * 将字节数格式化为 MB 文本。
+ * 将字节数自适应格式化为 B / KB / MB / GB 可读文本。
+ */
+export function formatFileSize(bytes?: number | null): string {
+  if (bytes === null || bytes === undefined || Number.isNaN(bytes)) return '-'
+  if (bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb.toFixed(1)} KB`
+  const mb = kb / 1024
+  if (mb < 1024) return `${mb.toFixed(1)} MB`
+  return `${(mb / 1024).toFixed(2)} GB`
+}
+
+/**
+ * 将字节数格式化为 MB 文本（向后兼容保留）。
  */
 export function formatFileSizeMB(bytes?: number | null): string {
   if (!bytes) return '-'

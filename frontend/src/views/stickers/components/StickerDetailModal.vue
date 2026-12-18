@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
+import { Trash2 } from 'lucide-vue-next'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
 import { showConfirm } from '@/composables/useConfirm'
@@ -33,10 +34,15 @@ const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
   (e: 'open-add-sticker'): void
   (e: 'open-edit-sticker', sticker: StickerItem): void
+  (e: 'toggle-sticker-active', sticker: StickerItem): void
   (e: 'prompt-delete-single', sticker: StickerItem): void
   (e: 'reorder-success'): void
   (e: 'batch-delete-success'): void
 }>()
+
+const isBuiltinSeries = computed(
+  () => !!props.series && (props.series.name === '3D恐龙' || props.series.id === 1)
+)
 
 const {
   isBatchMode: isBatchDeleteMode,
@@ -134,8 +140,15 @@ function handleEscClose() {
 
         <div style="display: flex; gap: 10px; align-items: center;">
           <div v-if="!isBatchDeleteMode" style="display: flex; gap: 10px; align-items: center;">
-            <button class="btn-outline-purple" style="margin: 0; font-size: 0.8rem; padding: 4px 12px; height: 32px;" @click="enterBatchMode">
-              🗑 批量删除
+            <button
+              v-if="!isBuiltinSeries"
+              type="button"
+              class="btn-outline-danger"
+              style="margin: 0; font-size: 0.8rem; padding: 4px 12px; height: 32px;"
+              @click="enterBatchMode"
+            >
+              <Trash2 :size="14" :stroke-width="2.2" aria-hidden="true" />
+              <span>批量删除</span>
             </button>
             <button class="btn btn-primary-purple" style="margin: 0; font-size: 0.8rem; padding: 4px 12px; height: 32px;" @click="emit('open-add-sticker')">
               + 新增贴纸
@@ -162,6 +175,7 @@ function handleEscClose() {
           :key="stk.id"
           class="sticker-item"
           :class="{
+            'sticker-disabled': stk.is_active === false,
             'batch-delete-active': isBatchDeleteMode,
             'batch-delete-selected': isBatchDeleteMode && selectedDeleteStickerIds.includes(stk.id)
           }"
@@ -183,11 +197,44 @@ function handleEscClose() {
             @change="toggleDeleteStickerSelect(stk.id)"
           />
           <span
-            v-else
+            v-else-if="!isBuiltinSeries"
             class="sticker-delete-trigger"
             title="删除贴纸"
             @click.stop="emit('prompt-delete-single', stk)"
           >✕</span>
+
+          <span
+            v-if="!isBatchDeleteMode && stk.is_active === false"
+            class="asset-ban-badge asset-ban-badge--sticker"
+            title="该贴纸已停用"
+          >🚫</span>
+
+          <span
+            v-if="!isBatchDeleteMode"
+            class="sticker-status-trigger"
+            :class="{ 'is-enable': stk.is_active === false }"
+            :title="stk.is_active === false ? '启用贴纸' : '停用贴纸'"
+            draggable="false"
+            @mousedown.stop
+            @click.stop="emit('toggle-sticker-active', stk)"
+          >
+            <span v-if="stk.is_active !== false" aria-hidden="true">🚫</span>
+            <svg
+              v-else
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#10b981"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </span>
 
           <span
             v-if="!isBatchDeleteMode"

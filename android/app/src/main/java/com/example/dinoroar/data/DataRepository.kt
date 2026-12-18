@@ -104,6 +104,7 @@ interface DataRepository {
     fun getLogCanvasByUuidFlow(logUuid: String): Flow<com.example.dinoroar.data.local.LogCanvasEntity?>
     fun getCanvasImageUrlFlow(logUuid: String): Flow<String?>
     suspend fun getCanvasInstanceById(instanceId: Int): com.example.dinoroar.data.local.CanvasInstanceEntity?
+    suspend fun getCanvasCollectionId(instanceId: Int): Int? = null
     suspend fun getLastUsedLogCanvas(): com.example.dinoroar.data.local.LogCanvasEntity?
     suspend fun insertLogCanvas(logCanvas: com.example.dinoroar.data.local.LogCanvasEntity)
 }
@@ -350,6 +351,10 @@ class DefaultDataRepository @Inject constructor(
 
     override suspend fun getCanvasInstanceById(instanceId: Int): com.example.dinoroar.data.local.CanvasInstanceEntity? {
         return canvasInstanceDao.getInstanceById(instanceId)
+    }
+
+    override suspend fun getCanvasCollectionId(instanceId: Int): Int? {
+        return canvasInstanceDao.getCollectionIdByInstanceId(instanceId)
     }
 
     override suspend fun getLastUsedLogCanvas(): com.example.dinoroar.data.local.LogCanvasEntity? {

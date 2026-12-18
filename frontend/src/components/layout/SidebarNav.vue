@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
+  ADMIN_TOP_LINKS,
   ADMIN_NAV_GROUPS,
   DEFAULT_OPEN_GROUPS,
   getGroupFromPath,
@@ -16,46 +17,28 @@ const authStore = useAuthStore()
 
 const isCollapsed = ref(localStorage.getItem('sidebarCollapsed') === 'true')
 
-function loadInitialGroups(): Record<GroupKey, boolean> {
-  const currentActiveGroup = getGroupFromPath(route.path) || 'stickers'
-  const saved = localStorage.getItem('sidebarOpenGroups')
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved)
-      return {
-        ...DEFAULT_OPEN_GROUPS,
-        ...parsed,
-        [currentActiveGroup]: true
-      }
-    } catch {
-      // 忽略损坏的本地缓存
-    }
-  }
-  return {
-    ...DEFAULT_OPEN_GROUPS,
-    [currentActiveGroup]: true
-  }
+function createOnlyOpenGroups(activeKey: GroupKey | null): Record<GroupKey, boolean> {
+  return activeKey
+    ? { ...DEFAULT_OPEN_GROUPS, [activeKey]: true }
+    : { ...DEFAULT_OPEN_GROUPS }
 }
 
-const openGroups = ref<Record<GroupKey, boolean>>(loadInitialGroups())
+// 清除旧版遗留的多分组展开缓存，统一为默认全折叠 + 手风琴互斥模式
+localStorage.removeItem('sidebarOpenGroups')
 
-function saveGroups() {
-  localStorage.setItem('sidebarOpenGroups', JSON.stringify(openGroups.value))
-}
+const openGroups = ref<Record<GroupKey, boolean>>(
+  createOnlyOpenGroups(getGroupFromPath(route.path))
+)
 
 function toggleGroup(key: GroupKey) {
-  openGroups.value[key] = !openGroups.value[key]
-  saveGroups()
+  const willOpen = !openGroups.value[key]
+  openGroups.value = createOnlyOpenGroups(willOpen ? key : null)
 }
 
 watch(
   () => route.path,
   (newPath) => {
-    const activeGroup = getGroupFromPath(newPath)
-    if (activeGroup && !openGroups.value[activeGroup]) {
-      openGroups.value[activeGroup] = true
-      saveGroups()
-    }
+    openGroups.value = createOnlyOpenGroups(getGroupFromPath(newPath))
   }
 )
 
@@ -74,7 +57,7 @@ const currentPath = computed(() => route.path)
 
 <template>
   <aside id="appSidebar" class="sidebar" :class="{ collapsed: isCollapsed }">
-    <div class="sidebar-brand" style="cursor: pointer;" @click="router.push('/admin/users')">
+    <div class="sidebar-brand" style="cursor: pointer;" title="返回首页看板" @click="router.push('/admin/dashboard')">
       <div id="sidebarDinoAvatar" class="dino-avatar">
         <img src="/static/images/ic_launcher.png" alt="Dino Avatar" />
       </div>
@@ -87,6 +70,20 @@ const currentPath = computed(() => route.path)
     </div>
 
     <div class="sidebar-menu">
+      <router-link
+        v-for="link in ADMIN_TOP_LINKS"
+        :key="link.key"
+        :to="link.to"
+        class="menu-item top-direct-link"
+        :class="{ active: currentPath === link.to }"
+        :title="link.label"
+      >
+        <div class="menu-label-wrap">
+          <span class="menu-emoji">{{ link.emoji }}</span>
+          <span class="sidebar-text">{{ link.label }}</span>
+        </div>
+      </router-link>
+
       <div
         v-for="group in ADMIN_NAV_GROUPS"
         :key="group.key"
@@ -96,6 +93,7 @@ const currentPath = computed(() => route.path)
         <div
           class="menu-item"
           :class="{ active: isGroupActive(group, currentPath) }"
+          :title="group.label"
           @click="toggleGroup(group.key)"
         >
           <div class="menu-label-wrap">
@@ -139,7 +137,7 @@ const currentPath = computed(() => route.path)
 <style scoped>
 .sidebar {
   width: 260px;
-  background: rgba(15, 23, 42, 0.4);
+  background: var(--card-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-right: 1px solid var(--card-border);
@@ -163,7 +161,7 @@ const currentPath = computed(() => route.path)
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--card-border);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -177,7 +175,8 @@ const currentPath = computed(() => route.path)
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
-  background: rgba(139, 92, 246, 0.15);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 
 .dino-avatar img {
@@ -236,16 +235,24 @@ const currentPath = computed(() => route.path)
   font-size: 0.92rem;
   transition: all 0.2s ease;
   white-space: nowrap;
+  border: 1px solid transparent;
 }
 
 .menu-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-hover);
   color: var(--text-main);
 }
 
 .menu-item.active {
-  background: rgba(139, 92, 246, 0.15);
-  color: #c084fc;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.sidebar.collapsed .menu-item {
+  justify-content: center;
+  padding: 11px 0;
 }
 
 .menu-label-wrap {
@@ -296,18 +303,18 @@ const currentPath = computed(() => route.path)
 
 .submenu-item:hover {
   color: var(--text-main);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-hover);
 }
 
 .submenu-item.active {
-  color: #c084fc;
+  color: var(--primary);
   font-weight: 700;
-  background: rgba(139, 92, 246, 0.12);
+  background: var(--accent-soft);
 }
 
 .sidebar-footer {
   padding: 15px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid var(--card-border);
   overflow: hidden;
 }
 
@@ -322,9 +329,9 @@ const currentPath = computed(() => route.path)
   padding: 0 10px;
   font-size: 0.85rem;
   font-weight: 600;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: var(--dino-red);
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;
@@ -341,10 +348,14 @@ const currentPath = computed(() => route.path)
   display: flex;
   justify-content: center;
   align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid var(--card-border);
   cursor: pointer;
   color: var(--text-muted);
   transition: color 0.2s ease;
+}
+
+.sidebar-collapse-btn:hover {
+  color: var(--text-main);
 }
 
 .sidebar.collapsed .sidebar-title-container,

@@ -1,174 +1,97 @@
 let allConfig = [];
-let userInventory = { canvas_inventory: "", egg_energy: 0 };
-let activeSeriesId = null;
-let onlyUnowned = false;
+let userInventory = { canvas_inventory: '', egg_energy: 0 };
+let mallController = null;
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener('DOMContentLoaded', () => {
     initPage();
     initLightboxEvents();
 });
 
-function getTotalStats() {
-    const ownedSetIds = (userInventory.canvas_inventory || "")
-        .split(",")
-        .map(id => id.trim())
-        .filter(id => id.length > 0);
-    // 默认内置拥有 3001
-    if (!ownedSetIds.includes("3001")) ownedSetIds.push("3001");
-
-    let totalCount = 0;
-    let ownedDistinct = 0;
-    allConfig.forEach(series => {
-        if (series.sets) {
-            series.sets.forEach(set => {
-                totalCount++;
-                if (ownedSetIds.includes(String(set.id))) {
-                    ownedDistinct++;
-                }
-            });
-        }
-    });
-    return { ownedDistinct, totalCount, ownedSetIds };
-}
-
-function updateOnlyUnownedSwitchState() {
-    const checkbox = document.getElementById("onlyUnownedCheckbox");
-    const label = document.getElementById("onlyUnownedToggleLabel");
-    if (checkbox) checkbox.checked = onlyUnowned;
-    if (label) label.classList.toggle("active", onlyUnowned);
-}
-
-async function initPage() {
-    const token = localStorage.getItem("token");
-    if (!token) return;
-
-    const checkbox = document.getElementById("onlyUnownedCheckbox");
-    if (checkbox) {
-        checkbox.addEventListener("change", (e) => {
-            onlyUnowned = e.target.checked;
-            updateOnlyUnownedSwitchState();
-            renderCanvasesGrid();
-        });
-    }
-
-    try {
-        loadPromoBanner();
-        // 1. 并发获取基础配置和用户资产
-        const [configRes, inventoryRes] = await Promise.all([
-            fetch("/api/canvases/config", {
-                headers: { "Authorization": "Bearer " + token }
-            }),
-            fetch("/api/canvases/inventory", {
-                headers: { "Authorization": "Bearer " + token }
-            })
-        ]);
-
-        if (configRes.ok) allConfig = await configRes.json();
-        if (inventoryRes.ok) userInventory = await inventoryRes.json();
-
-        // 更新全局蛋能量显示
-        updateEggEnergyDisplay(userInventory.egg_energy);
-
-        // 2. 渲染左侧系列导航栏
-        renderSeriesSidebar();
-
-        // 3. 默认选中第一个系列
-        if (allConfig.length > 0) {
-            selectSeries(allConfig[0].id);
-        } else {
-            renderEmptyState();
-        }
-
-    } catch (e) {
-        console.error("初始化商城数据失败", e);
-    }
-}
-
-async function loadPromoBanner() {
-    try {
-        const res = await fetch('/api/promotions/active-summary');
-        if (!res.ok) return;
-        const promos = await res.json();
-        const bannerContainer = document.getElementById('promoBannerContainer');
-        const bannerText = document.getElementById('promoBannerText');
-        if (bannerContainer && bannerText && promos && promos.length > 0) {
-            const descList = promos.map(p => {
-                const rText = (p.rules_summary && p.rules_summary.length > 0) ? p.rules_summary.join('，') : p.description;
-                return rText ? `${p.name}（${rText}）` : p.name;
-            }).join('； ');
-            bannerText.textContent = `节日特惠活动进行中：${descList}`;
-            bannerContainer.style.display = 'flex';
-        }
-
-    } catch (e) {
-        console.error('加载横幅失败:', e);
-    }
+function getOwnedSetIds() {
+    return (userInventory.canvas_inventory || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0);
 }
 
 function updateEggEnergyDisplay(energy) {
-    const navEnergyEl = document.getElementById("navEggEnergy");
+    const navEnergyEl = document.getElementById('navEggEnergy');
     if (navEnergyEl) navEnergyEl.textContent = energy;
 }
 
-function renderSeriesSidebar() {
-    const sidebarList = document.getElementById("seriesNavList");
-    if (!sidebarList) return;
-
-    const stats = getTotalStats();
-    sidebarList.innerHTML = "";
-    allConfig.forEach(series => {
-        const item = document.createElement("div");
-        item.className = "series-nav-item";
-        item.id = `series-nav-${series.id}`;
-        item.onclick = () => selectSeries(series.id);
-
-        const nameSpan = document.createElement("span");
-        nameSpan.textContent = `🦕 ${series.name}`;
-
-        const badge = document.createElement("span");
-        badge.className = "series-badge";
-        const ownedInSeries = (series.sets || []).filter(s => stats.ownedSetIds.includes(String(s.id))).length;
-        badge.textContent = `${ownedInSeries}/${series.sets.length}`;
-
-        item.appendChild(nameSpan);
-        item.appendChild(badge);
-        sidebarList.appendChild(item);
-    });
-}
-
-function selectSeries(seriesId) {
-    activeSeriesId = seriesId;
-
-    // 清空并重新高亮左侧页签
-    const allItems = document.querySelectorAll(".series-nav-item");
-    allItems.forEach(item => item.classList.remove("active"));
-    const activeItem = document.getElementById(`series-nav-${seriesId}`);
-    if (activeItem) activeItem.classList.add("active");
-
-    // 渲染右侧面板
-    renderCanvasesGrid();
-}
-
-function renderCanvasesGrid() {
-    const grid = document.getElementById("canvasesGrid");
-    const panelStats = document.getElementById("panelStats");
-    if (!grid) return;
-
-    const stats = getTotalStats();
-    if (panelStats) {
-        panelStats.textContent = `已收集 ${stats.ownedDistinct} 款 / 全馆共 ${stats.totalCount} 款`;
-    }
-
-    grid.innerHTML = "";
-    const activeSeries = allConfig.find(s => s.id === activeSeriesId);
-    if (!activeSeries || activeSeries.sets.length === 0) {
-        renderEmptyState();
+async function initPage() {
+    const token = localStorage.getItem('token') || localStorage.getItem('dinoroar_token');
+    if (!token) {
+        window.location.replace('/login');
         return;
     }
 
+    const Mall = window.DinoCollectionMall;
+    mallController = Mall.createController({
+        defaultTitle: '画布商城',
+        seriesIcon: '🦕',
+        getSeriesItems: (series) => series.sets || [],
+        isItemOwned: (cset) => getOwnedSetIds().includes(String(cset.id)),
+        renderItemsPanel: (activeSeries, onlyUnowned) => renderCanvasesGrid(activeSeries, onlyUnowned),
+    });
+
+    try {
+        Mall.loadPromoBanner();
+        const [colRes, configRes, inventoryRes] = await Promise.all([
+            fetch('/api/collections?asset_type=CANVAS_SET', {
+                headers: { Authorization: 'Bearer ' + token },
+            }),
+            fetch('/api/canvases/config', {
+                headers: { Authorization: 'Bearer ' + token },
+            }),
+            fetch('/api/canvases/inventory', {
+                headers: { Authorization: 'Bearer ' + token },
+            }),
+        ]);
+
+        const collections = colRes.ok ? await colRes.json() : [];
+        if (configRes.ok) {
+            const rawConfig = await configRes.json();
+            allConfig = (rawConfig || [])
+                .filter((s) => s && s.is_active !== false && !s.is_deleted && s.collection_is_active !== false)
+                .map((s) => ({
+                    ...s,
+                    sets: (s.sets || []).filter(
+                        (cset) =>
+                            cset &&
+                            cset.is_active !== false &&
+                            !cset.is_deleted &&
+                            Array.isArray(cset.instances) &&
+                            cset.instances.some((inst) => inst && inst.is_active !== false && !inst.is_deleted)
+                    ),
+                }))
+                .filter((s) => s.sets.length > 0);
+        }
+        if (inventoryRes.ok) userInventory = await inventoryRes.json();
+
+        updateEggEnergyDisplay(userInventory.egg_energy);
+        mallController.setData(collections, allConfig);
+    } catch (e) {
+        console.error('初始化画布商城数据失败', e);
+    }
+}
+
+function renderCanvasesGrid(activeSeries, onlyUnowned) {
+    const grid = document.getElementById('canvasesGrid');
+    if (!grid) return;
+
+    grid.innerHTML = '';
+    if (!activeSeries || activeSeries.sets.length === 0) {
+        grid.innerHTML = `<div style="grid-column: 1/-1; padding: 50px; text-align: center; color: var(--text-muted); font-size: 0.9rem; font-weight: 700;">
+            🍃 该系列暂无背景画布上架，敬请期待！
+        </div>`;
+        return;
+    }
+
+    const ownedIds = getOwnedSetIds();
     let setsToRender = activeSeries.sets || [];
     if (onlyUnowned) {
-        setsToRender = setsToRender.filter(cset => !stats.ownedSetIds.includes(String(cset.id)));
+        setsToRender = setsToRender.filter((cset) => !ownedIds.includes(String(cset.id)));
     }
 
     if (setsToRender.length === 0) {
@@ -180,91 +103,84 @@ function renderCanvasesGrid() {
         return;
     }
 
-    setsToRender.forEach(cset => {
-        const card = document.createElement("div");
-        card.className = "canvas-card";
-
-        // 取出该套画布下的所有图片实例，默认第一张为首图
+    setsToRender.forEach((cset) => {
+        const card = document.createElement('div');
+        card.className = 'canvas-card';
         const instances = cset.instances || [];
-        const isOwned = stats.ownedSetIds.includes(String(cset.id));
+        const isOwned = ownedIds.includes(String(cset.id));
 
-        const defaultInstance = instances.find(inst => inst.aspect_ratio === "16:9") || instances[0];
-        const CACHE_VERSION = "202608111051";
-        const defaultImgUrl = defaultInstance ? `${defaultInstance.image_url}?v=${CACHE_VERSION}` : "/static/images/default_canvases/default_canvas_16_9.png";
+        const defaultInstance = instances.find((inst) => inst.aspect_ratio === '16:9') || instances[0];
+        const CACHE_VERSION = '20261216';
+        const defaultImgUrl = defaultInstance
+            ? `${defaultInstance.image_url}?v=${CACHE_VERSION}`
+            : '/static/images/canvases/canvas_fallback_16_9.jpg';
 
-        // 1. 预览盒
-        const previewBox = document.createElement("div");
-        previewBox.className = "canvas-preview-box";
+        const previewBox = document.createElement('div');
+        previewBox.className = 'canvas-preview-box';
 
-        const img = document.createElement("img");
-        img.className = "canvas-preview-img";
+        const img = document.createElement('img');
+        img.className = 'canvas-preview-img';
         img.src = defaultImgUrl;
         img.alt = cset.name;
         img.id = `canvas-img-${cset.id}`;
-        img.style.cursor = "zoom-in";
+        img.style.cursor = 'zoom-in';
+
+        const switcher = document.createElement('div');
+        switcher.className = 'ratio-switcher';
+
         img.onclick = () => {
-            let activeRatio = "16:9";
-            if (instances.length > 0) {
-                const activeTab = switcher.querySelector(".ratio-btn.active");
-                if (activeTab) {
-                    activeRatio = activeTab.textContent;
-                } else if (defaultInstance) {
-                    activeRatio = defaultInstance.aspect_ratio;
-                }
-            }
+            let activeRatio = '16:9';
+            const activeTab = switcher.querySelector('.ratio-btn.active');
+            if (activeTab) activeRatio = activeTab.textContent;
+            else if (defaultInstance) activeRatio = defaultInstance.aspect_ratio;
             openLightbox(img.src, `${cset.name} - ${activeRatio}`);
         };
         previewBox.appendChild(img);
         card.appendChild(previewBox);
 
-        // 2. 比例切换器 (放置在图片之下，大字体更易点)
-        const switcher = document.createElement("div");
-        switcher.className = "ratio-switcher";
-
         if (instances.length > 0) {
             instances.forEach((inst, index) => {
-                const tab = document.createElement("span");
-                tab.className = `ratio-btn ${inst.aspect_ratio === "16:9" || (index === 0 && !instances.some(i => i.aspect_ratio === "16:9")) ? "active" : ""}`;
+                const tab = document.createElement('span');
+                const isDef =
+                    inst.aspect_ratio === '16:9' ||
+                    (index === 0 && !instances.some((i) => i.aspect_ratio === '16:9'));
+                tab.className = `ratio-btn ${isDef ? 'active' : ''}`;
                 tab.textContent = inst.aspect_ratio;
                 tab.onclick = () => {
-                    // 清空同辈的高亮
-                    switcher.querySelectorAll(".ratio-btn").forEach(t => t.classList.remove("active"));
-                    tab.classList.add("active");
-                    // 切换图片预览并加上版本缓存失效标识
+                    switcher.querySelectorAll('.ratio-btn').forEach((t) => t.classList.remove('active'));
+                    tab.classList.add('active');
                     img.src = `${inst.image_url}?v=${CACHE_VERSION}`;
                 };
                 switcher.appendChild(tab);
             });
         } else {
-            const tab = document.createElement("span");
-            tab.className = "ratio-btn active";
-            tab.textContent = "16:9";
+            const tab = document.createElement('span');
+            tab.className = 'ratio-btn active';
+            tab.textContent = '16:9';
             switcher.appendChild(tab);
         }
         card.appendChild(switcher);
 
-        // 3. 画布详情
-        const infoDiv = document.createElement("div");
-        infoDiv.className = "canvas-info";
+        const infoDiv = document.createElement('div');
+        infoDiv.className = 'canvas-info';
 
-        const name = document.createElement("h4");
-        name.className = "canvas-name";
+        const name = document.createElement('h4');
+        name.className = 'canvas-name';
         name.textContent = cset.name;
         infoDiv.appendChild(name);
 
-        const descText = cset.description || "极其精美的手账背景，给日记排版增添童趣。";
-        const desc = document.createElement("p");
-        desc.className = "canvas-desc";
+        const descText = cset.description || '极其精美的手账背景，给日记排版增添童趣。';
+        const desc = document.createElement('p');
+        desc.className = 'canvas-desc';
         desc.textContent = descText;
-        desc.title = descText; // 气泡悬浮提示全部文字
+        desc.title = descText;
         infoDiv.appendChild(desc);
 
-        // 4. 动作操作区
-        const actionArea = document.createElement("div");
-        actionArea.className = "canvas-action-area";
+        const actionArea = document.createElement('div');
+        actionArea.className = 'canvas-action-area';
 
-        const priceSpan = document.createElement("span");
-        priceSpan.className = "canvas-price";
+        const priceSpan = document.createElement('span');
+        priceSpan.className = 'canvas-price';
         if (cset.is_on_sale && cset.original_price && cset.original_price > cset.exchange_price) {
             priceSpan.innerHTML = `🥚 <strong style="color: #60a5fa; font-size: 1.05rem;">${cset.exchange_price}</strong> <span style="font-size: 0.75rem; text-decoration: line-through; opacity: 0.5; margin-left: 3px;">${cset.original_price}</span> <span style="background: rgba(239, 68, 68, 0.15); color: #ef4444; font-size: 0.7rem; padding: 1px 5px; border-radius: 4px; font-weight: 800; margin-left: 4px;">特惠</span>`;
         } else {
@@ -272,22 +188,19 @@ function renderCanvasesGrid() {
         }
         actionArea.appendChild(priceSpan);
 
-        const btn = document.createElement("button");
+        const btn = document.createElement('button');
         if (isOwned) {
-            btn.className = "canvas-btn owned";
-            btn.textContent = "已拥有";
+            btn.className = 'canvas-btn owned';
+            btn.textContent = '已拥有';
             btn.disabled = true;
+        } else if (userInventory.egg_energy >= cset.exchange_price) {
+            btn.className = 'canvas-btn exchange';
+            btn.textContent = '兑换';
+            btn.onclick = () => performExchange(cset.id, cset.name, cset.exchange_price);
         } else {
-            const hasEnoughEnergy = userInventory.egg_energy >= cset.exchange_price;
-            if (hasEnoughEnergy) {
-                btn.className = "canvas-btn exchange";
-                btn.textContent = "兑换";
-                btn.onclick = () => performExchange(cset.id, cset.name, cset.exchange_price);
-            } else {
-                btn.className = "canvas-btn locked";
-                btn.textContent = "能量不足";
-                btn.disabled = true;
-            }
+            btn.className = 'canvas-btn locked';
+            btn.textContent = '能量不足';
+            btn.disabled = true;
         }
         actionArea.appendChild(btn);
         infoDiv.appendChild(actionArea);
@@ -297,20 +210,11 @@ function renderCanvasesGrid() {
     });
 }
 
-function renderEmptyState() {
-    const grid = document.getElementById("canvasesGrid");
-    if (grid) {
-        grid.innerHTML = `<div style="grid-column: 1/-1; padding: 50px; text-align: center; color: var(--text-muted); font-size: 0.9rem; font-weight: 700;">
-            🍃 该系列暂无背景画布上架，敬请期待！
-        </div>`;
-    }
-}
-
 async function performExchange(setId, setName, price) {
     let targetSet = null;
-    allConfig.forEach(s => {
+    allConfig.forEach((s) => {
         if (s.sets) {
-            const found = s.sets.find(st => st.id === setId);
+            const found = s.sets.find((st) => st.id === setId);
             if (found) targetSet = found;
         }
     });
@@ -321,51 +225,34 @@ async function performExchange(setId, setName, price) {
         promptMsg = `✨ 节日特惠兑换《${setName}》\n原价：${targetSet.original_price} 蛋能量\n特惠实付：${price} 蛋能量\n🎉 本次兑换为您立省 ${saved} 蛋能量！\n\n确认立即兑换吗？`;
     }
 
-    const confirmed = await showConfirm(promptMsg);
+    const Mall = window.DinoCollectionMall;
+    const confirmed = await Mall.showConfirm('🎉 确认兑换', promptMsg, '✨ 立即兑换');
     if (!confirmed) return;
 
-
-    const token = localStorage.getItem("token");
+    const token = localStorage.getItem('token') || localStorage.getItem('dinoroar_token');
     if (!token) return;
 
     try {
-        const response = await fetch("/api/canvases/exchange", {
-            method: "POST",
+        const response = await fetch('/api/canvases/exchange', {
+            method: 'POST',
             headers: {
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + token
+                'Content-Type': 'application/json',
+                Authorization: 'Bearer ' + token,
             },
-            body: JSON.stringify({ canvas_set_id: setId })
+            body: JSON.stringify({ canvas_set_id: setId }),
         });
 
         if (response.ok) {
             userInventory = await response.json();
             updateEggEnergyDisplay(userInventory.egg_energy);
-            // 重新刷新侧边栏与网格
-            renderSeriesSidebar();
-            renderCanvasesGrid();
-            showToast(`🎉 恭喜！兑换画布《${setName}》成功！`, 'success');
-
+            mallController.render();
+            Mall.showToast(`🎉 恭喜！兑换画布《${setName}》成功！`, 'success');
         } else {
             const errData = await response.json();
-            showToast(`兑换失败: ${errData.detail || "服务器错误"}`, 'error');
+            Mall.showToast(`兑换失败: ${errData.detail || '服务器错误'}`, 'error');
         }
     } catch (e) {
-        console.error("兑换画布请求失败", e);
-        showToast("兑换请求发送失败，请检查网络！", 'error');
-    }
-}
-
-// 辅助弹出式提示与确认对话框（复用 base.html 自定义 #confirmModal，禁用原生 window.confirm）
-function showConfirm(message) {
-    if (typeof window.showCustomConfirm === "function") {
-        return window.showCustomConfirm("🎉 确认兑换", message, "✨ 立即兑换");
-    }
-    return Promise.resolve(false);
-}
-
-function showCustomAlert(message) {
-    if (typeof showToast === 'function') {
-        showToast(message, 'info');
+        console.error('兑换画布请求失败', e);
+        Mall.showToast('兑换请求发送失败，请检查网络！', 'error');
     }
 }

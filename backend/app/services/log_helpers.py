@@ -2,7 +2,7 @@ import datetime
 from typing import List, Dict, Any
 from sqlalchemy import or_, desc
 from sqlalchemy.orm import Session
-from ..models import Log, Attachment, User, Person, PersonCategory, DinoConfig, log_person_association
+from ..models import Log, Attachment, User, Person, PersonCategory, DinoConfig, EggEnergyTransaction, log_person_association
 
 
 def get_logs_stats_overview_service(db: Session, current_user: User) -> dict:
@@ -82,16 +82,31 @@ def get_logs_stats_overview_service(db: Session, current_user: User) -> dict:
     start_of_last_year = start_of_this_year.replace(year=today_dt.year - 1)
     end_of_last_year = start_of_this_year - datetime.timedelta(days=1)
 
+    earn_tx_rows = (
+        db.query(
+            EggEnergyTransaction.change_amount,
+            EggEnergyTransaction.base_amount,
+            EggEnergyTransaction.created_at,
+        )
+        .filter(
+            EggEnergyTransaction.user_id == current_user.id,
+            EggEnergyTransaction.change_amount > 0,
+        )
+        .all()
+    )
+
     def calc_energy_in_period(s_date, e_date):
         base_e = 0
         bonus_e = 0
-        for log_id, log_uuid, incident_date, mood_dino_id, mood_score in logs_meta:
-            if incident_date:
-                dt_val = incident_date.date() if isinstance(incident_date, datetime.datetime) else incident_date
-                if s_date <= dt_val <= e_date:
-                    base_e += 10
-                    if log_id in media_log_ids:
-                        bonus_e += 20
+        for chg_amt, base_amt, tx_dt in earn_tx_rows:
+            if not tx_dt:
+                continue
+            dt_val = tx_dt.date() if isinstance(tx_dt, datetime.datetime) else tx_dt
+            if s_date <= dt_val <= e_date:
+                chg_int = int(chg_amt or 0)
+                b_int = int(base_amt) if base_amt is not None else chg_int
+                base_e += b_int
+                bonus_e += max(0, chg_int - b_int)
         return base_e, bonus_e
 
     t_base, t_bonus = calc_energy_in_period(today_dt, today_dt)

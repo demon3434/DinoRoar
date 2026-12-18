@@ -28,8 +28,16 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
             db.delete(log)
         db.commit()
 
-    # 2. Process client additions/updates
-    for log_data in payload.logs:
+    # 2. Process client additions/updates (按 incident_date 正序排列，保证先写的离线日记优先占满每日加倍限额)
+    ordered_logs = sorted(
+        payload.logs,
+        key=lambda x: (
+            x.incident_date.replace(tzinfo=None)
+            if (x.incident_date and x.incident_date.tzinfo is not None)
+            else (x.incident_date or datetime.datetime.max)
+        ),
+    )
+    for log_data in ordered_logs:
         existing_log = db.query(Log).filter(
             Log.uuid == log_data.uuid,
             Log.user_id == current_user.id
@@ -69,16 +77,21 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
             
             existing_log.persons = associated_persons
 
-            # 更新/保存背景画布关联
+            # 更新/保存背景画布关联（将 <= 0 的哨兵值规范化为 None）
             from ..models import LogCanvas
+            norm_canvas_id = (
+                log_data.canvas_instance_id
+                if (log_data.canvas_instance_id and log_data.canvas_instance_id > 0)
+                else None
+            )
             log_canvas = db.query(LogCanvas).filter(LogCanvas.log_uuid == existing_log.uuid).first()
             if log_canvas:
-                log_canvas.canvas_instance_id = log_data.canvas_instance_id
+                log_canvas.canvas_instance_id = norm_canvas_id
                 log_canvas.canvas_aspect_ratio = log_data.canvas_aspect_ratio
             else:
                 log_canvas = LogCanvas(
                     log_uuid=existing_log.uuid,
-                    canvas_instance_id=log_data.canvas_instance_id,
+                    canvas_instance_id=norm_canvas_id,
                     canvas_aspect_ratio=log_data.canvas_aspect_ratio
                 )
                 db.add(log_canvas)
@@ -100,28 +113,37 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
             )
             new_log.persons = associated_persons
 
-            earned_energy = 10
             has_media = db.query(Attachment).filter(Attachment.log_uuid == log_data.uuid).first() is not None
-            if has_media:
-                earned_energy += 20
-                new_log.media_rewarded = True
-            else:
-                new_log.media_rewarded = False
+            new_log.media_rewarded = bool(has_media)
 
             db.add(new_log)
             db.flush() # 确保先写入 logs 生成物理主键 new_log.id，再写入依赖 logs.uuid 的 log_canvases
 
-            # 新增背景画布关联
+            # 新增背景画布关联（将 <= 0 的哨兵值规范化为 None）
             from ..models import LogCanvas
+            norm_canvas_id = (
+                log_data.canvas_instance_id
+                if (log_data.canvas_instance_id and log_data.canvas_instance_id > 0)
+                else None
+            )
             log_canvas = LogCanvas(
                 log_uuid=new_log.uuid,
-                canvas_instance_id=log_data.canvas_instance_id,
+                canvas_instance_id=norm_canvas_id,
                 canvas_aspect_ratio=log_data.canvas_aspect_ratio
             )
             db.add(log_canvas)
 
-            # 通过统一能量引擎写入流水事实并更新余额（统一使用服务器物理入账时间，避免时钟倒挂与结余交错）
+            # 通过统一能量引擎写入流水事实并更新余额（接入写日记蛋能量加倍活动计算）
             tx_time = datetime.datetime.now()
+            from .energy_boost import resolve_log_reward_with_boost
+            earned_energy, base_energy, boost_cid, boost_mult = resolve_log_reward_with_boost(
+                db=db,
+                user_id=current_user.id,
+                content=log_data.content,
+                has_media=has_media,
+                incident_date=new_log.incident_date,
+                server_now=tx_time,
+            )
             from .energy_service import EnergyEngineService
             EnergyEngineService.apply_transaction(
                 db=db,
@@ -132,9 +154,16 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
                 target_id=new_log.id, # 严格强类型整型主键
                 request_uuid=f"log_reward_{new_log.uuid}",
                 created_at=tx_time,
-                commit=False
+                commit=False,
+                base_amount=base_energy,
+                boost_campaign_id=boost_cid,
+                boost_multiplier=boost_mult,
             )
-            logger.info(f"Sticker Economy: User {current_user.id} earned {earned_energy} energy for new log {new_log.id} (uuid={log_data.uuid}, media_rewarded={new_log.media_rewarded})")
+            logger.info(
+                f"Sticker Economy: User {current_user.id} earned {earned_energy} energy "
+                f"(base={base_energy}, boost_cid={boost_cid}, mult={boost_mult}) "
+                f"for new log {new_log.id} (uuid={log_data.uuid}, media_rewarded={new_log.media_rewarded})"
+            )
 
 
 
@@ -214,9 +243,10 @@ def populate_log_canvas_details(db: Session, logs: List[Log]):
     for log in logs:
         lc = log_canvas_map.get(log.uuid)
         if lc:
-            log.canvas_instance_id = lc.canvas_instance_id
+            valid_cid = lc.canvas_instance_id if (lc.canvas_instance_id and lc.canvas_instance_id > 0) else None
+            log.canvas_instance_id = valid_cid
             log.canvas_aspect_ratio = lc.canvas_aspect_ratio
-            log.canvas_image_url = instance_url_map.get(lc.canvas_instance_id) if lc.canvas_instance_id else None
+            log.canvas_image_url = instance_url_map.get(valid_cid) if valid_cid else None
         else:
             log.canvas_instance_id = None
             log.canvas_aspect_ratio = "2:1"

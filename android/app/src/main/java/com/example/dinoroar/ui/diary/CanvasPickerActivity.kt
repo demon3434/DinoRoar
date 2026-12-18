@@ -4,10 +4,17 @@ import android.app.Activity
 import android.content.Intent
 import android.util.Log
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -19,10 +26,12 @@ import com.example.dinoroar.data.local.StickerInventoryCodec
 import com.example.dinoroar.data.repository.CanvasRepository
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.common.AssetTopAppBar
+import com.example.dinoroar.ui.common.CollectionIndexSheetOverlay
+import com.example.dinoroar.ui.common.DualTopCollectionBar
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
-import com.example.dinoroar.ui.common.LinkedCategorySplitPane
 import com.example.dinoroar.ui.diary.components.CanvasPickerBottomBar
 import com.example.dinoroar.ui.diary.components.CanvasSetFoodItemCard
+import com.example.dinoroar.ui.diary.components.resolveEffectiveCanvasRatio
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -83,22 +92,23 @@ fun CanvasPickerScreen(
     var userInventory by remember { mutableStateOf(securePrefs.canvasInventory) }
     var eggEnergy by remember { mutableIntStateOf(securePrefs.eggEnergy) }
 
-    val seriesList by canvasRepository.activeSeriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val setsList by canvasRepository.activeSetsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val instancesList by canvasRepository.activeInstancesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val collectionsList by canvasRepository.allCollectionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val seriesList by canvasRepository.allSeriesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val setsList by canvasRepository.allSetsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val instancesList by canvasRepository.allInstancesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // 默认包含内置画布 3001
     val unlockedSetIds = remember(userInventory) {
-        StickerInventoryCodec.parseCanvasInventory(userInventory, includeDefaultBuiltin = true)
+        StickerInventoryCodec.parseCanvasInventory(userInventory, includeDefaultBuiltin = false)
     }
 
     val initialSetId = remember(currentSelectedInstanceId, instancesList) {
-        if (currentSelectedInstanceId == null || currentSelectedInstanceId == -1) null
+        if (currentSelectedInstanceId == null || currentSelectedInstanceId <= 0) null
         else instancesList.find { it.id == currentSelectedInstanceId }?.canvasSetId
     }
     var selectedSetId by remember { mutableStateOf<Int?>(null) }
     var selectedRatio by remember { mutableStateOf(currentRatio) }
     var hasSetInitialValue by remember { mutableStateOf(false) }
+    var userExplicitlyRemoved by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialSetId) {
         if (!hasSetInitialValue && initialSetId != null) {
@@ -109,14 +119,64 @@ fun CanvasPickerScreen(
 
     var onlyOwned by remember { mutableStateOf(true) }
 
-    val activeSeries = remember(seriesList, setsList, instancesList, unlockedSetIds, onlyOwned) {
-        seriesList.filter { it.isActive && !it.isDeleted }.sortedBy { it.sortOrder }.filter { series ->
-            val validSets = setsList.filter { set ->
-                set.seriesId == series.id && set.isActive && !set.isDeleted &&
-                    instancesList.any { it.canvasSetId == set.id && it.isActive && !it.isDeleted }
+    val collectionActiveMap = remember(collectionsList) {
+        collectionsList.associate { it.id to it.isActive }
+    }
+
+    val visibleSeries = remember(seriesList, setsList, instancesList, unlockedSetIds, collectionActiveMap, onlyOwned) {
+        AssetRetentionFilter.filterPickerCanvasSeries(
+            seriesList = seriesList,
+            setsList = setsList,
+            instancesList = instancesList,
+            unlockedSetIds = unlockedSetIds,
+            onlyOwned = onlyOwned,
+            collectionActiveMap = collectionActiveMap
+        )
+    }
+
+    val collectionGroups = remember(collectionsList, visibleSeries) {
+        CollectionRetentionFilter.buildCanvasPickerCollections(collectionsList, visibleSeries)
+    }
+
+    var selectedCollectionId by remember { mutableStateOf<Int?>(null) }
+    var selectedSeriesId by remember { mutableStateOf<Int?>(null) }
+    var hasAppliedInitialColFocus by remember { mutableStateOf(false) }
+
+    LaunchedEffect(collectionGroups, initialSetId) {
+        if (collectionGroups.isEmpty()) return@LaunchedEffect
+        if (!hasAppliedInitialColFocus) {
+            val matchedGroup = initialSetId?.let { targetSetId ->
+                collectionGroups.find { grp ->
+                    grp.seriesList.any { ps -> ps.sets.any { it.set.id == targetSetId } }
+                }
             }
-            if (onlyOwned) validSets.any { it.id in unlockedSetIds } else validSets.isNotEmpty()
+            val targetGroup = matchedGroup ?: collectionGroups.first()
+            selectedCollectionId = targetGroup.collectionId
+            selectedSeriesId = initialSetId?.let { targetSetId ->
+                targetGroup.seriesList.find { ps -> ps.sets.any { it.set.id == targetSetId } }?.series?.id
+            } ?: targetGroup.seriesList.firstOrNull()?.series?.id
+            hasAppliedInitialColFocus = true
+        } else if (collectionGroups.none { it.collectionId == selectedCollectionId }) {
+            val fallback = collectionGroups.first()
+            selectedCollectionId = fallback.collectionId
+            selectedSeriesId = fallback.seriesList.firstOrNull()?.series?.id
         }
+    }
+
+    val activeCollection = remember(collectionGroups, selectedCollectionId) {
+        collectionGroups.find { it.collectionId == selectedCollectionId } ?: collectionGroups.firstOrNull()
+    }
+    val seriesInCollection = activeCollection?.seriesList.orEmpty()
+
+    val listState = rememberLazyListState()
+    val seriesStartIndices = remember(seriesInCollection) {
+        val map = mutableMapOf<Int, Int>()
+        var cursor = 0
+        seriesInCollection.forEach { ps ->
+            map[ps.series.id] = cursor
+            cursor += 1 + ps.sets.size
+        }
+        map
     }
 
     val syncFromNetwork = {
@@ -150,95 +210,168 @@ fun CanvasPickerScreen(
     }
 
     val appColors = LocalAppColors.current
+    var showCollectionDrawer by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            AssetTopAppBar(
-                title = "🖼️ 我的画布",
-                onBack = onCancel,
-                eggEnergy = eggEnergy,
-                isLoading = isSyncing,
-                filterText = "已拥有",
-                filterSelected = onlyOwned,
-                onFilterToggle = { onlyOwned = !onlyOwned },
-                showInlineEnergyPill = true,
-                actionButtonText = "🛒 画布商城",
-                onActionClick = {
-                    context.startActivity(Intent(context, CanvasExchangeActivity::class.java))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                AssetTopAppBar(
+                    title = "🖼️ 我的画布",
+                    onBack = onCancel,
+                    eggEnergy = eggEnergy,
+                    isLoading = isSyncing,
+                    filterText = "已拥有",
+                    filterSelected = onlyOwned,
+                    onFilterToggle = { onlyOwned = !onlyOwned },
+                    showInlineEnergyPill = true,
+                    actionButtonText = "🛒 画布商城",
+                    onActionClick = {
+                        context.startActivity(Intent(context, CanvasExchangeActivity::class.java))
+                    }
+                )
+            },
+            bottomBar = {
+                val selectedSetName = setsList.find { it.id == selectedSetId }?.name
+                val selectedSetInstances = instancesList.filter {
+                    it.canvasSetId == selectedSetId && it.isActive && !it.isDeleted
                 }
-            )
-        },
-        bottomBar = {
-            val selectedSetName = setsList.find { it.id == selectedSetId }?.name
-            CanvasPickerBottomBar(
-                selectedSetName = selectedSetName,
-                selectedRatio = selectedRatio,
-                onRemove = {
-                    selectedSetId = null
-                    onSelect(0, "2:1", "")
-                },
-                onConfirm = {
-                    if (selectedSetId != null) {
-                        val instance = instancesList.find {
-                            it.canvasSetId == selectedSetId && it.aspectRatio == selectedRatio
-                        }
-                        if (instance != null) {
-                            onSelect(instance.id, instance.aspectRatio, instance.imageUrl)
+                val effectiveRatio = resolveEffectiveCanvasRatio(selectedSetInstances, selectedRatio)
+                CanvasPickerBottomBar(
+                    selectedSetName = selectedSetName,
+                    selectedRatio = effectiveRatio,
+                    onRemove = {
+                        selectedSetId = null
+                        userExplicitlyRemoved = true
+                        onSelect(-1, "2:1", "")
+                    },
+                    onConfirm = {
+                        if (selectedSetId != null) {
+                            val instance = selectedSetInstances.find { it.aspectRatio == effectiveRatio }
+                                ?: selectedSetInstances.firstOrNull()
+                            if (instance != null) {
+                                onSelect(instance.id, instance.aspectRatio, instance.imageUrl)
+                            } else {
+                                onCancel()
+                            }
+                        } else if (userExplicitlyRemoved) {
+                            onSelect(-1, "2:1", "")
                         } else {
                             onCancel()
                         }
-                    } else {
-                        onSelect(0, "2:1", "")
-                    }
-                }
-            )
-        },
-        containerColor = appColors.darkBg
-    ) { innerPadding ->
-        LinkedCategorySplitPane(
-            items = activeSeries,
-            labelSelector = { it.name },
-            emptyMessage = if (onlyOwned) {
-                "暂无已拥有的背景画布，\n快去画布商城解锁喜欢的画布吧！ 🎨"
-            } else {
-                "暂无可用的画布分类，\n请点击右上角「画布商城」兑换解锁背景套件吧！ ✨"
-            },
-            sectionHeaderPrefix = "📂",
-            leftPaneWidth = 90.dp,
-            leftItemVerticalPadding = 20.dp,
-            leftItemHorizontalPadding = 8.dp,
-            leftFontSize = 12.sp,
-            rightBottomPadding = 20.dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) { series ->
-            val setsInSeries = remember(setsList, instancesList, series.id, unlockedSetIds, onlyOwned) {
-                val list = setsList.filter { set ->
-                    set.seriesId == series.id && set.isActive && !set.isDeleted &&
-                        instancesList.any { it.canvasSetId == set.id && it.isActive && !it.isDeleted }
-                }
-                (if (onlyOwned) list.filter { it.id in unlockedSetIds } else list).sortedBy { it.sortOrder }
-            }
-
-            setsInSeries.forEach { set ->
-                val setInstances = instancesList.filter {
-                    it.canvasSetId == set.id && it.isActive && !it.isDeleted
-                }
-                CanvasSetFoodItemCard(
-                    set = set,
-                    instances = setInstances,
-                    isUnlocked = set.id in unlockedSetIds,
-                    isSelected = selectedSetId == set.id,
-                    selectedRatio = if (selectedSetId == set.id) selectedRatio else "2:1",
-                    serverBaseUrl = serverBaseUrl,
-                    onSelect = { ratio ->
-                        selectedSetId = set.id
-                        selectedRatio = ratio
                     }
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+            },
+            containerColor = appColors.darkBg
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (collectionGroups.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (onlyOwned) {
+                                "暂无已拥有的背景画布，\n快去画布商城解锁喜欢的画布吧！ 🎨"
+                            } else {
+                                "暂无可用的画布分类，\n请点击右上角「画布商城」兑换解锁背景套件吧！ ✨"
+                            },
+                            color = appColors.textSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    DualTopCollectionBar(
+                        collections = collectionGroups,
+                        selectedCollectionId = activeCollection?.collectionId,
+                        selectedSeriesId = selectedSeriesId ?: seriesInCollection.firstOrNull()?.series?.id,
+                        seriesIdSelector = { it.series.id },
+                        seriesNameSelector = { it.series.name },
+                        accentColor = appColors.neonBlue,
+                        onSelectCollection = { cid ->
+                            selectedCollectionId = cid
+                            val targetCol = collectionGroups.find { it.collectionId == cid }
+                            selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
+                            coroutineScope.launch { listState.scrollToItem(0) }
+                        },
+                        onSelectSeries = { sid ->
+                            selectedSeriesId = sid
+                            val targetIdx = seriesStartIndices[sid]
+                            if (targetIdx != null) {
+                                coroutineScope.launch { listState.animateScrollToItem(targetIdx) }
+                            }
+                        },
+                        onOpenDrawer = { showCollectionDrawer = true }
+                    )
+
+                    // D 方案：取消左侧栏，100% 全宽展示画布套卡片
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        seriesInCollection.forEach { pickerSeries ->
+                            item(key = "header_${pickerSeries.series.id}") {
+                                Text(
+                                    text = "📂 ${pickerSeries.series.name}",
+                                    color = appColors.neonBlue,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                                )
+                            }
+
+                            items(
+                                count = pickerSeries.sets.size,
+                                key = { idx -> "set_${pickerSeries.sets[idx].set.id}" }
+                            ) { idx ->
+                                val entry = pickerSeries.sets[idx]
+                                CanvasSetFoodItemCard(
+                                    set = entry.set,
+                                    instances = entry.instances,
+                                    isUnlocked = entry.set.id in unlockedSetIds,
+                                    isSelected = selectedSetId == entry.set.id,
+                                    selectedRatio = if (selectedSetId == entry.set.id) selectedRatio else "2:1",
+                                    serverBaseUrl = serverBaseUrl,
+                                    isDiscontinued = entry.isDiscontinued,
+                                    onSelect = { ratio ->
+                                        userExplicitlyRemoved = false
+                                        selectedSetId = entry.set.id
+                                        selectedRatio = resolveEffectiveCanvasRatio(entry.instances, ratio)
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        // 点击 `☰` 展开抽屉时同窗动态浮现搜索与语音灵动岛，常规浏览态隐藏
+        CollectionIndexSheetOverlay(
+            visible = showCollectionDrawer && collectionGroups.isNotEmpty(),
+            collections = collectionGroups,
+            selectedCollectionId = activeCollection?.collectionId ?: collectionGroups.firstOrNull()?.collectionId ?: -1,
+            serverBaseUrl = serverBaseUrl,
+            accentColor = appColors.neonBlue,
+            onDismiss = { showCollectionDrawer = false },
+            onSelectCollection = { cid ->
+                showCollectionDrawer = false
+                selectedCollectionId = cid
+                val targetCol = collectionGroups.find { it.collectionId == cid }
+                selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
+                coroutineScope.launch { listState.scrollToItem(0) }
+            }
+        )
     }
 }

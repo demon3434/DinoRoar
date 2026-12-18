@@ -255,6 +255,24 @@ interface StickerDao {
 }
 
 @Dao
+interface AssetCollectionDao {
+    @Query("SELECT * FROM asset_collections WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC, id ASC")
+    fun getAllActiveFlow(): Flow<List<AssetCollectionEntity>>
+
+    @Query("SELECT * FROM asset_collections WHERE isDeleted = 0 ORDER BY sortOrder ASC, id ASC")
+    fun getAllNonDeletedFlow(): Flow<List<AssetCollectionEntity>>
+
+    @Query("SELECT * FROM asset_collections WHERE isDeleted = 0 ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllNonDeletedOnce(): List<AssetCollectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdateAll(collections: List<AssetCollectionEntity>)
+
+    @Query("DELETE FROM asset_collections")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface StickerSeriesDao {
     @Query("SELECT * FROM sticker_series WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC")
     fun getAllActiveSeriesFlow(): Flow<List<StickerSeriesEntity>>
@@ -272,6 +290,9 @@ interface CanvasSeriesDao {
     @Query("SELECT * FROM canvas_series WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC")
     fun getAllActiveSeriesFlow(): Flow<List<CanvasSeriesEntity>>
 
+    @Query("SELECT * FROM canvas_series WHERE isDeleted = 0 ORDER BY sortOrder ASC")
+    fun getAllNonDeletedSeriesFlow(): Flow<List<CanvasSeriesEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateAll(seriesList: List<CanvasSeriesEntity>)
 
@@ -283,6 +304,9 @@ interface CanvasSeriesDao {
 interface CanvasSetDao {
     @Query("SELECT * FROM canvas_sets WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC")
     fun getAllActiveSetsFlow(): Flow<List<CanvasSetEntity>>
+
+    @Query("SELECT * FROM canvas_sets WHERE isDeleted = 0 ORDER BY sortOrder ASC")
+    fun getAllNonDeletedSetsFlow(): Flow<List<CanvasSetEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateAll(setsList: List<CanvasSetEntity>)
@@ -296,8 +320,20 @@ interface CanvasInstanceDao {
     @Query("SELECT * FROM canvas_instances WHERE isDeleted = 0 AND isActive = 1")
     fun getAllActiveInstancesFlow(): Flow<List<CanvasInstanceEntity>>
 
+    @Query("SELECT * FROM canvas_instances WHERE isDeleted = 0 ORDER BY id ASC")
+    fun getAllNonDeletedInstancesFlow(): Flow<List<CanvasInstanceEntity>>
+
     @Query("SELECT * FROM canvas_instances WHERE id = :id LIMIT 1")
     suspend fun getInstanceById(id: Int): CanvasInstanceEntity?
+
+    @Query("""
+        SELECT cs.collection_id
+        FROM canvas_instances ci
+        INNER JOIN canvas_sets cset ON ci.canvas_set_id = cset.id
+        INNER JOIN canvas_series cs ON cset.series_id = cs.id
+        WHERE ci.id = :instanceId LIMIT 1
+    """)
+    suspend fun getCollectionIdByInstanceId(instanceId: Int): Int?
 
     @Query("SELECT * FROM canvas_instances WHERE canvas_set_id = :canvasSetId AND isDeleted = 0 AND isActive = 1")
     suspend fun getInstancesForSet(canvasSetId: Int): List<CanvasInstanceEntity>
@@ -318,7 +354,8 @@ interface LogCanvasDao {
     fun getLogCanvasByUuidFlow(logUuid: String): Flow<LogCanvasEntity?>
 
     @Query("""
-        SELECT ci.imageUrl FROM log_canvases lc
+        SELECT COALESCE(NULLIF(lc.canvas_image_url, ''), ci.imageUrl)
+        FROM log_canvases lc
         LEFT JOIN canvas_instances ci ON lc.canvas_instance_id = ci.id
         WHERE lc.log_uuid = :logUuid LIMIT 1
     """)

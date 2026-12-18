@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import type { PromotionItem } from '@/types/promotion'
+import type { AssetCollectionItem } from '@/api/collections'
 import { formatDateTime } from '@/utils/format'
 import PaginationBar from '@/components/common/PaginationBar.vue'
 
-const props = defineProps<{
-  promotions: PromotionItem[]
-  loading: boolean
-  totalCount: number
-  currentPage: number
-  totalPages: number
-  pageSize: number
-  stickerSeriesList: any[]
-  canvasSeriesList: any[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    promotions: PromotionItem[]
+    loading: boolean
+    totalCount: number
+    currentPage: number
+    totalPages: number
+    pageSize: number
+    collectionsList?: AssetCollectionItem[]
+    stickerSeriesList: any[]
+    canvasSeriesList: any[]
+  }>(),
+  {
+    collectionsList: () => []
+  }
+)
 
 const emit = defineEmits<{
   (e: 'edit', item: PromotionItem): void
@@ -23,19 +30,23 @@ const emit = defineEmits<{
   (e: 'change-page-size', size: number): void
 }>()
 
+function isPromoEnded(item: PromotionItem): boolean {
+  return new Date() > new Date(item.end_time)
+}
+
 function getPromoStatus(item: PromotionItem) {
-  if (!item.is_active) {
-    return { label: '已停用', icon: '🔴', class: 'disabled' }
-  }
   const now = new Date()
   const start = new Date(item.start_time)
   const end = new Date(item.end_time)
 
-  if (now < start) {
-    return { label: '未开始', icon: '🟡', class: 'upcoming' }
-  }
   if (now > end) {
     return { label: '已结束', icon: '⚪', class: 'ended' }
+  }
+  if (!item.is_active) {
+    return { label: '已停用', icon: '🔴', class: 'disabled' }
+  }
+  if (now < start) {
+    return { label: '未开始', icon: '🟡', class: 'upcoming' }
   }
   return { label: '进行中', icon: '🟢', class: 'active' }
 }
@@ -55,6 +66,12 @@ function getSeriesName(seriesType: string, seriesId?: number): { name: string; t
   return { name, typeLabel }
 }
 
+function getCollectionName(colId?: number): string {
+  if (!colId) return '未指定合集'
+  const found = props.collectionsList.find((c) => Number(c.id) === Number(colId))
+  return found ? found.name : `主题合集 #${colId}`
+}
+
 function formatRuleSummary(targets: any[]) {
   if (!targets || targets.length === 0) return [{ scopeTxt: '无生效规则', discTxt: '' }]
 
@@ -62,6 +79,15 @@ function formatRuleSummary(targets: any[]) {
     let scopeTxt = '🌟 全场所有商品'
     if (t.target_scope === 'ITEM_TYPE') {
       scopeTxt = t.target_type === 'CANVAS_SET' ? '🖼️ 所有背景画布' : '🎨 所有手账贴纸'
+    } else if (t.target_scope === 'COLLECTION') {
+      const cName = getCollectionName(t.target_id)
+      const kindLabel =
+        t.target_type === 'STICKER'
+          ? '仅贴纸'
+          : t.target_type === 'CANVAS_SET'
+          ? '仅画布'
+          : '全合集'
+      scopeTxt = `📚 [主题合集·${kindLabel}] ${cName}`
     } else if (t.target_scope === 'SERIES') {
       const sInfo = getSeriesName(t.target_type, t.target_id)
       scopeTxt = `📁 [${sInfo.typeLabel}] ${sInfo.name}`
@@ -84,14 +110,14 @@ function formatRuleSummary(targets: any[]) {
 <template>
   <div class="promo-table-card">
     <div v-if="loading" style="text-align: center; padding: 60px 20px; color: var(--text-muted);">
-      正在加载促销活动...
+      正在加载商城优惠活动...
     </div>
 
     <div v-else-if="promotions.length === 0" style="text-align: center; padding: 60px 20px;">
       <div style="font-size: 2.5rem; margin-bottom: 12px;">🏷️</div>
-      <div style="font-size: 1.1rem; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">暂无促销活动</div>
+      <div style="font-size: 1.1rem; font-weight: 800; color: var(--text-main); margin-bottom: 6px;">暂无商城优惠活动</div>
       <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 16px;">点击右上角按钮即可一键配置节日打折或全场大促</div>
-      <button class="btn btn-primary-purple" @click="emit('create')">创建第一个活动</button>
+      <button class="btn btn-primary-purple" @click="emit('create')">创建第一个商城优惠活动</button>
     </div>
 
     <div v-else>
@@ -145,12 +171,12 @@ function formatRuleSummary(targets: any[]) {
                 </button>
                 <div
                   class="capsule-switch"
-                  :class="item.is_active ? 'active' : 'disabled'"
-                  :title="item.is_active ? '点击停用活动' : '点击启用活动'"
+                  :class="item.is_active && !isPromoEnded(item) ? 'active' : 'disabled'"
+                  :title="isPromoEnded(item) ? '活动已结束，请先编辑延长有效时间段' : item.is_active ? '点击停用活动' : '点击启用活动'"
                   @click="emit('toggle-status', item)"
                 >
                   <span class="capsule-switch-dot"></span>
-                  <span class="capsule-switch-text">{{ item.is_active ? '启用' : '停用' }}</span>
+                  <span class="capsule-switch-text">{{ item.is_active && !isPromoEnded(item) ? '启用' : '停用' }}</span>
                 </div>
                 <button
                   type="button"
@@ -172,7 +198,7 @@ function formatRuleSummary(targets: any[]) {
         :page="currentPage"
         :total-pages="totalPages"
         :page-size="pageSize"
-        total-noun="条促销活动"
+        total-noun="条商城优惠活动"
         unit-label="条"
         :page-size-options="[5, 10, 20, 50]"
         @change-page="emit('change-page', $event)"

@@ -4,11 +4,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -18,7 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.common.ZoomableImagePreviewDialog
+import com.example.dinoroar.ui.common.voice.VoiceEnabledDialogContainer
+import com.example.dinoroar.ui.common.voice.VoiceInputController
+import com.example.dinoroar.ui.common.voice.VoiceTargetSpec
+import com.example.dinoroar.ui.common.voice.mergeFormVoiceText
+import com.example.dinoroar.utils.PinyinUtils
 
 @Composable
 fun LogCreateImagePreviewDialog(
@@ -168,35 +177,89 @@ fun LogCreatePersonDialog(
     var newPersonAbbrev by remember { mutableStateOf("") }
     var newPersonRelation by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val appColors = LocalAppColors.current
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建关系人物", color = neonAmber, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = newPersonName,
-                    onValueChange = { newPersonName = it },
-                    label = { Text("姓名") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newPersonAbbrev,
-                    onValueChange = { newPersonAbbrev = it },
-                    label = { Text("首字母缩写 (例如: XM)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = newPersonRelation,
-                    onValueChange = { newPersonRelation = it },
-                    label = { Text("关系 (例如: 爸爸, 老师, 同桌)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+    val latestName by rememberUpdatedState(newPersonName)
+    val latestRelation by rememberUpdatedState(newPersonRelation)
+    val voiceController = remember {
+        VoiceInputController(
+            targets = listOf(
+                VoiceTargetSpec("NAME", "姓名"),
+                VoiceTargetSpec("RELATION", "关系")
+            ),
+            initialTargetKey = "NAME"
+        ) { targetKey, recognized ->
+            when (targetKey) {
+                "NAME" -> {
+                    val nextName = mergeFormVoiceText(latestName, recognized)
+                    newPersonName = nextName
+                    newPersonAbbrev = PinyinUtils.getAbbreviation(nextName)
+                }
+                "RELATION" -> {
+                    newPersonRelation = mergeFormVoiceText(latestRelation, recognized)
+                }
             }
-        },
-        confirmButton = {
+        }
+    }
+
+    VoiceEnabledDialogContainer(
+        onDismiss = onDismiss,
+        voiceController = voiceController,
+        cardContainerColor = appColors.cardBg,
+        borderColor = appColors.neonBlue.copy(alpha = 0.28f)
+    ) {
+        Text("新建关系人物", color = neonAmber, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+        ) {
+            OutlinedTextField(
+                value = newPersonName,
+                onValueChange = { typed ->
+                    val prevAuto = PinyinUtils.getAbbreviation(newPersonName)
+                    newPersonName = typed
+                    if (newPersonAbbrev.isBlank() || newPersonAbbrev == prevAuto) {
+                        newPersonAbbrev = PinyinUtils.getAbbreviation(typed)
+                    }
+                },
+                label = { Text("姓名") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { voiceController.onFieldFocusChanged("NAME", it.isFocused) }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = newPersonAbbrev,
+                onValueChange = { newPersonAbbrev = it },
+                label = { Text("首字母缩写 (例如: XM)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = newPersonRelation,
+                onValueChange = { newPersonRelation = it },
+                label = { Text("关系 (例如: 爸爸, 老师, 同桌)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { voiceController.onFieldFocusChanged("RELATION", it.isFocused) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        ) {
+            OutlinedButton(onClick = onDismiss) {
+                Text("取消")
+            }
             Button(
                 onClick = {
                     if (newPersonName.isNotBlank() && newPersonRelation.isNotBlank()) {
@@ -208,11 +271,6 @@ fun LogCreatePersonDialog(
             ) {
                 Text("确认")
             }
-        },
-        dismissButton = {
-            Button(onClick = onDismiss) {
-                Text("取消")
-            }
         }
-    )
+    }
 }

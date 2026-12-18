@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.network.EnergyTransactionDto
 import com.example.dinoroar.theme.LocalAppColors
 import kotlinx.serialization.json.jsonPrimitive
@@ -194,6 +195,50 @@ fun EnergyReceiptDialog(
                             labelColor = appColors.textSecondary,
                             isMonospace = true
                         )
+
+                        val mul = tx.boost_multiplier
+                        if (mul != null && mul > 1.0) {
+                            val mulText = EnergyBoostCacheStore.formatMultiplier(mul)
+                            val baseVal = tx.base_amount ?: (tx.change_amount - tx.bonus_amount).coerceAtLeast(0)
+                            val bonusVal = if (tx.bonus_amount > 0) tx.bonus_amount else (tx.change_amount - baseVal).coerceAtLeast(0)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF59E0B).copy(alpha = 0.12f))
+                                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                ReceiptInfoRow(
+                                    label = "🔥 加倍活动",
+                                    value = tx.boost_campaign_name ?: "蛋能量加倍活动",
+                                    valueColor = Color(0xFFD97706),
+                                    labelColor = Color(0xFFD97706),
+                                    isBold = true
+                                )
+                                ReceiptInfoRow(
+                                    label = "原始基础奖励",
+                                    value = "+$baseVal 🥚",
+                                    valueColor = appColors.textPrimary,
+                                    labelColor = appColors.textSecondary
+                                )
+                                ReceiptInfoRow(
+                                    label = "锁定生效倍率",
+                                    value = "🔥 ${mulText}×",
+                                    valueColor = Color(0xFFEA580C),
+                                    labelColor = appColors.textSecondary,
+                                    isBold = true
+                                )
+                                ReceiptInfoRow(
+                                    label = "活动额外加赠",
+                                    value = "+$bonusVal 🥚",
+                                    valueColor = appColors.neonGreen,
+                                    labelColor = appColors.textSecondary,
+                                    isBold = true
+                                )
+                            }
+                        }
 
                         val prevBalance = tx.balance_after - tx.change_amount
                         ReceiptInfoRow(

@@ -94,7 +94,7 @@ fun LogDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val viewModel: LogDetailViewModel = viewModel(
         key = "log_detail_$logUuid",
-        factory = remember(repository, syncManager, apiService, securePrefs, logUuid) {
+        factory = remember(repository, syncManager, System.identityHashCode(apiService), securePrefs, logUuid) {
             LogDetailViewModel.Factory(repository, syncManager, apiService, securePrefs, logUuid)
         }
     )

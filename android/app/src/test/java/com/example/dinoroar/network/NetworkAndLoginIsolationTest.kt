@@ -27,7 +27,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.ServerSocket
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -565,6 +570,175 @@ class NetworkAndLoginIsolationTest {
         }
     }
 
+    @Test
+    fun lanBypassProxySelectorForcesDirectForPrivateAddresses() {
+        val prevDefault = ProxySelector.getDefault()
+        val fakeProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", 7890))
+        val customDefault = object : ProxySelector() {
+            override fun select(uri: URI?): List<Proxy> = listOf(fakeProxy)
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+        }
+        try {
+            ProxySelector.setDefault(customDefault)
+            assertEquals(listOf(Proxy.NO_PROXY), LanBypassProxySelector.select(URI("http://192.168.7.52:8080/api/health")))
+            assertEquals(listOf(Proxy.NO_PROXY), LanBypassProxySelector.select(URI("http://10.0.0.5:8080/api/health")))
+            assertEquals(listOf(Proxy.NO_PROXY), LanBypassProxySelector.select(URI("http://172.16.1.2:8080/api/health")))
+            assertEquals(listOf(Proxy.NO_PROXY), LanBypassProxySelector.select(URI("http://dinoroar.local:8080/api/health")))
+            assertEquals(listOf(fakeProxy), LanBypassProxySelector.select(URI("https://dino.example.com/api/health")))
+        } finally {
+            ProxySelector.setDefault(prevDefault)
+        }
+
+        assertEquals("内网超时", formatIntranetFallbackSummary(HealthProbeResult("http://192.168.7.52:8080", false, errorMessage = "SocketTimeoutException: timeout"), blockedMismatch = false))
+        assertEquals("内网拒绝连接", formatIntranetFallbackSummary(HealthProbeResult("http://192.168.7.52:8080", false, errorMessage = "ConnectException: ECONNREFUSED"), blockedMismatch = false))
+        assertEquals("已拦截异服内网", formatIntranetFallbackSummary(HealthProbeResult("http://192.168.7.52:8080", true, serverId = "other"), blockedMismatch = true))
+        assertEquals("外网域名解析失败", formatProbeFailureReason("外网", HealthProbeResult("https://dino.example.com", false, errorMessage = "UnknownHostException: Unable to resolve host")))
+        assertEquals("外网证书异常", formatProbeFailureReason("外网", HealthProbeResult("https://dino.example.com", false, errorMessage = "SSLHandshakeException: Chain validation failed")))
+        assertEquals("外网HTTP 502", formatProbeFailureReason("外网", HealthProbeResult("https://dino.example.com", false, httpCode = 502)))
+        assertEquals(
+            "内网无路由 · 外网超时",
+            formatDualUnreachableSummary(
+                HealthProbeResult("http://192.168.7.52:8080", false, errorMessage = "ENETUNREACH"),
+                HealthProbeResult("https://dino.example.com", false, errorMessage = "SocketTimeoutException: timeout")
+            )
+        )
+    }
+
+    @Test
+    fun routeReachableStateAndEnsureRouteForSyncShortCircuitUnreachable() = runBlocking {
+        var fakeClock = 200_000L
+        var isServerUp = false
+        val probeHits = AtomicInteger(0)
+        val securePrefs = newSecurePrefs().apply {
+            intranetUrl = "http://192.168.7.186:8081"
+            extranetUrl = ""
+            serverUrl = "http://192.168.7.186:8081"
+        }
+        val routeManager = NetworkRouteManager.createForTest(
+            securePrefs = securePrefs,
+            connectionManager = ConnectionManager.createForTest { url, _ ->
+                probeHits.incrementAndGet()
+                HealthProbeResult(url, isReachable = isServerUp, serverId = if (isServerUp) "srv-186" else null)
+            },
+            clockMs = { fakeClock }
+        )
+
+        // 1. 初次自动同步前确认：不可达时返回 null 并标记 isRouteReachable=false
+        assertNull(routeManager.ensureRouteForSync(isManual = false))
+        assertEquals(false, routeManager.isRouteReachable.value)
+        assertEquals(1, probeHits.get())
+
+        // 2. 冷却窗口内（<4s）的自动同步直接短路返回 null，不重发冗余探测
+        fakeClock += 3_000L
+        assertNull(routeManager.ensureRouteForSync(isManual = false))
+        assertEquals(1, probeHits.get())
+
+        // 3. 超过不可达 4s 短冷却后自动重试允许重新探线
+        fakeClock += 1_500L
+        assertNull(routeManager.ensureRouteForSync(isManual = false))
+        assertEquals(2, probeHits.get())
+
+        // 4. 手动点击重试绕过冷却并探测到恢复连通 -> 返回路线并恢复 isRouteReachable=true
+        isServerUp = true
+        assertEquals("http://192.168.7.186:8081", routeManager.ensureRouteForSync(isManual = true))
+        assertEquals(true, routeManager.isRouteReachable.value)
+        assertEquals(3, probeHits.get())
+    }
+
+    @Test
+    fun dualFailureSurfacesDetailedSummaryAndMarkResetHelpersSyncState() = runBlocking {
+        val securePrefs = newSecurePrefs().apply {
+            intranetUrl = "http://192.168.7.52:8080"
+            extranetUrl = "https://dino.example.com"
+            serverUrl = "http://192.168.7.52:8080"
+        }
+        val routeManager = NetworkRouteManager.createForTest(
+            securePrefs = securePrefs,
+            connectionManager = ConnectionManager.createForTest { url, _ ->
+                if (url.startsWith("http://192.168.7.52")) {
+                    HealthProbeResult(url, isReachable = false, errorMessage = "No route to host (ENETUNREACH)")
+                } else {
+                    HealthProbeResult(url, isReachable = false, errorMessage = "SocketTimeoutException: timeout")
+                }
+            }
+        )
+
+        assertNull(routeManager.raceAndSwitchRoutes(isManualTrigger = true))
+        assertEquals(false, routeManager.isRouteReachable.value)
+        assertEquals("内网无路由 · 外网超时", routeManager.probeMessage.value)
+
+        // 登录/设置保存后同步标记路由就绪 -> 立即退出离线不可达态
+        routeManager.markRouteVerified("https://dino.example.com", "http://192.168.7.52:8080", "https://dino.example.com")
+        assertEquals(true, routeManager.isRouteReachable.value)
+        assertTrue(routeManager.probeMessage.value.orEmpty().contains("云端外网"))
+
+        // 切服/断开连接清空缓存
+        routeManager.resetRouteCache()
+        assertNull(routeManager.isRouteReachable.value)
+        assertNull(routeManager.probeMessage.value)
+    }
+
+    @Test
+    fun authInterceptorDoesNotFallbackToExtranetOnCanceledCall() {
+        val client = OkHttpClient()
+        val securePrefs = newSecurePrefs().apply {
+            intranetUrl = "http://192.168.7.52:8080"
+            extranetUrl = "https://dino.example.com"
+            serverUrl = "http://192.168.7.52:8080"
+            username = "alice"
+            token = "jwt-52"
+            updateSessionAnchor("srv-52", "alice")
+        }
+        val cmCached = ConnectionManager.createForTest { url, _ ->
+            HealthProbeResult(url, isReachable = true, serverId = "srv-52")
+        }.apply {
+            recordEndpointServerId("https://dino.example.com", "srv-52")
+        }
+        val interceptor = AuthInterceptor(
+            securePrefs = securePrefs,
+            connectionManager = cmCached,
+            sessionManager = SessionManager(),
+            okHttpClientProvider = Provider { client }
+        )
+
+        // 1. Call 主动被取消（isCanceled() == true）时，禁止降级切换外网
+        val seenHostsCanceledCall = mutableListOf<String>()
+        val canceledChain = FakeInterceptorChain(
+            initialRequest = Request.Builder().url("http://localhost/api/promotions/active-summary").build(),
+            client = client
+        ) { req ->
+            seenHostsCanceledCall.add(req.url.host)
+            throw IOException("socket closed")
+        }.also { it.call().cancel() }
+        try {
+            interceptor.intercept(canceledChain)
+            fail("已取消请求应原样抛出 IOException")
+        } catch (_: IOException) {
+            // 预期行为
+        }
+        assertEquals(listOf("192.168.7.52"), seenHostsCanceledCall)
+        assertEquals("http://192.168.7.52:8080", securePrefs.serverUrl)
+
+        // 2. 即使异常消息为 OkHttp 取消文案 "Canceled"，也严禁降级切换外网
+        val seenHostsCanceledMsg = mutableListOf<String>()
+        try {
+            interceptor.intercept(
+                FakeInterceptorChain(
+                    initialRequest = Request.Builder().url("http://localhost/api/promotions/active-summary").build(),
+                    client = client
+                ) { req ->
+                    seenHostsCanceledMsg.add(req.url.host)
+                    throw IOException("Canceled")
+                }
+            )
+            fail("Canceled 异常应原样抛出 IOException")
+        } catch (_: IOException) {
+            // 预期行为
+        }
+        assertEquals(listOf("192.168.7.52"), seenHostsCanceledMsg)
+        assertEquals("http://192.168.7.52:8080", securePrefs.serverUrl)
+    }
+
     private fun jsonResponse(request: Request, code: Int, jsonBody: String): Response {
         return Response.Builder()
             .request(request)
@@ -580,10 +754,11 @@ class NetworkAndLoginIsolationTest {
         private val client: OkHttpClient,
         private val onProceed: (Request) -> Response
     ) : Interceptor.Chain {
+        private val boundCall: Call = client.newCall(initialRequest)
         override fun request(): Request = initialRequest
         override fun proceed(request: Request): Response = onProceed(request)
         override fun connection(): Connection? = null
-        override fun call(): Call = client.newCall(initialRequest)
+        override fun call(): Call = boundCall
         override fun connectTimeoutMillis(): Int = 1500
         override fun withConnectTimeout(timeout: Int, unit: TimeUnit): Interceptor.Chain = this
         override fun readTimeoutMillis(): Int = 1500

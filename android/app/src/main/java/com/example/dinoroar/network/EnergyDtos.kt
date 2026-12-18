@@ -76,7 +76,12 @@ data class EnergyTransactionDto(
     val request_uuid: String? = null,
     val created_at: String,
     val month_group: String = "",
-    val asset_display: EnergyAssetDisplayDto
+    val asset_display: EnergyAssetDisplayDto,
+    val base_amount: Int? = null,
+    val boost_campaign_id: Int? = null,
+    val boost_multiplier: Double? = null,
+    val boost_campaign_name: String? = null,
+    val bonus_amount: Int = 0
 )
 
 @Serializable
@@ -86,6 +91,8 @@ data class EnergySummaryDto(
     val today_expense: Int = 0,
     val week_income: Int = 0,
     val week_expense: Int = 0,
+    val last_week_income: Int = 0,
+    val last_week_expense: Int = 0,
     val month_total_income: Int = 0,
     val month_total_expense: Int = 0,
     val month_net: Int = 0,

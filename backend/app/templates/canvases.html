@@ -3,61 +3,84 @@
 {% block title %}小恐龙 DinoRoar - 画布商城{% endblock %}
 
 {% block head %}
-<link rel="stylesheet" href="/static/css/mall_common.css?v=20261203">
-<link rel="stylesheet" href="/static/css/lightbox.css?v=20261203">
-<link rel="stylesheet" href="/static/css/canvases.css?v=20261203">
+<link rel="stylesheet" href="/static/css/mall_common.css?v=20261216">
+<link rel="stylesheet" href="/static/css/lightbox.css?v=20261216">
+<link rel="stylesheet" href="/static/css/canvases.css?v=20261216">
 {% endblock %}
 
 {% block content %}
-<div class="canvases-layout">
-    <!-- 1. 左侧系列分类侧边栏 -->
-    <div class="series-sidebar">
-        <div class="sidebar-title">
-            <span>📂</span> 画布系列
-        </div>
-        <div class="series-nav-list" id="seriesNavList">
-            <!-- JS 动态灌入系列列表 -->
+<!-- 第 1 层：主题合集 4:3 封面墙（自动隐藏 0 画布合集） -->
+<div id="collectionWallView" class="collection-wall-shell">
+    <div id="wallPromoBannerContainer" style="display: none; margin-bottom: 16px; padding: 12px 18px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(167, 139, 250, 0.08)); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 14px; font-size: 0.9rem; color: #6d28d9; font-weight: 700; align-items: center; gap: 8px; box-shadow: 0 4px 15px rgba(139, 92, 246, 0.08);">
+        <span style="font-size: 1.2rem;">🎉</span> <span id="wallPromoBannerText">节日特惠活动进行中</span>
+    </div>
+
+    <div class="panel-header">
+        <h2 class="panel-title"><span>🖼️</span> 画布主题合集</h2>
+        <div class="collection-wall-controls">
+            <input type="text" id="collectionSearchInput" class="collection-search-input" placeholder="🔍 搜索主题合集..." />
+            <label id="wallOnlyUnownedLabel" class="capsule-switch-label" for="wallOnlyUnownedCheckbox">
+                <span class="switch-text">未拥有</span>
+                <span class="capsule-switch">
+                    <input type="checkbox" id="wallOnlyUnownedCheckbox">
+                    <span class="switch-slider"></span>
+                </span>
+            </label>
+            <div class="panel-stats" id="wallPanelStats">已收集 0 款 / 全馆共 0 款</div>
         </div>
     </div>
 
-    <!-- 2. 右侧画布主面板 -->
-    <div class="canvas-main-panel">
-        <!-- 节日活动横幅 -->
-        <div id="promoBannerContainer" style="display: none; margin-bottom: 16px; padding: 12px 18px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(167, 139, 250, 0.08)); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 14px; font-size: 0.9rem; color: #6d28d9; font-weight: 700; align-items: center; gap: 8px; box-shadow: 0 4px 15px rgba(139, 92, 246, 0.08);">
-            <span style="font-size: 1.2rem;">🎉</span> <span id="promoBannerText">节日特惠活动进行中</span>
+    <div class="collection-wall-grid" id="collectionWallGrid"></div>
+</div>
+
+<!-- 第 2 层：画布专场 -->
+<div id="collectionDetailView" style="display: none;">
+    <div class="collection-switch-bar">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <button type="button" id="backToWallBtn" class="collection-back-btn">← 返回合集</button>
+            <select id="collectionSwitcherSelect" class="collection-switcher-select" title="切换主题合集"></select>
+        </div>
+        <div style="font-size: 0.82rem; color: var(--text-muted); font-weight: 700;">
+            一次解锁整套全宽高比画布，手账日记随心换装
+        </div>
+    </div>
+
+    <div id="mallDetailLayout" class="canvases-layout">
+        <div class="series-sidebar">
+            <div class="sidebar-title"><span>📂</span> 画布系列</div>
+            <div class="series-nav-list" id="seriesNavList"></div>
         </div>
 
-        <div class="panel-header">
-            <h2 class="panel-title" id="panelTitle">
-                <span>🖼️</span> 画布商城
-            </h2>
-            <div style="display: flex; align-items: center; gap: 15px;">
-                <label id="onlyUnownedToggleLabel" class="capsule-switch-label" for="onlyUnownedCheckbox">
-                    <span class="switch-text">未拥有</span>
-                    <span class="capsule-switch">
-                        <input type="checkbox" id="onlyUnownedCheckbox">
-                        <span class="switch-slider"></span>
-                    </span>
-                </label>
-                <div class="panel-stats" id="panelStats">
-                    已收集 0 款 / 全馆共 0 款
+        <div class="canvas-main-panel">
+            <div id="promoBannerContainer" style="display: none; margin-bottom: 16px; padding: 12px 18px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(167, 139, 250, 0.08)); border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 14px; font-size: 0.9rem; color: #6d28d9; font-weight: 700; align-items: center; gap: 8px; box-shadow: 0 4px 15px rgba(139, 92, 246, 0.08);">
+                <span style="font-size: 1.2rem;">🎉</span> <span id="promoBannerText">节日特惠活动进行中</span>
+            </div>
+
+            <div class="panel-header">
+                <h2 class="panel-title" id="panelTitle"><span>🖼️</span> 画布商城</h2>
+                <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                    <label id="onlyUnownedToggleLabel" class="capsule-switch-label" for="onlyUnownedCheckbox">
+                        <span class="switch-text">未拥有</span>
+                        <span class="capsule-switch">
+                            <input type="checkbox" id="onlyUnownedCheckbox">
+                            <span class="switch-slider"></span>
+                        </span>
+                    </label>
+                    <div class="panel-stats" id="panelStats">已收集 0 款 / 全馆共 0 款</div>
                 </div>
             </div>
-        </div>
 
-        <!-- 画布网格区 -->
-        <div class="canvases-grid" id="canvasesGrid">
-            <!-- JS 动态灌入画布套 -->
-        </div>
+            <div class="canvases-grid" id="canvasesGrid"></div>
 
-        <div class="rules-card">
-            <strong style="color: var(--text-main); display: block; margin-bottom: 4px;">💡 提示：</strong>
-            一次购买将获得本套画布下的**所有宽高比图片**的永久所有权！购买后可在手账编辑器中选用，打造比例更丰富、精美的日记背景。
+            <div class="rules-card">
+                <strong style="color: var(--text-main); display: block; margin-bottom: 4px;">💡 提示：</strong>
+                一次购买将获得本套画布下的**所有宽高比图片**的永久所有权！购买后可在手账编辑器中选用，打造比例更丰富、精美的日记背景。
+            </div>
         </div>
     </div>
 </div>
 
-<!-- 3. 画布大图查看 Lightbox 弹出层 -->
+<!-- 画布大图查看 Lightbox 弹出层 -->
 <div id="lightboxOverlay" class="lightbox-overlay" style="display: none;">
     <div class="lightbox-toolbar">
         <span class="lightbox-title" id="lightboxTitle">画布预览</span>
@@ -76,6 +99,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/shared/lightbox.js?v=20261203"></script>
-<script src="/static/js/canvases.js?v=20261203"></script>
+<script src="/static/js/shared/lightbox.js?v=20261216"></script>
+<script src="/static/js/shared/collection_mall.js?v=20261216"></script>
+<script src="/static/js/canvases.js?v=20261216"></script>
 {% endblock %}

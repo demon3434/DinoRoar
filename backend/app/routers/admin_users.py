@@ -11,6 +11,7 @@ from ..auth import get_current_admin, get_password_hash
 
 from ..services.cleanup import perform_orphan_cleanup, cleanup_canvas_orphans, cleanup_running
 from ..services.stickers.storage import cleanup_sticker_orphans
+from ..services import canvases_service
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Management"])
 
@@ -48,12 +49,14 @@ async def create_user(
         raw_password = "123456"
         
     hashed = get_password_hash(raw_password)
+    initial_canvases = "3001" if canvases_service.is_builtin_canvas_3001_active(db) else ""
     new_user = User(
         username=payload.username.strip(),
         nickname=payload.nickname.strip() if payload.nickname else None,
         hashed_password=hashed,
         is_admin=False,
-        egg_energy=100
+        egg_energy=100,
+        canvas_inventory=initial_canvases,
     )
     db.add(new_user)
     db.commit()

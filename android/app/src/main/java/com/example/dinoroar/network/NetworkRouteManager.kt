@@ -8,32 +8,19 @@ import android.net.NetworkRequest
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.media.DiagnosticLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * DinoRoar 客户端网络自适应路由中枢：
- * 1. 基于 [NetworkSignature] 去重 `onCapabilitiesChanged` 中的 RSSI/带宽波动风暴；
- * 2. 拓扑未变时的自动探测冷却（15 秒）与 `onResume` 冷却（10 秒，手动触发豁免）；
- * 3. Wi-Fi/VPN 切入执行 300ms 智能防抖等待 DHCP 就绪，并给予内网 200ms 先发竞速窗口；
- * 4. 蜂窝网络仅对同指纹外网启用 0ms 快轨；选线稳定后通过 [routeReadyEvents] 广播就绪信号。
+ * 1. 基于 [NetworkSignature] 去重 RSSI/带宽抖动风暴；
+ * 2. 拓扑未变时的自动/前台恢复探测冷却节流（不可达态缩短为 4s 快速重试，手动触发豁免）；
+ * 3. Wi-Fi/VPN 切入 300ms 防抖等待 DHCP 就绪，内网 200ms 先发竞速窗口；
+ * 4. 蜂窝网络对同指纹外网启用 0ms 快轨；选线稳定后通过 [routeReadyEvents] 广播就绪信号。
  */
 @Singleton
 class NetworkRouteManager private constructor(
@@ -48,31 +35,20 @@ class NetworkRouteManager private constructor(
         @ApplicationContext context: Context,
         securePrefs: SecurePrefs,
         connectionManager: ConnectionManager
-    ) : this(
-        context = context,
-        securePrefs = securePrefs,
-        connectionManager = connectionManager,
-        clockMs = { System.currentTimeMillis() },
-        marker = Unit
-    )
+    ) : this(context, securePrefs, connectionManager, { System.currentTimeMillis() }, Unit)
 
     companion object {
         private const val TAG = "NetworkRouteManager"
         const val AUTO_PROBE_COOLDOWN_MS = 15_000L
         const val RESUME_PROBE_COOLDOWN_MS = 10_000L
+        const val UNREACHABLE_RETRY_COOLDOWN_MS = 4_000L
         const val INTRANET_HEAD_START_MS = 200L
 
         internal fun createForTest(
             securePrefs: SecurePrefs,
             connectionManager: ConnectionManager,
             clockMs: () -> Long = { System.currentTimeMillis() }
-        ): NetworkRouteManager = NetworkRouteManager(
-            context = null,
-            securePrefs = securePrefs,
-            connectionManager = connectionManager,
-            clockMs = clockMs,
-            marker = Unit
-        )
+        ): NetworkRouteManager = NetworkRouteManager(null, securePrefs, connectionManager, clockMs, Unit)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -81,20 +57,18 @@ class NetworkRouteManager private constructor(
     private var debounceJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    @Volatile
-    private var lastNetworkSignature: NetworkSignature? = null
-
-    @Volatile
-    private var lastProbeAtMs: Long = 0L
-
-    @Volatile
-    private var lastProbedEndpointsKey: String? = null
+    @Volatile private var lastNetworkSignature: NetworkSignature? = null
+    @Volatile private var lastProbeAtMs: Long = 0L
+    @Volatile private var lastProbedEndpointsKey: String? = null
 
     private val _isProbing = MutableStateFlow(false)
     val isProbing: StateFlow<Boolean> = _isProbing.asStateFlow()
 
     private val _probeMessage = MutableStateFlow<String?>(null)
     val probeMessage: StateFlow<String?> = _probeMessage.asStateFlow()
+
+    private val _isRouteReachable = MutableStateFlow<Boolean?>(null)
+    val isRouteReachable: StateFlow<Boolean?> = _isRouteReachable.asStateFlow()
 
     private val _routeReadyEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val routeReadyEvents: SharedFlow<String> = _routeReadyEvents.asSharedFlow()
@@ -108,22 +82,14 @@ class NetworkRouteManager private constructor(
             .build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
+            override fun onAvailable(network: Network) =
                 handleNetworkChange(cm, networkHint = network, reason = "onAvailable")
-            }
 
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                handleNetworkChange(
-                    cm = cm,
-                    networkHint = network,
-                    specificCaps = networkCapabilities,
-                    reason = "onCapabilitiesChanged"
-                )
-            }
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                handleNetworkChange(cm, networkHint = network, specificCaps = networkCapabilities, reason = "onCapabilitiesChanged")
 
-            override fun onLost(network: Network) {
+            override fun onLost(network: Network) =
                 handleNetworkChange(cm, reason = "onLost")
-            }
         }
 
         networkCallback = callback
@@ -148,17 +114,40 @@ class NetworkRouteManager private constructor(
         }
     }
 
-    /**
-     * 供单元测试与回调共用：对网络拓扑签名进行去重，仅在真正变化时驱动路由状态机。
-     */
+    /** 供单元测试与回调共用：对网络拓扑签名进行去重，仅在真正变化时驱动路由状态机。 */
     internal fun onSignatureObservedForTest(signature: NetworkSignature): Boolean {
         synchronized(signatureLock) {
             val changed = shouldProcessNetworkSignature(lastNetworkSignature, signature)
-            if (changed) {
-                lastNetworkSignature = signature
-            }
+            if (changed) lastNetworkSignature = signature
             return changed
         }
+    }
+
+    fun markRouteVerified(
+        activeUrl: String,
+        intranetUrl: String? = securePrefs.intranetUrl,
+        extranetUrl: String? = securePrefs.extranetUrl
+    ) {
+        val cleanActive = normalizeServerUrl(activeUrl)
+        val cleanIntra = normalizeServerUrl(intranetUrl)
+        val cleanExtra = normalizeServerUrl(extranetUrl)
+        lastProbedEndpointsKey = "$cleanIntra|$cleanExtra"
+        lastProbeAtMs = clockMs()
+        if (cleanActive.isBlank()) return
+        val isIntra = (cleanIntra.isNotBlank() && cleanActive == cleanIntra) || (cleanExtra.isBlank() && isPrivateNetwork(cleanActive))
+        _isRouteReachable.value = true
+        _probeMessage.value = "已连接: ${if (isIntra) "家庭局域网 (极速)" else "云端外网"}"
+        DiagnosticLogger.trace(TAG, "外部已校验线路就绪: $cleanActive (isIntra=$isIntra)")
+    }
+
+    /** 切服重置或主动断开连接时清空探线状态与冷却计时。 */
+    fun resetRouteCache() {
+        debounceJob?.cancel()
+        lastProbeAtMs = 0L
+        lastProbedEndpointsKey = null
+        synchronized(signatureLock) { lastNetworkSignature = null }
+        _isRouteReachable.value = null
+        _probeMessage.value = null
     }
 
     private fun handleNetworkChange(
@@ -169,15 +158,10 @@ class NetworkRouteManager private constructor(
     ) {
         val activeNetwork = cm.activeNetwork
         if (activeNetwork == null) {
-            val offlineSig = NetworkSignature(
-                networkHandle = 0L,
-                transport = NetworkTransportKind.NONE,
-                isVpn = false,
-                isValidated = false,
-                hasInternet = false
-            )
+            val offlineSig = NetworkSignature(0L, NetworkTransportKind.NONE, isVpn = false, isValidated = false, hasInternet = false)
             if (onSignatureObservedForTest(offlineSig)) {
                 debounceJob?.cancel()
+                _isRouteReachable.value = false
                 _probeMessage.value = "物理网络已断开"
                 DiagnosticLogger.trace(TAG, "网络拓扑变更[$reason]: 物理网络断开 -> 离线态")
             }
@@ -185,24 +169,14 @@ class NetworkRouteManager private constructor(
         }
 
         val targetNetwork = if (networkHint != null && networkHint == activeNetwork) networkHint else activeNetwork
-        val caps = if (networkHint == activeNetwork && specificCaps != null) {
-            specificCaps
-        } else {
-            cm.getNetworkCapabilities(targetNetwork)
-        }
-
+        val caps = if (networkHint == activeNetwork && specificCaps != null) specificCaps else cm.getNetworkCapabilities(targetNetwork)
         val currentSig = extractNetworkSignature(targetNetwork, caps)
         val wasOffline = lastNetworkSignature?.hasInternet != true
-        if (!onSignatureObservedForTest(currentSig)) {
-            return
-        }
+        if (!onSignatureObservedForTest(currentSig)) return
 
-        DiagnosticLogger.trace(
-            TAG,
-            "网络拓扑变更[$reason]: transport=${currentSig.transport} vpn=${currentSig.isVpn} validated=${currentSig.isValidated}"
-        )
-
+        DiagnosticLogger.trace(TAG, "网络拓扑变更[$reason]: transport=${currentSig.transport} vpn=${currentSig.isVpn} validated=${currentSig.isValidated}")
         if (!currentSig.hasInternet) {
+            _isRouteReachable.value = false
             _probeMessage.value = "无可用互联网连接"
             return
         }
@@ -211,19 +185,17 @@ class NetworkRouteManager private constructor(
         val extranetUrl = normalizeServerUrl(securePrefs.extranetUrl)
         val activeServerId = securePrefs.activeServerId?.trim()?.takeIf { it.isNotEmpty() }
 
-        if (currentSig.transport == NetworkTransportKind.CELLULAR &&
-            !currentSig.isVpn &&
-            isPrivateNetwork(intranetUrl)
-        ) {
+        if (currentSig.transport == NetworkTransportKind.CELLULAR && !currentSig.isVpn && isPrivateNetwork(intranetUrl)) {
             debounceJob?.cancel()
-            if (extranetUrl.isNotBlank()) {
-                if (activeServerId == null || connectionManager.isEndpointVerifiedForServer(extranetUrl, activeServerId)) {
-                    applyRoute(extranetUrl, "云端外网 (蜂窝快轨)", emitWhenUnchanged = wasOffline)
-                } else {
-                    debounceJob = scope.launch {
-                        probeAndSwitchExtranetOnly(extranetUrl, activeServerId, emitWhenUnchanged = wasOffline)
-                    }
-                }
+            if (extranetUrl.isBlank()) {
+                _isRouteReachable.value = false
+                _probeMessage.value = "蜂窝网络无法访问内网地址，请配置外网地址"
+            } else if (activeServerId == null || connectionManager.isEndpointVerifiedForServer(extranetUrl, activeServerId)) {
+                lastProbedEndpointsKey = "$intranetUrl|$extranetUrl"
+                lastProbeAtMs = clockMs()
+                applyRoute(extranetUrl, "云端外网 (蜂窝快轨)", emitWhenUnchanged = wasOffline)
+            } else {
+                debounceJob = scope.launch { probeAndSwitchExtranetOnly(extranetUrl, activeServerId, emitWhenUnchanged = wasOffline) }
             }
             return
         }
@@ -231,14 +203,7 @@ class NetworkRouteManager private constructor(
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(300)
-            raceAndSwitchRoutesInternal(
-                intranetUrl = intranetUrl,
-                extranetUrl = extranetUrl,
-                isManualTrigger = false,
-                bypassCooldown = true,
-                cooldownMs = AUTO_PROBE_COOLDOWN_MS,
-                emitWhenUnchanged = wasOffline
-            )
+            raceAndSwitchRoutesInternal(intranetUrl, extranetUrl, isManualTrigger = false, bypassCooldown = true, cooldownMs = AUTO_PROBE_COOLDOWN_MS, emitWhenUnchanged = wasOffline)
         }
     }
 
@@ -255,17 +220,16 @@ class NetworkRouteManager private constructor(
             _probeMessage.value = "正在校验云端外网通道..."
             try {
                 val hasActiveSession = !securePrefs.token.isNullOrBlank() || securePrefs.hasCachedSessionAnchor()
-                val probe = connectionManager.probeHealth(cleanExtra, 1500L)
+                val probe = connectionManager.probeHealth(cleanExtra, ConnectionManager.EXTRANET_PROBE_TIMEOUT_MS)
+                lastProbeAtMs = clockMs()
                 if (isProbeAcceptableForActiveSession(probe, activeServerId, hasActiveSession)) {
-                    lastProbeAtMs = clockMs()
                     applyRoute(cleanExtra, "云端外网 (蜂窝通道)", emitWhenUnchanged = emitWhenUnchanged)
                     true
                 } else {
-                    _probeMessage.value = if (probe.isReachable && activeServerId != null) {
-                        "安全拦截：外网通道服务器指纹与当前会话不匹配"
-                    } else {
-                        "云端外网不可达"
-                    }
+                    val blockedMismatch = probe.isReachable && activeServerId != null
+                    _isRouteReachable.value = false
+                    _probeMessage.value = if (blockedMismatch) "安全拦截：外网通道服务器指纹与当前会话不匹配" else formatProbeFailureReason("外网", probe)
+                    DiagnosticLogger.log(TAG, "W", "蜂窝外网探测失败 url=$cleanExtra ok=${probe.isReachable} code=${probe.httpCode} err=${probe.errorMessage}", alwaysRecord = true)
                     false
                 }
             } finally {
@@ -274,33 +238,44 @@ class NetworkRouteManager private constructor(
         }
     }
 
-    /**
-     * 前台恢复专用选线入口，受 [RESUME_PROBE_COOLDOWN_MS]（10 秒）冷却节流保护。
-     */
+    /** 前台恢复专用选线入口，受 [RESUME_PROBE_COOLDOWN_MS] 冷却节流，且等待初始 300ms 防抖结束。 */
     suspend fun raceAndSwitchRoutesOnResume(
         intranetUrl: String = normalizeServerUrl(securePrefs.intranetUrl),
         extranetUrl: String = normalizeServerUrl(securePrefs.extranetUrl)
-    ): String? = raceAndSwitchRoutesInternal(
-        intranetUrl = intranetUrl,
-        extranetUrl = extranetUrl,
-        isManualTrigger = false,
-        bypassCooldown = false,
-        cooldownMs = RESUME_PROBE_COOLDOWN_MS,
-        emitWhenUnchanged = false
-    )
+    ): String? {
+        val initialDebounce = debounceJob
+        if (lastProbeAtMs == 0L && initialDebounce?.isActive == true) initialDebounce.join()
+        return raceAndSwitchRoutesInternal(intranetUrl, extranetUrl, isManualTrigger = false, bypassCooldown = false, cooldownMs = RESUME_PROBE_COOLDOWN_MS, emitWhenUnchanged = false)
+    }
 
     suspend fun raceAndSwitchRoutes(
         intranetUrl: String = normalizeServerUrl(securePrefs.intranetUrl),
         extranetUrl: String = normalizeServerUrl(securePrefs.extranetUrl),
         isManualTrigger: Boolean = false
-    ): String? = raceAndSwitchRoutesInternal(
-        intranetUrl = intranetUrl,
-        extranetUrl = extranetUrl,
-        isManualTrigger = isManualTrigger,
-        bypassCooldown = isManualTrigger,
-        cooldownMs = AUTO_PROBE_COOLDOWN_MS,
-        emitWhenUnchanged = false
-    )
+    ): String? = raceAndSwitchRoutesInternal(intranetUrl, extranetUrl, isManualTrigger, isManualTrigger, AUTO_PROBE_COOLDOWN_MS, false)
+
+    /** 同步前置线路确认：手动触发绕过冷却实测；纯蜂窝自动同步直连已验证外网，避免私有内网超时拖慢。 */
+    suspend fun ensureRouteForSync(isManual: Boolean): String? {
+        val intra = normalizeServerUrl(securePrefs.intranetUrl)
+        val extra = normalizeServerUrl(securePrefs.extranetUrl)
+        val fallback = normalizeServerUrl(securePrefs.serverUrl)
+        if (intra.isBlank() && extra.isBlank() && fallback.isNotBlank()) {
+            return raceAndSwitchRoutesInternal(fallback, "", isManual, isManual, AUTO_PROBE_COOLDOWN_MS, false)
+        }
+        val sig = lastNetworkSignature
+        val isPureCellular = !isManual && sig?.transport == NetworkTransportKind.CELLULAR &&
+            !sig.isVpn && sig.hasInternet && isPrivateNetwork(intra) && extra.isNotBlank()
+        if (isPureCellular) {
+            val activeServerId = securePrefs.activeServerId?.trim()?.takeIf { it.isNotEmpty() }
+            if (_isRouteReachable.value == true && normalizeServerUrl(securePrefs.serverUrl) == extra &&
+                (activeServerId == null || connectionManager.isEndpointVerifiedForServer(extra, activeServerId))
+            ) {
+                return extra
+            }
+            return if (probeAndSwitchExtranetOnly(extra, activeServerId, emitWhenUnchanged = false)) extra else null
+        }
+        return raceAndSwitchRoutes(isManualTrigger = isManual)
+    }
 
     private suspend fun raceAndSwitchRoutesInternal(
         intranetUrl: String,
@@ -316,15 +291,22 @@ class NetworkRouteManager private constructor(
 
         switchMutex.withLock {
             if (cleanIntra.isBlank() && cleanExtra.isBlank()) {
+                _isRouteReachable.value = false
                 _probeMessage.value = "未配置服务器地址"
                 return@withContext null
             }
 
             val endpointsChanged = lastProbedEndpointsKey != null && lastProbedEndpointsKey != endpointsKey
+            val effectiveCooldownMs = if (_isRouteReachable.value == false) {
+                minOf(cooldownMs, UNREACHABLE_RETRY_COOLDOWN_MS)
+            } else {
+                cooldownMs
+            }
             val nowMs = clockMs()
-            if (!shouldAllowRouteProbe(nowMs, lastProbeAtMs, cooldownMs, bypassCooldown || endpointsChanged)) {
-                DiagnosticLogger.trace(TAG, "命中探测冷却窗口(${cooldownMs}ms)，复用当前线路=${securePrefs.serverUrl}")
-                return@withContext securePrefs.serverUrl
+            if (!shouldAllowRouteProbe(nowMs, lastProbeAtMs, effectiveCooldownMs, bypassCooldown || endpointsChanged)) {
+                val reachable = _isRouteReachable.value != false
+                DiagnosticLogger.trace(TAG, "命中探测冷却(${effectiveCooldownMs}ms)，reachable=$reachable 当前线路=${securePrefs.serverUrl}")
+                return@withContext if (reachable) securePrefs.serverUrl else null
             }
 
             _isProbing.value = true
@@ -337,15 +319,12 @@ class NetworkRouteManager private constructor(
                 lastProbedEndpointsKey = endpointsKey
 
                 val selected = when {
-                    cleanIntra.isNotBlank() && cleanExtra.isBlank() -> {
-                        probeSingleEndpoint(cleanIntra, "家庭局域网", 1200L, activeServerId, hasActiveSession, emitWhenUnchanged)
-                    }
-                    cleanIntra.isBlank() && cleanExtra.isNotBlank() -> {
-                        probeSingleEndpoint(cleanExtra, "云端外网", 1500L, activeServerId, hasActiveSession, emitWhenUnchanged)
-                    }
-                    else -> {
+                    cleanIntra.isNotBlank() && cleanExtra.isBlank() ->
+                        probeSingleEndpoint(cleanIntra, "内网", "家庭局域网", ConnectionManager.INTRANET_PROBE_TIMEOUT_MS, activeServerId, hasActiveSession, emitWhenUnchanged)
+                    cleanIntra.isBlank() && cleanExtra.isNotBlank() ->
+                        probeSingleEndpoint(cleanExtra, "外网", "云端外网", ConnectionManager.EXTRANET_PROBE_TIMEOUT_MS, activeServerId, hasActiveSession, emitWhenUnchanged)
+                    else ->
                         raceDualEndpoints(cleanIntra, cleanExtra, activeServerId, hasActiveSession, emitWhenUnchanged)
-                    }
                 }
                 lastProbeAtMs = clockMs()
                 selected
@@ -357,6 +336,7 @@ class NetworkRouteManager private constructor(
 
     private suspend fun probeSingleEndpoint(
         url: String,
+        prefix: String,
         label: String,
         timeoutMs: Long,
         activeServerId: String?,
@@ -368,11 +348,10 @@ class NetworkRouteManager private constructor(
             applyRoute(url, label, emitWhenUnchanged = emitWhenUnchanged)
             return url
         }
-        _probeMessage.value = if (probe.isReachable && activeServerId != null) {
-            "安全拦截：候选线路服务器指纹与当前会话不匹配"
-        } else {
-            "${label}不可达"
-        }
+        val mismatch = probe.isReachable && activeServerId != null
+        _isRouteReachable.value = false
+        _probeMessage.value = if (mismatch) "安全拦截：候选线路服务器指纹与当前会话不匹配" else formatProbeFailureReason(prefix, probe)
+        DiagnosticLogger.log(TAG, "W", "单轨探测不可达 url=$url ok=${probe.isReachable} code=${probe.httpCode} err=${probe.errorMessage}", alwaysRecord = true)
         return null
     }
 
@@ -384,43 +363,36 @@ class NetworkRouteManager private constructor(
         emitWhenUnchanged: Boolean
     ): String? {
         var rejectedByMismatch = false
-        var blockedMismatchIntranet = false
+        var fallbackReason = "内网不可达"
+        var lastIntraProbe: HealthProbeResult? = null
+        var lastExtraProbe: HealthProbeResult? = null
 
         val bestUrl = coroutineScope {
-            val intraDeferred = async { connectionManager.probeHealth(cleanIntra, 1200L) }
+            val intraDeferred = async { connectionManager.probeHealth(cleanIntra, 2000L) }
             // 内网先发 200ms 窗口，避免在家连 Wi-Fi 时同步拉起无意义的外网探测 Socket
-            val extraDeferred = async {
-                delay(INTRANET_HEAD_START_MS)
-                connectionManager.probeHealth(cleanExtra, 1500L)
-            }
+            val extraDeferred = async { delay(INTRANET_HEAD_START_MS); connectionManager.probeHealth(cleanExtra, ConnectionManager.EXTRANET_PROBE_TIMEOUT_MS) }
 
             val intraProbe = intraDeferred.await()
-            val intraAccepted = isProbeAcceptableForActiveSession(intraProbe, activeServerId, hasActiveSession)
-            if (intraAccepted) {
+            lastIntraProbe = intraProbe
+            if (isProbeAcceptableForActiveSession(intraProbe, activeServerId, hasActiveSession)) {
                 extraDeferred.cancel()
                 cleanIntra
             } else {
-                if (intraProbe.isReachable && activeServerId != null) {
-                    blockedMismatchIntranet = true
+                val intraMismatch = intraProbe.isReachable && activeServerId != null
+                if (intraMismatch) {
                     rejectedByMismatch = true
-                    DiagnosticLogger.log(
-                        TAG, "W",
-                        "拦截局域网异服 IP 碰撞: expected=$activeServerId actual=${intraProbe.normalizedServerId}",
-                        alwaysRecord = true
-                    )
+                    DiagnosticLogger.log(TAG, "W", "拦截局域网异服 IP 碰撞: expected=$activeServerId actual=${intraProbe.normalizedServerId}", alwaysRecord = true)
                 }
+                fallbackReason = formatIntranetFallbackSummary(intraProbe, intraMismatch)
+                DiagnosticLogger.trace(TAG, "内网探测未命中 url=$cleanIntra ok=${intraProbe.isReachable} code=${intraProbe.httpCode} err=${intraProbe.errorMessage}")
                 val extraProbe = extraDeferred.await()
-                val extraAccepted = isProbeAcceptableForActiveSession(extraProbe, activeServerId, hasActiveSession)
-                if (extraAccepted) {
+                lastExtraProbe = extraProbe
+                if (isProbeAcceptableForActiveSession(extraProbe, activeServerId, hasActiveSession)) {
                     cleanExtra
                 } else {
                     if (extraProbe.isReachable && activeServerId != null) {
                         rejectedByMismatch = true
-                        DiagnosticLogger.log(
-                            TAG, "W",
-                            "拦截异服外网候选: expected=$activeServerId actual=${extraProbe.normalizedServerId}",
-                            alwaysRecord = true
-                        )
+                        DiagnosticLogger.log(TAG, "W", "拦截异服外网候选: expected=$activeServerId actual=${extraProbe.normalizedServerId}", alwaysRecord = true)
                     }
                     null
                 }
@@ -428,20 +400,13 @@ class NetworkRouteManager private constructor(
         }
 
         return if (bestUrl != null) {
-            val channelDesc = when {
-                bestUrl == cleanIntra -> "家庭局域网 (极速)"
-                blockedMismatchIntranet -> "云端外网 (已拦截异服内网)"
-                else -> "云端外网"
-            }
+            val channelDesc = if (bestUrl == cleanIntra) "家庭局域网 (极速)" else "云端外网 ($fallbackReason)"
             applyRoute(bestUrl, channelDesc, emitWhenUnchanged = emitWhenUnchanged)
             bestUrl
         } else {
-            _probeMessage.value = if (rejectedByMismatch) {
-                "安全拦截：候选线路服务器指纹与当前会话不匹配"
-            } else {
-                "内外网线路均不可达"
-            }
-            DiagnosticLogger.log(TAG, "W", "双轨探测均不可用 mismatch=$rejectedByMismatch", alwaysRecord = true)
+            _isRouteReachable.value = false
+            _probeMessage.value = if (rejectedByMismatch) "安全拦截：候选线路服务器指纹与当前会话不匹配" else formatDualUnreachableSummary(lastIntraProbe, lastExtraProbe)
+            DiagnosticLogger.log(TAG, "W", "双轨探测均不可达 mismatch=$rejectedByMismatch intra=($cleanIntra ok=${lastIntraProbe?.isReachable} code=${lastIntraProbe?.httpCode} err=${lastIntraProbe?.errorMessage}) extra=($cleanExtra ok=${lastExtraProbe?.isReachable} code=${lastExtraProbe?.httpCode} err=${lastExtraProbe?.errorMessage})", alwaysRecord = true)
             null
         }
     }
@@ -456,24 +421,21 @@ class NetworkRouteManager private constructor(
         if (activeServerId != null) return observedId == activeServerId
         if (hasActiveSession && observedId != null) {
             securePrefs.activeServerId = observedId
-            if (securePrefs.cachedAnchorServerId.isNullOrBlank()) {
-                securePrefs.cachedAnchorServerId = observedId
-            }
+            if (securePrefs.cachedAnchorServerId.isNullOrBlank()) securePrefs.cachedAnchorServerId = observedId
         }
         return true
     }
 
-    suspend fun checkHealth(url: String, timeoutMs: Long = 1200L): Boolean =
+    suspend fun checkHealth(url: String, timeoutMs: Long = ConnectionManager.INTRANET_PROBE_TIMEOUT_MS): Boolean =
         connectionManager.probeHealth(url, timeoutMs).isReachable
 
     private fun applyRoute(cleanUrl: String, channelDesc: String, emitWhenUnchanged: Boolean = false) {
         val current = normalizeServerUrl(securePrefs.serverUrl)
         val target = normalizeServerUrl(cleanUrl)
+        _isRouteReachable.value = true
         _probeMessage.value = "已连接: $channelDesc"
         if (current == target) {
-            if (emitWhenUnchanged && target.isNotBlank()) {
-                _routeReadyEvents.tryEmit(target)
-            }
+            if (emitWhenUnchanged && target.isNotBlank()) _routeReadyEvents.tryEmit(target)
             return
         }
         securePrefs.serverUrl = target

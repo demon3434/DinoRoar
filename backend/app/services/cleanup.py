@@ -7,7 +7,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 from sqlalchemy.orm import Session
-from ..models import Attachment, CanvasInstance
+from ..models import Attachment, CanvasInstance, AssetCollection
 from ..config import settings
 
 logger = logging.getLogger("DinoRoar.cleanup")
@@ -73,20 +73,21 @@ def purge_untracked_files(scan_dir: str, valid_paths: set, log_label: str = "fil
 
 def perform_orphan_cleanup(db: Session) -> dict:
     """
-    清理未在数据库中注册的附件孤儿文件，以及超过 24 小时仍未关联日记的失效上传记录
+    清理未在数据库中注册的附件孤儿文件，超过 24 小时仍未关联日记的失效上传记录，
+    以及上传目录中的废弃主题合集封面文件
     """
+    deleted_files = []
+    freed_bytes = 0
     attachments_dir = os.path.join(settings.upload_dir, "attachments")
-    if not os.path.exists(attachments_dir):
-        return {"deleted_files": [], "freed_bytes": 0}
-
-    db_file_paths = {os.path.realpath(att.file_path) for att in db.query(Attachment).all() if att.file_path}
-    canvas_paths = {
-        p for (url,) in db.query(CanvasInstance.image_url).all()
-        if (p := resolve_static_url_to_path(url)) is not None
-    }
-    res = purge_untracked_files(attachments_dir, db_file_paths | canvas_paths, log_label="attachment")
-    deleted_files = res["deleted_files"]
-    freed_bytes = res["freed_bytes"]
+    if os.path.exists(attachments_dir):
+        db_file_paths = {os.path.realpath(att.file_path) for att in db.query(Attachment).all() if att.file_path}
+        canvas_paths = {
+            p for (url,) in db.query(CanvasInstance.image_url).all()
+            if (p := resolve_static_url_to_path(url)) is not None
+        }
+        res = purge_untracked_files(attachments_dir, db_file_paths | canvas_paths, log_label="attachment")
+        deleted_files.extend(res["deleted_files"])
+        freed_bytes += res["freed_bytes"]
 
     stale_threshold = datetime.utcnow() - timedelta(hours=24)
     stale_attachments = db.query(Attachment).filter(
@@ -124,7 +125,24 @@ def perform_orphan_cleanup(db: Session) -> dict:
     if stale_attachments:
         db.commit()
 
+    col_res = cleanup_collection_orphans(db)
+    deleted_files.extend([f"collections/{f}" for f in col_res["deleted_files"]])
+    freed_bytes += col_res["freed_bytes"]
+
     return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
+
+def cleanup_collection_orphans(db: Session) -> dict:
+    """清理未被有效主题合集引用的合集封面孤立文件（uploads/collections/）"""
+    collections_dir = os.path.join(settings.upload_dir, "collections")
+    valid_paths = {
+        p
+        for (url,) in db.query(AssetCollection.cover_image_url)
+        .filter(AssetCollection.is_deleted == False)
+        .all()
+        if (p := resolve_static_url_to_path(url)) is not None
+    }
+    return purge_untracked_files(collections_dir, valid_paths, log_label="collection_cover")
 
 
 def cleanup_canvas_orphans(db: Session) -> dict:

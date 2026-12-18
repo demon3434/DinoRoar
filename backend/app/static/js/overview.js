@@ -19,9 +19,66 @@ async function initOverviewPage() {
         await fetchSharedDinoConfig();
         await fetchPersons();
         await updateOverview();
+        loadDashboardBoostBanner();
         loadDashboardPromoBanner();
     } catch (e) {
         console.error('Failed to initialize overview page', e);
+    }
+}
+
+function formatBoostMultiplier(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return String(val || '1');
+    return String(Number(n.toFixed(2)));
+}
+
+async function loadDashboardBoostBanner() {
+    try {
+        const authToken = typeof token !== 'undefined' ? token : (localStorage.getItem('token') || '');
+        if (!authToken) return;
+        const res = await fetch('/api/energy-boosts/active-summary', {
+            headers: { 'Authorization': 'Bearer ' + authToken }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const bannerEl = document.getElementById('dashboardBoostBanner');
+        const titleEl = document.getElementById('dashboardBoostTitle');
+        const descEl = document.getElementById('dashboardBoostDesc');
+        const previewEl = document.getElementById('dashboardBoostPreview');
+        if (!bannerEl) return;
+
+        const c = data && data.has_active ? data.primary_campaign : null;
+        if (!c) {
+            bannerEl.style.display = 'none';
+            return;
+        }
+        const mulText = formatBoostMultiplier(c.multiplier);
+        if (titleEl) {
+            titleEl.textContent = `⚡ 蛋能量翻倍中 · ${mulText}× ${c.name || ''}`;
+        }
+
+        const parts = [];
+        parts.push(c.reward_scope === 'DIARY_MEDIA_ONLY' ? '仅图文/音视频日记翻倍' : '写新日记全部翻倍');
+        if (c.min_content_length > 0) parts.push(`正文至少 ${c.min_content_length} 字`);
+        if (c.daily_limit_per_user > 0) {
+            const rem = c.remaining_count_today !== null && c.remaining_count_today !== undefined
+                ? c.remaining_count_today
+                : Math.max(0, c.daily_limit_per_user - (c.used_count_today || 0));
+            parts.push(`今日剩余 ${rem}/${c.daily_limit_per_user} 次`);
+        } else {
+            parts.push('今日不限次数');
+        }
+        if (c.description) parts.push(c.description);
+        if (descEl) descEl.textContent = parts.join(' · ');
+
+        if (previewEl) {
+            const txtE = c.text_preview_energy !== undefined ? c.text_preview_energy : 10;
+            const mediaE = c.media_preview_energy !== undefined ? c.media_preview_energy : 30;
+            previewEl.textContent = `✍️ +${txtE} / 🖼️ +${mediaE} 🥚`;
+        }
+        bannerEl.style.display = 'flex';
+    } catch (e) {
+        console.error('加载蛋能量加倍横幅失败', e);
     }
 }
 

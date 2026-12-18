@@ -28,9 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.AttachmentEntity
-import com.example.dinoroar.data.local.DinoConfigEntity
-import com.example.dinoroar.data.local.LogEntity
-import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.sync.SyncManager
 import com.example.dinoroar.theme.LocalAppColors
@@ -46,15 +43,13 @@ fun DiaryListTab(
     stickerConfigMap: Map<String, String> = emptyMap(),
     serverBaseUrl: String = "",
     allPersons: List<PersonEntity>,
-    allCategories: List<PersonCategoryEntity>,
-    allDinoConfigs: List<DinoConfigEntity>,
-    availableMonths: List<String>,
     selectedFilterPersonUuids: Set<String>,
     selectedFilterMonths: Set<String>,
     selectedFilterMoods: Set<Int>,
-    sortedPersonsForFilter: List<PersonEntity>,
+    searchQuery: String,
+    onSearchQueryInput: (String) -> Unit,
+    onOpenFilterSheet: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onConfirmFilter: (Set<String>, Set<String>, Set<Int>) -> Unit,
     onClearFilter: () -> Unit,
     onRemovePersonFilter: (String) -> Unit,
     onRemoveMonthFilter: (String) -> Unit,
@@ -76,9 +71,6 @@ fun DiaryListTab(
     val textSecondary = appColors.textSecondary
     val cardBg = appColors.cardBg
 
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var showFilterBottomSheet by rememberSaveable { mutableStateOf(false) }
-
     // 防抖搜索
     LaunchedEffect(searchQuery) {
         delay(300)
@@ -92,7 +84,9 @@ fun DiaryListTab(
             state = listState,
             modifier = Modifier
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .fillMaxSize()
+                .imePadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -110,7 +104,7 @@ fun DiaryListTab(
                         val interactionSource = remember { MutableInteractionSource() }
                         BasicTextField(
                             value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            onValueChange = onSearchQueryInput,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
@@ -158,7 +152,7 @@ fun DiaryListTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         
                         IconButton(
-                            onClick = { showFilterBottomSheet = true },
+                            onClick = onOpenFilterSheet,
                             modifier = Modifier
                                 .size(46.dp)
                                 .background(
@@ -352,23 +346,6 @@ fun DiaryListTab(
             item {
                 Spacer(modifier = Modifier.height(80.dp))
             }
-        }
-
-        if (showFilterBottomSheet) {
-            FilterBottomSheet(
-                onDismissRequest = { showFilterBottomSheet = false },
-                availableMonths = availableMonths,
-                sortedPersonsForFilter = sortedPersonsForFilter,
-                allCategories = allCategories,
-                allDinoConfigs = allDinoConfigs,
-                initialSelectedPersonUuids = selectedFilterPersonUuids,
-                initialSelectedMonths = selectedFilterMonths,
-                initialSelectedMoods = selectedFilterMoods,
-                onConfirmFilter = { personUuids, months, moods ->
-                    onConfirmFilter(personUuids, months, moods)
-                    showFilterBottomSheet = false
-                }
-            )
         }
     }
 }

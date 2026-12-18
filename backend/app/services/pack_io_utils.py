@@ -24,17 +24,25 @@ def make_series_dir_name(series_id: int, series_name: str) -> str:
     return f"series_{series_id}_{safe_name}"
 
 
-def build_pack_info(series_info_list: list, pack_type: Optional[str] = None) -> dict:
+def build_pack_info(
+    series_info_list: list,
+    pack_type: Optional[str] = None,
+    collections: Optional[list] = None,
+    spec_version: Optional[str] = None,
+) -> dict:
     """
-    生成标准 pack_info.json 描述结构
+    生成标准 pack_info.json 描述结构（传入 collections 或指定 2.0 时自动升级为 2.0 规范）
     """
+    resolved_version = spec_version or ("2.0" if collections is not None else "1.0")
     info = {
-        "spec_version": "1.0",
+        "spec_version": resolved_version,
         "app": "DinoRoar",
         "exported_at": datetime.datetime.utcnow().isoformat() + "Z",
         "series_count": len(series_info_list),
         "series_list": series_info_list,
     }
+    if collections is not None:
+        info["collections"] = collections
     if pack_type:
         info["type"] = pack_type
     return info

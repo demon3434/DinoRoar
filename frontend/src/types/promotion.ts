@@ -1,10 +1,12 @@
 export interface PromotionTarget {
   id?: number
   promotion_id?: number
-  target_type: 'ALL' | 'CATEGORY' | 'SERIES' | 'SINGLE' | string
+  target_scope?: 'ALL' | 'ITEM_TYPE' | 'COLLECTION' | 'SERIES' | 'SHOP_ITEM' | string
+  target_type: 'ALL' | 'STICKER' | 'CANVAS_SET' | string
   target_id?: number | null
   target_name?: string
   discount_rate?: number
+  fixed_price?: number
   special_price?: number
 }
 

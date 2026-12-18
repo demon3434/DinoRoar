@@ -2,6 +2,7 @@ package com.example.dinoroar.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.dinoroar.data.local.AssetCollectionDao
 import com.example.dinoroar.data.local.AttachmentDao
 import com.example.dinoroar.data.local.DinoDatabase
 import com.example.dinoroar.data.local.LogDao
@@ -47,7 +48,9 @@ object DatabaseModule {
             DinoDatabase.MIGRATION_13_14,
             DinoDatabase.MIGRATION_14_15,
             DinoDatabase.MIGRATION_15_16,
-            DinoDatabase.MIGRATION_16_17
+            DinoDatabase.MIGRATION_16_17,
+            DinoDatabase.MIGRATION_17_18,
+            DinoDatabase.MIGRATION_18_19
         )
 
         .addCallback(object : androidx.room.RoomDatabase.Callback() {
@@ -106,6 +109,12 @@ object DatabaseModule {
     @Singleton
     fun provideDinoConfigDao(database: DinoDatabase): DinoConfigDao {
         return database.dinoConfigDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAssetCollectionDao(database: DinoDatabase): AssetCollectionDao {
+        return database.assetCollectionDao()
     }
 
     @Provides

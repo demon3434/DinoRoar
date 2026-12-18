@@ -2,6 +2,7 @@ package com.example.dinoroar.di
 
 import com.example.dinoroar.network.AuthInterceptor
 import com.example.dinoroar.network.DinoApiService
+import com.example.dinoroar.network.LanBypassProxySelector
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.Module
 import dagger.Provides
@@ -40,6 +41,7 @@ object NetworkModule {
         loggingInterceptor: HttpLoggingInterceptor
     ): OkHttpClient {
         return OkHttpClient.Builder()
+            .proxySelector(LanBypassProxySelector)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

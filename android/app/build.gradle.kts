@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.dinoroar"
         minSdk = 24
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.2.8"
+        versionCode = 32
+        versionName = "1.4.1"
     }
 
     splits {

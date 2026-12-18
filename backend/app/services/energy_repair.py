@@ -1,5 +1,6 @@
 import datetime
 import logging
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from .. import models
 
@@ -50,7 +51,10 @@ def repair_missing_media_reward_transactions(db: Session, dry_run: bool = False)
                     models.EggEnergyTransaction.user_id == user.id,
                     models.EggEnergyTransaction.target_type_id == 3,
                     models.EggEnergyTransaction.target_id == log.id,
-                    models.EggEnergyTransaction.change_amount == 30
+                    func.coalesce(
+                        models.EggEnergyTransaction.base_amount,
+                        models.EggEnergyTransaction.change_amount,
+                    ) >= 30,
                 ).first()
 
                 if not has_media_reward_tx and not has_single_30_tx:

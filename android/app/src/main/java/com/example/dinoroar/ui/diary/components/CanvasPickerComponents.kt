@@ -86,8 +86,31 @@ fun CanvasPickerBottomBar(
     }
 }
 
+/** 画布标准长宽比的展示与回退优先序。 */
+val CANVAS_RATIO_PRIORITY: List<String> = listOf("16:9", "4:3", "1:1", "2:1")
+
 /**
- * 画布选择器卡片：左侧展示预览缩略图与介绍，右侧提供 4 档长宽比切换按钮。
+ * 解析画布套件实际可用的长宽比列表：仅保留存在实例的比例，按标准优先序排列，非标准比例附后。
+ */
+fun resolveAvailableCanvasRatios(instances: List<CanvasInstanceEntity>): List<String> {
+    val present = instances.map { it.aspectRatio }.toSet()
+    val standard = CANVAS_RATIO_PRIORITY.filter { it in present }
+    val extra = instances.map { it.aspectRatio }.distinct().filter { it !in CANVAS_RATIO_PRIORITY }
+    return standard + extra
+}
+
+/**
+ * 解析有效比例：期望比例存在则直接采用，否则按 16:9 -> 4:3 -> 1:1 -> 2:1 -> 首个实例回退；无实例返回 16:9。
+ */
+fun resolveEffectiveCanvasRatio(instances: List<CanvasInstanceEntity>, preferredRatio: String?): String {
+    val available = resolveAvailableCanvasRatios(instances)
+    if (available.isEmpty()) return CANVAS_RATIO_PRIORITY.first()
+    if (preferredRatio != null && preferredRatio in available) return preferredRatio
+    return available.first()
+}
+
+/**
+ * 画布选择器卡片：左侧展示预览缩略图与介绍，右侧仅提供该套件实际存在的长宽比切换按钮。
  */
 @Composable
 fun CanvasSetFoodItemCard(
@@ -97,6 +120,7 @@ fun CanvasSetFoodItemCard(
     isSelected: Boolean,
     selectedRatio: String,
     serverBaseUrl: String,
+    isDiscontinued: Boolean = false,
     onSelect: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -106,8 +130,11 @@ fun CanvasSetFoodItemCard(
     val cardBg = appColors.cardBg
     val neonBlue = appColors.neonBlue
 
-    var previewRatio by remember(set.id, selectedRatio) {
-        mutableStateOf(if (isSelected) selectedRatio else instances.firstOrNull()?.aspectRatio ?: "16:9")
+    val availableRatios = remember(instances) { resolveAvailableCanvasRatios(instances) }
+    var previewRatio by remember(set.id, selectedRatio, availableRatios) {
+        mutableStateOf(
+            resolveEffectiveCanvasRatio(instances, if (isSelected) selectedRatio else null)
+        )
     }
     val activeInstance = instances.find { it.aspectRatio == previewRatio } ?: instances.firstOrNull()
     val displayUrl = activeInstance?.let {
@@ -127,7 +154,7 @@ fun CanvasSetFoodItemCard(
             .fillMaxWidth()
             .clickable {
                 if (isUnlocked) {
-                    onSelect(previewRatio)
+                    onSelect(resolveEffectiveCanvasRatio(instances, previewRatio))
                 } else {
                     Toast.makeText(context, "您尚未拥有该画布，请先前往画布商城兑换哦 🥚", Toast.LENGTH_SHORT).show()
                 }
@@ -185,6 +212,17 @@ fun CanvasSetFoodItemCard(
                             Text("🔒 未拥有", color = Color.White.copy(alpha = 0.85f), fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    if (isDiscontinued) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .background(Color(0xFFD97706), RoundedCornerShape(bottomEnd = 8.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text("已停售", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -207,7 +245,7 @@ fun CanvasSetFoodItemCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            val ratios = listOf("16:9", "4:3", "1:1", "2:1")
+            val ratios = availableRatios
             Column(
                 modifier = Modifier.width(54.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -215,7 +253,7 @@ fun CanvasSetFoodItemCard(
             ) {
                 ratios.forEach { ratio ->
                     val isRatioActive = previewRatio == ratio
-                    val hasInstance = instances.any { it.aspectRatio == ratio }
+                    val hasInstance = true
                     val chipBg = when {
                         isRatioActive -> if (isSelected) neonBlue else neonBlue.copy(alpha = 0.6f)
                         isUnlocked -> cardBg.copy(alpha = 0.5f)

@@ -3,12 +3,15 @@ package com.example.dinoroar.data.sync
 import android.content.SharedPreferences
 import com.example.dinoroar.data.local.CanvasInstanceEntity
 import com.example.dinoroar.data.local.DinoConfigEntity
+import com.example.dinoroar.data.local.LogCanvasEntity
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.local.PersonDao
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StickerEntity
 import com.example.dinoroar.data.local.StorageDirs
+import com.example.dinoroar.network.ActiveEnergyBoostSummaryResponse
+import com.example.dinoroar.network.AssetCollectionDto
 import com.example.dinoroar.network.AttachmentResponse
 import com.example.dinoroar.network.CanvasExchangeRequest
 import com.example.dinoroar.network.CanvasSeriesDto
@@ -34,6 +37,7 @@ import com.example.dinoroar.network.StickerConfigCache
 import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.network.StickerExchangeRequest
 import com.example.dinoroar.network.StickerInventorySyncDto
+import com.example.dinoroar.network.StickerRenderItemDto
 import com.example.dinoroar.network.StickerSeriesDto
 import com.example.dinoroar.network.SttStatusResponse
 import com.example.dinoroar.network.SttSyncModelsResponse
@@ -118,62 +122,28 @@ class SyncPipelineAndReactiveCacheTest {
     }
 
     @Test
-    fun diaryLogSyncerOverwritesExistingCanvasInstanceWhenUrlOrRatioChanges() {
-        // 1. 本地不存在时新建虚拟实例
-        val inserted = DiaryLogSyncer.resolveCanvasInstanceUpsert(
-            existing = null,
-            canvasInstanceId = 4001,
-            serverImageUrl = "/static/uploads/canvases/4001_new.png",
-            serverAspectRatio = "2:1",
-            createdAt = "2026-12-03T10:00:00Z"
+    fun logCanvasEntityPersistsDirectImageUrlAndStickerRenderItemConvertsCleanly() {
+        val logCanvas = LogCanvasEntity(
+            logUuid = "log-uuid-001",
+            canvasInstanceId = 4102,
+            canvasAspectRatio = "16:9",
+            canvasImageUrl = "/static/uploads/canvases/series_2/custom_canvas.jpg"
         )
-        assertNotNull(inserted)
-        assertEquals(4001, inserted?.id)
-        assertEquals("/static/uploads/canvases/4001_new.png", inserted?.imageUrl)
+        assertEquals(4102, logCanvas.canvasInstanceId)
+        assertEquals("/static/uploads/canvases/series_2/custom_canvas.jpg", logCanvas.canvasImageUrl)
 
-        // 2. 本地已有同 ID 但服务端路径更新（例如后台重传或同编号跨服刷新），必须返回覆写更新实体
-        val staleLocal = CanvasInstanceEntity(
-            id = 4001,
-            canvasSetId = 3001,
-            aspectRatio = "2:1",
-            imageUrl = "/static/uploads/canvases/4001_old.png",
-            width = 1440,
-            height = 720,
-            isActive = true,
-            isDeleted = false,
-            createdAt = "2026-12-01T10:00:00Z"
-        )
-        val updatedUrl = DiaryLogSyncer.resolveCanvasInstanceUpsert(
-            existing = staleLocal,
-            canvasInstanceId = 4001,
-            serverImageUrl = "/static/uploads/canvases/4001_v2.png",
-            serverAspectRatio = "2:1",
-            createdAt = "2026-12-03T10:00:00Z"
-        )
-        assertNotNull(updatedUrl)
-        assertEquals("/static/uploads/canvases/4001_v2.png", updatedUrl?.imageUrl)
-        assertEquals(3001, updatedUrl?.canvasSetId)
-
-        // 3. 本地已有同 ID 且比例变化同样更新
-        val updatedRatio = DiaryLogSyncer.resolveCanvasInstanceUpsert(
-            existing = staleLocal,
-            canvasInstanceId = 4001,
-            serverImageUrl = "/static/uploads/canvases/4001_old.png",
-            serverAspectRatio = "3:2",
-            createdAt = "2026-12-03T10:00:00Z"
-        )
-        assertNotNull(updatedRatio)
-        assertEquals("3:2", updatedRatio?.aspectRatio)
-
-        // 4. 路径与比例完全一致时跳过冗余写入
-        val unchanged = DiaryLogSyncer.resolveCanvasInstanceUpsert(
-            existing = staleLocal,
-            canvasInstanceId = 4001,
-            serverImageUrl = "/static/uploads/canvases/4001_old.png",
-            serverAspectRatio = "2:1",
-            createdAt = "2026-12-03T10:00:00Z"
-        )
-        assertNull(unchanged)
+        // 不依赖 canvasSetId=3001 伪造实例；全量渲染映射 DTO 直接转换为渲染用 StickerConfigDto
+        val renderDto = StickerRenderItemDto(
+            id = 1099,
+            name = "停用历史贴纸",
+            image_url = "/static/uploads/stickers/series_3/legacy_1099.webp",
+            is_active = false,
+            is_deleted = true
+        ).toConfigDto()
+        assertEquals(1099, renderDto.id)
+        assertEquals("/static/uploads/stickers/series_3/legacy_1099.webp", renderDto.image_url)
+        assertFalse(renderDto.is_active)
+        assertTrue(renderDto.is_deleted)
     }
 
     @Test
@@ -545,14 +515,18 @@ class SyncPipelineAndReactiveCacheTest {
         override suspend fun downloadAttachment(uuid: String): ResponseBody = error("unused")
         override suspend fun checkMd5(payload: CheckMd5Payload): CheckMd5Response = error("unused")
         override suspend fun syncCategories(payload: PersonCategorySyncPayload): List<PersonCategoryResponse> = emptyList()
+        override suspend fun getCollections(assetType: String?, includeOwnedInactive: Boolean?): List<AssetCollectionDto> = emptyList()
         override suspend fun getStickerInventory(): StickerInventorySyncDto = StickerInventorySyncDto("", 0)
-        override suspend fun getStickersConfig(): List<StickerSeriesDto> = emptyList()
+        override suspend fun getStickersConfig(includeOwnedInactive: Boolean?): List<StickerSeriesDto> = emptyList()
+        override suspend fun getStickerRenderMap(): List<StickerRenderItemDto> = emptyList()
         override suspend fun exchangeSticker(payload: StickerExchangeRequest): StickerInventorySyncDto = error("unused")
         override suspend fun getCanvasInventory(): CanvasSyncPayload = CanvasSyncPayload("", 0)
         override suspend fun syncCanvasInventory(payload: CanvasSyncPayload): CanvasSyncPayload = error("unused")
-        override suspend fun getCanvasesConfig(): List<CanvasSeriesDto> = emptyList()
+        override suspend fun getCanvasesConfig(includeOwnedInactive: Boolean?): List<CanvasSeriesDto> = emptyList()
         override suspend fun exchangeCanvas(payload: CanvasExchangeRequest): CanvasSyncPayload = error("unused")
         override suspend fun getActivePromotionsSummary(): List<PromotionSummaryDto> = emptyList()
+        override suspend fun getActiveEnergyBoostsSummary(): ActiveEnergyBoostSummaryResponse =
+            ActiveEnergyBoostSummaryResponse()
         override suspend fun getCheckInStatus(): CheckInStatusResponse = error("unused")
         override suspend fun performCheckIn(request: CheckInRequest): CheckInResultResponse = error("unused")
         override suspend fun getEnergyTransactions(

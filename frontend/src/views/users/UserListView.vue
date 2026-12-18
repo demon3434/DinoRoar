@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
 import AddUserModal from './components/AddUserModal.vue'
@@ -8,6 +9,17 @@ import ResetPasswordModal from './components/ResetPasswordModal.vue'
 import ViewLockSeqModal from './components/ViewLockSeqModal.vue'
 import ResetLockModal from './components/ResetLockModal.vue'
 import { showConfirm } from '@/composables/useConfirm'
+
+const route = useRoute()
+
+function parseHighlightUserId(raw: unknown): number | null {
+  const val = Array.isArray(raw) ? raw[0] : raw
+  if (typeof val !== 'string' || !val.trim()) return null
+  const num = Number(val)
+  return Number.isInteger(num) && num > 0 ? num : null
+}
+
+const highlightedUserId = ref<number | null>(parseHighlightUserId(route.query.highlight_user_id))
 
 interface UserItem {
   id: number
@@ -31,16 +43,34 @@ const isResetLockModalOpen = ref(false)
 
 const selectedUser = ref<UserItem | null>(null)
 
+async function scrollToHighlightedRow() {
+  if (!highlightedUserId.value) return
+  await nextTick()
+  const rowEl = document.getElementById(`user-row-${highlightedUserId.value}`)
+  if (rowEl) {
+    rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
 async function loadUsers() {
   loading.value = true
   try {
     const res: any = await apiClient.get('/api/admin/users')
     users.value = res || []
+    void scrollToHighlightedRow()
   } catch (e) {
   } finally {
     loading.value = false
   }
 }
+
+watch(
+  () => route.query.highlight_user_id,
+  (val) => {
+    highlightedUserId.value = parseHighlightUserId(val)
+    void scrollToHighlightedRow()
+  }
+)
 
 function handleOpenEdit(user: UserItem) {
   selectedUser.value = user
@@ -132,7 +162,13 @@ onMounted(() => {
               暂无孩子账号，请点击右上角新增
             </td>
           </tr>
-          <tr v-for="user in users.filter((u) => !u.is_admin)" :key="user.id">
+          <tr
+            v-for="user in users.filter((u) => !u.is_admin)"
+            :id="`user-row-${user.id}`"
+            :key="user.id"
+            :class="{ 'row-highlighted': highlightedUserId === user.id }"
+            @click="highlightedUserId === user.id && (highlightedUserId = null)"
+          >
             <td style="font-size: 0.88rem; font-weight: 700; color: var(--text-muted);">
               {{ user.id }}
             </td>
@@ -226,3 +262,10 @@ onMounted(() => {
     <ResetLockModal v-model="isResetLockModalOpen" :user="selectedUser" @success="loadUsers" />
   </div>
 </template>
+
+<style scoped>
+.row-highlighted {
+  background: var(--accent-soft) !important;
+  box-shadow: inset 4px 0 0 var(--dino-red);
+}
+</style>

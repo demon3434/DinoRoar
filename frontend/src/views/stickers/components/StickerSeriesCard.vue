@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
+import AssetSeriesActionBar from '@/components/common/AssetSeriesActionBar.vue'
 
 interface StickerItem {
   id: number
@@ -12,6 +13,8 @@ interface StickerItem {
 
 interface StickerSeries {
   id: number
+  collection_id?: number | null
+  collection_name?: string | null
   name: string
   sort_order: number
   is_active: boolean
@@ -22,15 +25,17 @@ const props = defineProps<{
   series: StickerSeries
   isExportMode: boolean
   isSelectedForExport: boolean
-  editingSeriesId: number | null
+  isBatchMoveMode?: boolean
+  isSelectedForMove?: boolean
+  collectionBadgeName?: string | null
 }>()
 
 const emit = defineEmits<{
   (e: 'click'): void
   (e: 'toggle-export'): void
-  (e: 'start-rename', series: StickerSeries): void
-  (e: 'submit-rename', newName: string): void
-  (e: 'cancel-rename'): void
+  (e: 'toggle-move-select'): void
+  (e: 'move-collection', ev: Event): void
+  (e: 'edit-series', series: StickerSeries): void
   (e: 'toggle-active', ev: Event): void
   (e: 'delete', ev: Event): void
   (e: 'dragstart', ev: DragEvent): void
@@ -41,18 +46,7 @@ const emit = defineEmits<{
   (e: 'dragend'): void
 }>()
 
-const localEditName = ref(props.series.name)
-
 const isBuiltinSeries = computed(() => props.series.name === '3D恐龙' || props.series.id === 1)
-
-function handleStartRename() {
-  localEditName.value = props.series.name
-  emit('start-rename', props.series)
-}
-
-function handleSaveRename() {
-  emit('submit-rename', localEditName.value)
-}
 </script>
 
 <template>
@@ -63,8 +57,8 @@ function handleSaveRename() {
       'export-mode-active': isExportMode,
       'export-selected': isExportMode && isSelectedForExport
     }"
-    :draggable="!isExportMode && editingSeriesId !== series.id"
-    @click="emit('click')"
+    :draggable="!isExportMode && !isBatchMoveMode && !collectionBadgeName"
+    @click="isBatchMoveMode ? emit('toggle-move-select') : emit('click')"
     @dragstart="emit('dragstart', $event)"
     @dragover="emit('dragover', $event)"
     @dragenter="emit('dragenter', $event)"
@@ -72,10 +66,10 @@ function handleSaveRename() {
     @drop="emit('drop', $event)"
     @dragend="emit('dragend')"
   >
-    <!-- 左上角红底白字数量胶囊 -->
+    <!-- 左上角贴边红底白字数量胶囊 -->
     <div class="folder-count-badge">{{ series.stickers?.length || 0 }}</div>
 
-    <!-- 右上角：导出模式复选框 或 重命名铅笔图标 -->
+    <!-- 右上角在导出或批量移动模式展示复选框，否则穿透搜索时显示合集角标 -->
     <input
       v-if="isExportMode"
       type="checkbox"
@@ -83,31 +77,26 @@ function handleSaveRename() {
       :checked="isSelectedForExport"
       @click.stop="emit('toggle-export')"
     />
-    <div
-      v-else
-      class="rename-trigger"
-      title="重命名分类"
-      @click.stop="handleStartRename"
+    <input
+      v-else-if="isBatchMoveMode"
+      type="checkbox"
+      class="batch-move-checkbox"
+      :checked="Boolean(isSelectedForMove)"
+      @click.stop="emit('toggle-move-select')"
+    />
+    <span
+      v-else-if="collectionBadgeName"
+      class="series-collection-pill"
+      style="position: absolute; top: 4px; right: 4px; z-index: 9;"
+      :title="`所属主题合集：${collectionBadgeName}`"
     >
-      ✏️
-    </div>
+      📚 {{ collectionBadgeName }}
+    </span>
 
-    <!-- 分类标题 -->
-    <div class="folder-title-box" @click.stop>
-      <div v-if="editingSeriesId === series.id" style="width: 85%;">
-        <input
-          v-model="localEditName"
-          type="text"
-          class="form-control"
-          style="height: 28px; font-size: 0.8rem; text-align: center; padding: 2px 4px;"
-          autofocus
-          @blur="handleSaveRename"
-          @keyup.enter="handleSaveRename"
-          @keyup.esc="emit('cancel-rename')"
-        />
-      </div>
-      <div v-else class="folder-name-text">
-        <span>{{ series.name }}</span>
+    <!-- 分类标题（与顶部角标上下错开，不再遮挡长名称） -->
+    <div class="folder-title-box">
+      <div class="folder-name-text" :title="series.name">
+        {{ series.name }}
       </div>
     </div>
 
@@ -128,35 +117,15 @@ function handleSaveRename() {
       </div>
     </div>
 
-    <!-- 底部操作栏 -->
-    <div class="folder-btn-bar" @click.stop>
-      <div
-        class="card-capsule-switch"
-        :class="{ active: series.is_active }"
-        :title="series.is_active ? '点击停用此系列' : '点击启用此系列'"
-        @click="emit('toggle-active', $event)"
-      >
-        <span class="capsule-thumb"></span>
-        <span class="capsule-text">{{ series.is_active ? '启用' : '停用' }}</span>
-      </div>
-      <button
-        v-if="isBuiltinSeries"
-        type="button"
-        class="small-action-btn del-btn disabled"
-        disabled
-        title="系统内置贴纸系列不可删除，但可以停用"
-        style="opacity: 0.3; cursor: not-allowed;"
-      >
-        删除
-      </button>
-      <button
-        v-else
-        type="button"
-        class="small-action-btn del-btn"
-        @click="emit('delete', $event)"
-      >
-        删除
-      </button>
-    </div>
+    <AssetSeriesActionBar
+      :is-active="series.is_active"
+      :is-builtin="isBuiltinSeries"
+      :show-move-collection="true"
+      asset-noun="贴纸系列"
+      @toggle-active="emit('toggle-active', $event)"
+      @edit-series="emit('edit-series', series)"
+      @move-collection="emit('move-collection', $event)"
+      @delete="emit('delete', $event)"
+    />
   </div>
 </template>

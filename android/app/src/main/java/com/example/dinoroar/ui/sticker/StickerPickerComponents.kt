@@ -54,6 +54,7 @@ fun StickerPickerGridCard(
     neonGreen: Color,
     textPrimary: Color,
     textSecondary: Color,
+    isDiscontinued: Boolean = false,
     modifier: Modifier = Modifier,
     onAddSticker: (StickerConfigDto) -> Unit
 ) {
@@ -61,17 +62,17 @@ fun StickerPickerGridCard(
     val isAvailable = currentCount > 0
 
     Box(
-        modifier = modifier.padding(top = 6.dp, end = 6.dp)
+        modifier = modifier.padding(top = 4.dp, end = 4.dp)
     ) {
         Card(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             colors = CardDefaults.cardColors(containerColor = cardBg),
             modifier = Modifier
                 .fillMaxWidth()
                 .border(
                     1.dp,
                     if (isAvailable) neonGreen.copy(alpha = 0.25f) else Color.Gray.copy(alpha = 0.15f),
-                    RoundedCornerShape(12.dp)
+                    RoundedCornerShape(10.dp)
                 )
                 .clickable {
                     if (!isAvailable) {
@@ -86,7 +87,7 @@ fun StickerPickerGridCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(8.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AsyncImage(
@@ -101,16 +102,16 @@ fun StickerPickerGridCard(
                         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
                     } else null,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .graphicsLayer(alpha = if (isAvailable) 1f else 0.4f)
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
                     text = sticker.name,
                     color = if (isAvailable) textPrimary else textSecondary.copy(alpha = 0.6f),
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -123,6 +124,23 @@ fun StickerPickerGridCard(
                 .align(Alignment.TopEnd)
                 .offset(x = 3.dp, y = (-3).dp)
         )
+
+        if (isDiscontinued) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .background(Color(0xFFD97706), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "已停售",
+                    color = Color.White,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 

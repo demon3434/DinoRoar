@@ -17,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.theme.DinoRoarTheme
+import com.example.dinoroar.ui.common.voice.LocalSttCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -85,42 +87,44 @@ class MainActivity : ComponentActivity() {
       }
 
       DinoRoarTheme(themeId = themeId) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          if (!isPrefsReady) {
-            Box(
-              modifier = Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+        CompositionLocalProvider(LocalSttCoordinator provides sttCoordinator) {
+          Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            if (!isPrefsReady) {
+              Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
               ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                  text = "正在唤醒恐龙日记...",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
-                )
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center
+                ) {
+                  CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                  Spacer(modifier = Modifier.height(14.dp))
+                  Text(
+                    text = "正在唤醒恐龙日记...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
+                  )
+                }
               }
+            } else {
+              MainNavigation(
+                nsdHelper = nsdHelper,
+                connectionManager = connectionManager,
+                networkRouteManager = networkRouteManager,
+                securePrefs = securePrefs,
+                apiService = apiService,
+                repository = repository,
+                syncManager = syncManager,
+                audioRecorder = audioRecorder,
+                sttModelManager = sttModelManager,
+                sttCoordinator = sttCoordinator,
+                mediaCompressor = mediaCompressor,
+                sessionManager = sessionManager,
+                sessionResetCoordinator = sessionResetCoordinator,
+                onThemeChanged = { themeId = it }
+              )
             }
-          } else {
-            MainNavigation(
-              nsdHelper = nsdHelper,
-              connectionManager = connectionManager,
-              networkRouteManager = networkRouteManager,
-              securePrefs = securePrefs,
-              apiService = apiService,
-              repository = repository,
-              syncManager = syncManager,
-              audioRecorder = audioRecorder,
-              sttModelManager = sttModelManager,
-              sttCoordinator = sttCoordinator,
-              mediaCompressor = mediaCompressor,
-              sessionManager = sessionManager,
-              sessionResetCoordinator = sessionResetCoordinator,
-              onThemeChanged = { themeId = it }
-            )
           }
         }
       }

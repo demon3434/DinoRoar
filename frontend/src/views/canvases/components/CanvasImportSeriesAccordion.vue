@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  STANDARD_CANVAS_RATIOS,
+  findValidCanvasInstance,
+  hasValidCanvasRatio,
+  resolveEffectiveCanvasRatio
+} from '@/utils/canvasRatios'
+
 export interface ImportCanvasInstance {
   aspect_ratio: string
   image_b64?: string
@@ -24,6 +31,8 @@ export interface ImportCanvasSeries {
   canvas_sets: ImportCanvasSet[]
   isExpanded?: boolean
 }
+
+const FALLBACK_CANVAS_IMAGE = '/static/images/canvases/canvas_fallback_16_9.jpg'
 
 const props = defineProps<{
   series: ImportCanvasSeries
@@ -52,24 +61,45 @@ function isSeriesIndeterminate(): boolean {
   return props.selectedSetNames.length > 0 && props.selectedSetNames.length < total
 }
 
+/**
+ * 仅当实例真实存在非空缩略图或文件路径时，才视为该长宽比有效可用。
+ */
+function getRatioInstance(cs: ImportCanvasSet, ratio: string): ImportCanvasInstance | undefined {
+  return findValidCanvasInstance(cs.instances, ratio)
+}
+
+function hasRatioInstance(cs: ImportCanvasSet, ratio: string): boolean {
+  return hasValidCanvasRatio(cs.instances, ratio)
+}
+
+function resolveEffectiveRatio(cs: ImportCanvasSet): string {
+  return resolveEffectiveCanvasRatio(cs.instances, cs.activeRatio) || '16:9'
+}
+
+function selectRatio(cs: ImportCanvasSet, ratio: string): void {
+  if (!hasRatioInstance(cs, ratio)) return
+  cs.activeRatio = ratio
+}
+
 function getPreviewImage(cs: ImportCanvasSet): string {
-  const ratio = cs.activeRatio || '16:9'
-  const inst = cs.instances?.find((i) => i.aspect_ratio === ratio) || cs.instances?.[0]
-  return inst?.image_b64 || '/static/images/default_canvases/default_canvas_16_9.png'
+  const ratio = resolveEffectiveRatio(cs)
+  const inst = getRatioInstance(cs, ratio)
+  return inst?.image_b64 || FALLBACK_CANVAS_IMAGE
 }
 
 function getPreviewFilePath(cs: ImportCanvasSet): string {
-  const ratio = cs.activeRatio || '16:9'
-  const inst = cs.instances?.find((i) => i.aspect_ratio === ratio) || cs.instances?.[0]
+  const ratio = resolveEffectiveRatio(cs)
+  const inst = getRatioInstance(cs, ratio)
   return inst?.file_path || ''
 }
 
 function handlePreviewClick(cs: ImportCanvasSet) {
+  const effectiveRatio = resolveEffectiveRatio(cs)
   const filePath = getPreviewFilePath(cs)
   const url = filePath
     ? `/api/canvases/admin/import/preview-file?temp_token=${encodeURIComponent(props.tempToken)}&file_path=${encodeURIComponent(filePath)}`
     : getPreviewImage(cs)
-  emit('open-lightbox', url, `${props.series.series_name} - ${cs.name} (${cs.activeRatio || '16:9'})`)
+  emit('open-lightbox', url, `${props.series.series_name} - ${cs.name} (${effectiveRatio})`)
 }
 </script>
 
@@ -81,7 +111,7 @@ function handlePreviewClick(cs: ImportCanvasSet) {
           type="checkbox"
           :checked="isSeriesAllSelected()"
           :indeterminate="isSeriesIndeterminate()"
-          style="width: 16px; height: 16px; accent-color: #7c3aed; cursor: pointer;"
+          style="width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer;"
           @click.stop
           @change="emit('toggle-series-all')"
         />
@@ -120,12 +150,12 @@ function handlePreviewClick(cs: ImportCanvasSet) {
               <input
                 type="checkbox"
                 :checked="isSetSelected(cs.name)"
-                style="width: 15px; height: 15px; accent-color: #7c3aed; cursor: pointer; flex-shrink: 0;"
+                style="width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; flex-shrink: 0;"
                 @change="emit('toggle-set', cs.name)"
               />
               <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" :title="cs.name">{{ cs.name }}</span>
             </label>
-            <span style="font-size: 0.75rem; color: #8b5cf6; font-weight: 700; flex-shrink: 0;">🥚 {{ cs.exchange_price || 50 }}</span>
+            <span style="font-size: 0.75rem; color: var(--primary); font-weight: 700; flex-shrink: 0;">🥚 {{ cs.exchange_price || 50 }}</span>
           </div>
 
           <div
@@ -139,12 +169,17 @@ function handlePreviewClick(cs: ImportCanvasSet) {
 
           <div class="ratio-button-group" @click.stop>
             <button
-              v-for="r in ['16:9', '4:3', '1:1', '3:4']"
+              v-for="r in STANDARD_CANVAS_RATIOS"
               :key="r"
               type="button"
               class="small-ratio-btn"
-              :class="{ active: (cs.activeRatio || '16:9') === r }"
-              @click="cs.activeRatio = r"
+              :disabled="!hasRatioInstance(cs, r)"
+              :class="{
+                active: hasRatioInstance(cs, r) && resolveEffectiveRatio(cs) === r,
+                'is-disabled': !hasRatioInstance(cs, r)
+              }"
+              :title="hasRatioInstance(cs, r) ? `切换预览 ${r} 比例` : `该画布未包含 ${r} 比例`"
+              @click="selectRatio(cs, r)"
             >
               {{ r }}
             </button>
@@ -156,8 +191,10 @@ function handlePreviewClick(cs: ImportCanvasSet) {
 </template>
 
 <style scoped>
+/* 关键：flex-shrink: 0 防止在纵向 Flex 滚动容器内叠加 overflow: hidden 时被压缩截断导致无滚动条 */
 .import-series-accordion-card {
-  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+  background: var(--surface-subtle);
   border: 1.5px solid var(--card-border);
   border-radius: 12px;
   display: flex;
@@ -171,13 +208,13 @@ function handlePreviewClick(cs: ImportCanvasSet) {
   justify-content: space-between;
   align-items: center;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-subtle);
   user-select: none;
   transition: background 0.2s;
 }
 
 .accordion-header:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-hover);
 }
 
 .accordion-arrow {
@@ -198,7 +235,7 @@ function handlePreviewClick(cs: ImportCanvasSet) {
 }
 
 .import-set-card {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--surface-subtle);
   border: 1.5px solid var(--card-border);
   border-radius: 10px;
   padding: 8px;
@@ -210,14 +247,14 @@ function handlePreviewClick(cs: ImportCanvasSet) {
 }
 
 .import-set-card:hover {
-  border-color: rgba(139, 92, 246, 0.5);
+  border-color: var(--accent-border);
   transform: translateY(-2px);
 }
 
 .import-set-card.selected {
-  border-color: #8b5cf6 !important;
-  background: rgba(139, 92, 246, 0.08) !important;
-  box-shadow: 0 0 10px rgba(139, 92, 246, 0.15);
+  border-color: var(--primary) !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 0 10px var(--accent-soft);
 }
 
 .card-preview-container {
@@ -263,20 +300,30 @@ function handlePreviewClick(cs: ImportCanvasSet) {
   border-radius: 4px;
   border: 1px solid var(--card-border);
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-muted);
+  background: var(--surface-subtle);
+  color: var(--text-main);
   transition: all 0.15s;
 }
 
-.small-ratio-btn:hover {
-  color: var(--text-main);
-  border-color: rgba(139, 92, 246, 0.4);
+.small-ratio-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
 }
 
 .small-ratio-btn.active {
-  background: #8b5cf6 !important;
+  background: var(--primary) !important;
   color: #fff !important;
-  border-color: #8b5cf6 !important;
+  border-color: var(--primary) !important;
+}
+
+.small-ratio-btn.is-disabled,
+.small-ratio-btn:disabled {
+  opacity: 0.36;
+  filter: grayscale(1);
+  cursor: not-allowed;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  border-color: var(--card-border);
+  pointer-events: auto;
 }
 </style>
-

@@ -6,22 +6,34 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StickerInventoryCodec
 import com.example.dinoroar.data.repository.StickerRepository
+import com.example.dinoroar.network.AssetCollectionDto
 import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.network.StickerSeriesDto
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.ui.common.AssetTopAppBar
+import com.example.dinoroar.ui.common.CollectionIndexSheetOverlay
+import com.example.dinoroar.ui.common.DualTopCollectionBar
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
-import com.example.dinoroar.ui.common.LinkedCategorySplitPane
+import com.example.dinoroar.ui.diary.AssetRetentionFilter
+import com.example.dinoroar.ui.diary.CollectionRetentionFilter
 import com.example.dinoroar.ui.diary.STICKER_MAX_COUNT
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -41,9 +53,12 @@ class StickerPickerActivity : ExternalProtectedActivity() {
 
     @Composable
     override fun ProtectedContent() {
+        val currentCanvasCollectionId = intent.getIntExtra("current_canvas_collection_id", -1).takeIf { it > 0 }
+
         StickerPickerScreen(
             stickerRepository = stickerRepository,
             securePrefs = securePrefs,
+            initialCanvasCollectionId = currentCanvasCollectionId,
             onCancel = { finish() },
             onDone = { selectedIds ->
                 val resultIntent = Intent().apply {
@@ -60,6 +75,7 @@ class StickerPickerActivity : ExternalProtectedActivity() {
 fun StickerPickerScreen(
     stickerRepository: StickerRepository,
     securePrefs: SecurePrefs,
+    initialCanvasCollectionId: Int? = null,
     onCancel: () -> Unit,
     onDone: (List<String>) -> Unit
 ) {
@@ -68,10 +84,10 @@ fun StickerPickerScreen(
 
     var eggEnergy by remember { mutableIntStateOf(securePrefs.eggEnergy) }
     var userInventory by remember { mutableStateOf(securePrefs.stickerInventory) }
+    var collectionsList by remember { mutableStateOf<List<AssetCollectionDto>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<StickerSeriesDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
 
-    // 选中的贴纸临时队列，受 STICKER_MAX_COUNT (12 张) 上限约束
     val selectedStickers = remember { mutableStateListOf<StickerConfigDto>() }
     val rawServerUrl by securePrefs.serverUrlFlow.collectAsStateWithLifecycle()
     val serverBaseUrl = remember(rawServerUrl) { rawServerUrl?.trim()?.removeSuffix("/").orEmpty() }
@@ -84,10 +100,11 @@ fun StickerPickerScreen(
         coroutineScope.launch {
             isLoading = true
             try {
-                val res = stickerRepository.fetchStickersAndInventory()
+                val res = stickerRepository.fetchStickersAndInventory(includeOwnedInactive = true)
                 eggEnergy = res.eggEnergy
                 userInventory = res.stickerInventory
-                seriesList = res.activeSeriesList
+                collectionsList = res.collections
+                seriesList = res.seriesList
 
                 val activity = context as? Activity
                 val alreadyUsedIds = activity?.intent?.getStringArrayListExtra("already_used_sticker_ids") ?: emptyList()
@@ -123,102 +140,208 @@ fun StickerPickerScreen(
     var onlyOwned by remember { mutableStateOf(true) }
 
     val visibleSeriesList = remember(seriesList, remainingInventory, onlyOwned) {
-        if (onlyOwned) {
-            seriesList.filter { series ->
-                series.stickers.any { it.is_active && !it.is_deleted && (remainingInventory[it.id] ?: 0) > 0 }
+        AssetRetentionFilter.filterPickerStickerSeries(
+            seriesList = seriesList,
+            remainingInventory = remainingInventory,
+            onlyOwned = onlyOwned
+        )
+    }
+
+    val collectionGroups = remember(collectionsList, visibleSeriesList) {
+        CollectionRetentionFilter.buildStickerPickerCollections(collectionsList, visibleSeriesList)
+    }
+
+    var selectedCollectionId by remember { mutableStateOf<Int?>(null) }
+    var selectedSeriesId by remember { mutableStateOf<Int?>(null) }
+    var hasAppliedInitialFocus by remember { mutableStateOf(false) }
+    var showCollectionDrawer by remember { mutableStateOf(false) }
+
+    LaunchedEffect(collectionGroups, initialCanvasCollectionId) {
+        if (collectionGroups.isEmpty()) return@LaunchedEffect
+        if (!hasAppliedInitialFocus) {
+            val preferred = initialCanvasCollectionId?.let { cid ->
+                collectionGroups.find { it.collectionId == cid }
             }
-        } else {
-            seriesList
+            val targetCol = preferred ?: collectionGroups.first()
+            selectedCollectionId = targetCol.collectionId
+            selectedSeriesId = targetCol.seriesList.firstOrNull()?.series?.id
+            hasAppliedInitialFocus = true
+        } else if (collectionGroups.none { it.collectionId == selectedCollectionId }) {
+            val fallback = collectionGroups.first()
+            selectedCollectionId = fallback.collectionId
+            selectedSeriesId = fallback.seriesList.firstOrNull()?.series?.id
         }
     }
 
-    Scaffold(
-        topBar = {
-            AssetTopAppBar(
-                title = "🎨 我的贴纸",
-                onBack = onCancel,
-                eggEnergy = eggEnergy,
-                isLoading = isLoading,
-                filterText = "已拥有",
-                filterSelected = onlyOwned,
-                onFilterToggle = { onlyOwned = !onlyOwned },
-                showInlineEnergyPill = true,
-                actionButtonText = "🛒 贴纸商城",
-                onActionClick = {
-                    shopLauncher.launch(Intent(context, StickerExchangeActivity::class.java))
-                }
-            )
-        },
-        bottomBar = {
-            StickerPickerBottomTray(
-                selectedStickers = selectedStickers,
-                serverBaseUrl = serverBaseUrl,
-                cardBg = appColors.cardBg,
-                darkBg = appColors.darkBg,
-                neonAmber = appColors.neonAmber,
-                neonRed = appColors.neonRed,
-                neonGreen = appColors.neonGreen,
-                textPrimary = appColors.textPrimary,
-                onDone = onDone
-            )
-        },
-        containerColor = appColors.darkBg
-    ) { innerPadding ->
-        LinkedCategorySplitPane(
-            items = visibleSeriesList,
-            labelSelector = { it.name },
-            emptyMessage = if (onlyOwned) "暂无已拥有的贴纸，\n快去贴纸商城挑选喜欢的恐龙吧！ 🦖" else "暂无可用贴纸系列",
-            isLoading = isLoading,
-            leftPaneWidth = 100.dp,
-            leftItemVerticalPadding = 20.dp,
-            leftItemHorizontalPadding = 12.dp,
-            leftFontSize = 13.sp,
-            rightBottomPadding = 120.dp,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) { series ->
-            val rawStickers = series.stickers.filter { it.is_active && !it.is_deleted }
-            val stickers = if (onlyOwned) {
-                rawStickers.filter { (remainingInventory[it.id] ?: 0) > 0 }
-            } else {
-                rawStickers
-            }
-            if (stickers.isEmpty()) {
-                androidx.compose.material3.Text(
-                    text = "暂无贴纸",
-                    color = appColors.textSecondary.copy(alpha = 0.5f),
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
+    val activeCollection = remember(collectionGroups, selectedCollectionId) {
+        collectionGroups.find { it.collectionId == selectedCollectionId } ?: collectionGroups.firstOrNull()
+    }
+    val seriesInCollection = activeCollection?.seriesList.orEmpty()
+
+    val listState = rememberLazyListState()
+    val seriesStartIndices = remember(seriesInCollection) {
+        val map = mutableMapOf<Int, Int>()
+        var cursor = 0
+        seriesInCollection.forEach { ps ->
+            map[ps.series.id] = cursor
+            cursor += 1 + ps.stickers.chunked(4).size
+        }
+        map
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                AssetTopAppBar(
+                    title = "🎨 我的贴纸",
+                    onBack = onCancel,
+                    eggEnergy = eggEnergy,
+                    isLoading = isLoading,
+                    filterText = "已拥有",
+                    filterSelected = onlyOwned,
+                    onFilterToggle = { onlyOwned = !onlyOwned },
+                    showInlineEnergyPill = true,
+                    actionButtonText = "🛒 贴纸商城",
+                    onActionClick = {
+                        shopLauncher.launch(Intent(context, StickerExchangeActivity::class.java))
+                    }
                 )
-            } else {
-                stickers.chunked(3).forEach { rowStickers ->
-                    Row(
+            },
+            bottomBar = {
+                StickerPickerBottomTray(
+                    selectedStickers = selectedStickers,
+                    serverBaseUrl = serverBaseUrl,
+                    cardBg = appColors.cardBg,
+                    darkBg = appColors.darkBg,
+                    neonAmber = appColors.neonAmber,
+                    neonRed = appColors.neonRed,
+                    neonGreen = appColors.neonGreen,
+                    textPrimary = appColors.textPrimary,
+                    onDone = onDone
+                )
+            },
+            containerColor = appColors.darkBg
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isLoading && seriesList.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = appColors.neonAmber)
+                    }
+                } else if (collectionGroups.isEmpty()) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        rowStickers.forEach { sticker ->
-                            StickerPickerGridCard(
-                                sticker = sticker,
-                                currentCount = remainingInventory[sticker.id] ?: 0,
-                                selectedCount = selectedStickers.size,
-                                serverBaseUrl = serverBaseUrl,
-                                cardBg = appColors.cardBg,
-                                neonGreen = appColors.neonGreen,
-                                textPrimary = appColors.textPrimary,
-                                textSecondary = appColors.textSecondary,
-                                modifier = Modifier.weight(1f),
-                                onAddSticker = { selectedStickers.add(it) }
-                            )
-                        }
-                        repeat(3 - rowStickers.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = if (onlyOwned) "暂无已拥有的贴纸，\n快去贴纸商城挑选喜欢的恐龙吧！ 🦖" else "暂无可用贴纸系列",
+                            color = appColors.textSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    DualTopCollectionBar(
+                        collections = collectionGroups,
+                        selectedCollectionId = activeCollection?.collectionId,
+                        selectedSeriesId = selectedSeriesId ?: seriesInCollection.firstOrNull()?.series?.id,
+                        seriesIdSelector = { it.series.id },
+                        seriesNameSelector = { it.series.name },
+                        accentColor = appColors.neonAmber,
+                        onSelectCollection = { cid ->
+                            selectedCollectionId = cid
+                            val targetCol = collectionGroups.find { it.collectionId == cid }
+                            selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
+                            coroutineScope.launch { listState.scrollToItem(0) }
+                        },
+                        onSelectSeries = { sid ->
+                            selectedSeriesId = sid
+                            val targetIdx = seriesStartIndices[sid]
+                            if (targetIdx != null) {
+                                coroutineScope.launch { listState.animateScrollToItem(targetIdx) }
+                            }
+                        },
+                        onOpenDrawer = { showCollectionDrawer = true }
+                    )
+
+                    // D 方案：取消左侧栏，100% 全宽 4 列网格
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 120.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        seriesInCollection.forEach { pickerSeries ->
+                            item(key = "header_${pickerSeries.series.id}") {
+                                Text(
+                                    text = "📂 ${pickerSeries.series.name}",
+                                    color = appColors.neonAmber,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 4.dp)
+                                )
+                            }
+
+                            val rows = pickerSeries.stickers.chunked(4)
+                            items(
+                                count = rows.size,
+                                key = { rowIdx -> "row_${pickerSeries.series.id}_$rowIdx" }
+                            ) { rowIdx ->
+                                val rowEntries = rows[rowIdx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowEntries.forEach { entry ->
+                                        StickerPickerGridCard(
+                                            sticker = entry.sticker,
+                                            currentCount = remainingInventory[entry.sticker.id] ?: 0,
+                                            selectedCount = selectedStickers.size,
+                                            serverBaseUrl = serverBaseUrl,
+                                            cardBg = appColors.cardBg,
+                                            neonGreen = appColors.neonGreen,
+                                            textPrimary = appColors.textPrimary,
+                                            textSecondary = appColors.textSecondary,
+                                            isDiscontinued = entry.isDiscontinued,
+                                            modifier = Modifier.weight(1f),
+                                            onAddSticker = { selectedStickers.add(it) }
+                                        )
+                                    }
+                                    repeat(4 - rowEntries.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+
+        // 点击 `☰` 展开抽屉时同窗动态浮现搜索与语音灵动岛，常规浏览态隐藏
+        CollectionIndexSheetOverlay(
+            visible = showCollectionDrawer && collectionGroups.isNotEmpty(),
+            collections = collectionGroups,
+            selectedCollectionId = activeCollection?.collectionId ?: collectionGroups.firstOrNull()?.collectionId ?: -1,
+            serverBaseUrl = serverBaseUrl,
+            accentColor = appColors.neonAmber,
+            onDismiss = { showCollectionDrawer = false },
+            onSelectCollection = { cid ->
+                showCollectionDrawer = false
+                selectedCollectionId = cid
+                val targetCol = collectionGroups.find { it.collectionId == cid }
+                selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
+                coroutineScope.launch { listState.scrollToItem(0) }
+            }
+        )
     }
 }

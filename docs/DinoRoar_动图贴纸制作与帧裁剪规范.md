@@ -149,7 +149,7 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
 | :--- | :--- | :--- |
 | **模式 A：按文件夹整理的序列帧/GIF** | 已从工具拆包出按贴纸命名的子目录（如 `01_王小虎/` 内含 `1.png..8.png`）或直接散落的 `.gif`/`.webp`/`.png` | 用 `init-manifest` 一键扫描生成 `manifest.json`，人工审阅改名/调参数后执行 `build --verify` |
 | **模式 B：RPGViewer 混合导出目录** | 同一个目录里堆满 `{group_id}-{frame}.png`（如 `27-1.png ~ 27-8.png`） | 在 `manifest.json` 中使用 `"source_dir"` + `"group_ids": [27]`（支持多组号合并、帧切片） |
-| **模式 C：《仙剑二》私有二进制归档直解** | 需要像《新仙剑》`.tsw` 一样直接解析游戏打包文件避免手动导出 | 新建 `scripts/pal2_sticker_packer/` 仅编写私有格式解码器返回 `List[PIL.Image]`，直接调用 `scripts.animated_sticker_toolkit` 的 `process_animation_to_webp`、`write_zip_bundle`、`render_series_contact_sheet`、`verify_sticker_zip`，**严禁复制粘贴图像裁剪和打包代码** |
+| **模式 C：《仙剑二》私有二进制归档直解** | 需要像《新仙剑》`.tsw` 一样直接解析游戏打包文件避免手动导出 | 新建 `scripts/game_assets/pal2/sticker_packer/` 仅编写私有格式解码器返回 `List[PIL.Image]`，直接调用 `scripts.animated_sticker_toolkit` 的 `process_animation_to_webp`、`write_zip_bundle`、`render_series_contact_sheet`、`verify_sticker_zip`，**严禁复制粘贴图像裁剪和打包代码** |
 
 ### 5.2 《仙剑二》`manifest.json` 标准配置模板
 
@@ -250,7 +250,7 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
 
 4. **独立校验任意成品 ZIP 包（验收门禁）**：
    ```powershell
-   python -m scripts.animated_sticker_toolkit verify scripts\xianjian_sticker_packer\output\新仙剑人物动图.zip
+   python -m scripts.animated_sticker_toolkit verify scripts\game_assets\pal1\sticker_packer\output\新仙剑人物动图.zip
    ```
 
 ### 5.4 发布前 6 项质量验收门禁

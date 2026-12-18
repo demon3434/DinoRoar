@@ -3,7 +3,7 @@
 """
 
 import datetime
-from typing import Optional, List
+from typing import Optional, List, Any, Dict
 from pydantic import BaseModel, ConfigDict, model_validator
 
 
@@ -181,4 +181,139 @@ class PaginatedLogResponse(BaseModel):
     page: int
     limit: int
     items: List[LogResponse]
+
+
+# 管理端首页看板聚合响应模型（严禁包含日记正文内容、标题、情绪倾向及密码/手势序列）
+class DashboardSummaryDto(BaseModel):
+    total_children: int = 0
+    active_children: int = 0
+    pending_lock_reset_count: int = 0
+    total_diaries: int = 0
+    today_diaries: int = 0
+    week_diaries: int = 0
+    today_checkins: int = 0
+    total_egg_energy: int = 0
+    redeemable_egg_energy: int = 0
+    image_attachment_count: int = 0
+    audio_attachment_count: int = 0
+    video_attachment_count: int = 0
+    sticker_series_count: int = 0
+    sticker_active_series_count: int = 0
+    sticker_total_count: int = 0
+    sticker_active_count: int = 0
+    canvas_series_count: int = 0
+    canvas_active_series_count: int = 0
+    canvas_set_count: int = 0
+    canvas_active_count: int = 0
+    canvas_instance_count: int = 0
+    active_promotions_count: int = 0
+    upcoming_promotions_count: int = 0
+    active_boosts_count: int = 0
+    upcoming_boosts_count: int = 0
+
+
+class DashboardTrendTotalsDto(BaseModel):
+    diary_count: int = 0
+    prev_diary_count: int = 0
+    diary_diff: int = 0
+    energy_gained: int = 0
+    prev_energy_gained: int = 0
+    energy_gained_diff: int = 0
+    energy_spent: int = 0
+    checkin_count: int = 0
+
+
+class DashboardTrendPointDto(BaseModel):
+    key: str
+    label: str
+    diary_count: int = 0
+    energy_gained: int = 0
+    energy_spent: int = 0
+    checkin_count: int = 0
+
+
+class DashboardPeriodTrendDto(BaseModel):
+    period: str
+    user_id: Optional[int] = None
+    date_range_str: str
+    granularity: str
+    totals: DashboardTrendTotalsDto
+    points: List[DashboardTrendPointDto] = []
+
+
+class DashboardChildCardDto(BaseModel):
+    id: int
+    username: str
+    nickname: Optional[str] = None
+    is_active: bool = True
+    egg_energy: int = 0
+    diary_count: int = 0
+    week_diary_count: int = 0
+    checked_in_today: bool = False
+    streak_days: int = 0
+    sticker_owned_count: int = 0
+    canvas_owned_count: int = 0
+    lock_reset_flag: str = "none"
+    last_active_date: Optional[str] = None
+
+
+class DashboardPromoItemDto(BaseModel):
+    id: int
+    name: str
+    status: str
+    start_time: str
+    end_time: str
+    rules_summary: List[str] = []
+    highlight_text: str = ""
+
+
+class DashboardCheckinPolicyDto(BaseModel):
+    base_min: int
+    base_max: int
+    crit_rate: float
+    crit_min: int
+    crit_max: int
+    streak_enabled: bool
+
+
+class DashboardBoostItemDto(BaseModel):
+    id: int
+    name: str
+    status: str
+    multiplier: float
+    reward_scope: str
+    start_time: str
+    end_time: str
+    weekdays_mask: Optional[str] = None
+    highlight_text: str = ""
+
+
+class DashboardPromotionsOverviewDto(BaseModel):
+    items: List[DashboardPromoItemDto] = []
+    boost_items: List[DashboardBoostItemDto] = []
+    checkin_policy: DashboardCheckinPolicyDto
+
+
+class DashboardSystemHealthDto(BaseModel):
+    server_id_short: str
+    mdns_active: bool
+    advertised_address: Optional[str] = None
+    stt_enabled: bool
+    stt_online: bool
+    stt_message: str
+    stt_ready_models: int = 0
+    stt_total_models: int = 0
+    storage_uploads_bytes: int = 0
+    storage_db_bytes: int = 0
+
+
+class AdminDashboardOverviewResponse(BaseModel):
+    generated_at: str
+    summary: DashboardSummaryDto
+    period_trend: DashboardPeriodTrendDto
+    children_overview: List[DashboardChildCardDto] = []
+    promotions_overview: DashboardPromotionsOverviewDto
+    recent_transactions: List[Dict[str, Any]] = []
+    system_health: DashboardSystemHealthDto
+
 

@@ -19,16 +19,27 @@
 <body>
     <!-- Token verification & Theme recovery BEFORE rendering elements to prevent flash -->
     <script>
-        // 如果 URL 中带有 token，自动保存到 localStorage 供免密鉴权使用
+        function clearChildAuthAndRedirect() {
+            localStorage.removeItem('token');
+            localStorage.removeItem('dinoroar_token');
+            localStorage.removeItem('dinoroar_user');
+            localStorage.removeItem('cachedTheme');
+            window.location.replace('/login');
+        }
+
+        // 如果 URL 中带有 token，同步双写并清理陈旧的用户缓存供免密鉴权使用
         const urlParams = new URLSearchParams(window.location.search);
         const urlToken = urlParams.get('token');
         if (urlToken) {
             localStorage.setItem('token', urlToken);
+            localStorage.setItem('dinoroar_token', urlToken);
+            localStorage.removeItem('dinoroar_user');
         }
 
-        const token = localStorage.getItem('token');
-        if (!token) {
-            window.location.href = '/login';
+        const token = localStorage.getItem('token') || localStorage.getItem('dinoroar_token');
+        if (token) {
+            if (localStorage.getItem('token') !== token) localStorage.setItem('token', token);
+            if (localStorage.getItem('dinoroar_token') !== token) localStorage.setItem('dinoroar_token', token);
         }
 
         // ── 第一阶段：同步立即应用缓存主题（0ms，彻底消除主题闪烁）──
@@ -39,19 +50,24 @@
 
         // ── 第二阶段：异步鉴权 + 填充用户信息 + 更新主题缓存 ──
         async function applyInitialThemeAndUser() {
+            if (!token) return;
             try {
                 const res = await fetch('/api/auth/me', {
                     headers: { 'Authorization': 'Bearer ' + token }
                 });
+                // 仅在明确 401（未授权）或 403（账号停用）时清理本地凭据并回退登录页
+                if (res.status === 401 || res.status === 403) {
+                    clearChildAuthAndRedirect();
+                    return;
+                }
                 if (!res.ok) {
-                    localStorage.removeItem('token');
-                    localStorage.removeItem('cachedTheme');
-                    window.location.href = '/login';
+                    console.warn("Auth verify temporary server status:", res.status);
                     return;
                 }
                 const user = await res.json();
+                localStorage.setItem('dinoroar_user', JSON.stringify(user));
                 if (user.is_admin) {
-                    window.location.href = '/admin';
+                    window.location.replace('/admin/dashboard');
                     return;
                 }
                 const nick = user.nickname || user.username;
@@ -69,13 +85,16 @@
                     localStorage.setItem('cachedTheme', user.theme);
                 }
             } catch(e) {
-                console.error("Auth init error", e);
-                localStorage.removeItem('token');
-                localStorage.removeItem('cachedTheme');
-                window.location.href = '/login';
+                // 快速切页引发的 AbortError 或网络波动严禁清空有效 Token
+                console.warn("Auth init skipped due to transient/aborted error:", e);
             }
         }
-        applyInitialThemeAndUser();
+
+        if (!token) {
+            clearChildAuthAndRedirect();
+        } else {
+            applyInitialThemeAndUser();
+        }
     </script>
  
     <div class="app-layout">
@@ -351,9 +370,7 @@
  
         // Logout function
         function handleLogout() {
-            localStorage.removeItem('token');
-            localStorage.removeItem('cachedTheme');
-            window.location.href = '/login';
+            clearChildAuthAndRedirect();
         }
  
         // Custom Confirm (同时支持遮罩防拖拽误触与 Escape 键关闭)

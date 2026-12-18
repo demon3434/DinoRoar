@@ -1,20 +1,21 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+context: |
+  DinoRoar 是面向儿童的多端手账/日记应用（后端 Python FastAPI + SQLAlchemy/SQLite + 孩子端 Jinja2 Web + 独立 Vue 3 TS 管理端 + Android Kotlin Jetpack Compose）。
+  核心架构与工程硬约束（详见 AGENTS.md 与 docs/adr/）：
+  1. 全文语言：所有 OpenSpec 产物、设计文档、代码注释及 docs/android/ 对接文档统一使用中文（OpenSpec 关键字 ADDED/WHEN/THEN 等除外），变更命名格式 ch-YYYYMMDDHHMM-kebab-case-description。
+  2. 500 行上限与模块化：frontend/src/、backend/app/、android/app/src/main/java/ 下所有在用手写源码单文件物理行数原则上严格 ≤ 500 行（自动生成字体表/构建产物/音视频硬转码文件除外）；开发前须查 docs/reusable_modules_guide.md 优先复用，严禁复制粘贴与保留死代码。
+  3. Web 端弹窗规范：严禁原生 window.alert/confirm/prompt；自定义弹窗须使用 mousedown+click 双事件遮罩守卫与 ESC LIFO 逐层关闭（管理端复用 BaseModal/showConfirm/showToast）。
+  4. Android 存储分层与安全生命周期：严格遵循 ADR-0003 三层存储（L1 设备永久 / L2 服务器公共素材 / L3 会话全清）与 ExternalProtectedActivity 成对锁屏防御。
+  5. Android 语音灵动岛默认规范：凡新增或重构包含文本输入或搜索框的 Android 页面、抽屉、弹窗，默认接入 ui/common/voice/（DinoVoiceIslandOverlay / VoiceEnabledBottomSheetOverlay / VoiceEnabledDialogContainer + LocalSttCoordinator），仅进入输入上下文按需动态显隐（常规浏览态隐藏），一律采用同窗容器 + .imePadding() 防软键盘与底栏/FAB 遮挡（凭据/URL/锁屏输入豁免）。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - 使用中文撰写背景、范围、Non-goals 与影响域；若涉及 Android UI/交互调整，须显式说明新增或变更的文本输入框是否需要接入语音灵动岛及动态显隐策略。
+  specs:
+    - 需求描述与 Scenario（WHEN/THEN）中的业务中文须严谨清晰；凡涉及 Android 文本输入、搜索筛选框、下拉或底部抽屉的场景，必须补齐语音灵动岛按需显隐与 IME 防遮挡验收场景。
+  design:
+    - 设计方案必须评估并明确所有新增/改动源码文件的拆分边界确保 ≤ 500 行、复用 docs/reusable_modules_guide.md 既有组件；Android 含输入弹层/抽屉须给出同窗 IME 避让与避让底栏方案。
+  tasks:
+    - 按模块拆分为可验证的小步骤，包含单元测试/前端构建/Android 编译检查、三端 500 行扫描、docs/reusable_modules_guide.md 与 docs/android/ 文档同步任务。
+

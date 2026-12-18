@@ -27,6 +27,8 @@ import com.example.dinoroar.CategorySelectorState
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.PersonCategoryEntity
 import com.example.dinoroar.data.sync.SyncManager
+import com.example.dinoroar.ui.common.voice.DinoVoiceIslandOverlay
+import com.example.dinoroar.ui.common.voice.rememberSingleFieldVoiceController
 import com.example.dinoroar.ui.person.components.CategoryNameInputDialog
 import com.example.dinoroar.utils.DateUtils
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,13 @@ fun CategorySelectScreen(
     var searchKeyword by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
 
+    val searchVoiceController = rememberSingleFieldVoiceController(
+        label = "搜索分类",
+        isSearchField = true
+    ) { recognized ->
+        searchKeyword = recognized
+    }
+
     // Filtered list (Always include "Unclassified" first)
     val filteredCategories = remember(allCategories, searchKeyword) {
         val list = allCategories.filter { !it.isDeleted }
@@ -62,78 +71,86 @@ fun CategorySelectScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("选择所属分类", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "back"
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showAddDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
-                            contentDescription = "new_category"
-                        )
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = modifier
-                .padding(innerPadding)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            // Search Bar
-            OutlinedTextField(
-                value = searchKeyword,
-                onValueChange = { searchKeyword = it },
-                placeholder = { Text("输入分类名称进行搜索...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "search") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // 1. Custom Categories
-                items(filteredCategories, key = { it.uuid }) { cat ->
-                    val isSelected = currentCategoryUuid == cat.uuid
-                    val origIndex = allCategories.indexOfFirst { it.uuid == cat.uuid }
-                    val indexPrefix = if (origIndex >= 0) "${origIndex + 1}. " else ""
-                    CategorySelectItemRow(
-                        name = cat.name,
-                        indexPrefix = indexPrefix,
-                        isSelected = isSelected,
-                        onClick = {
-                            CategorySelectorState.onCategorySelected?.invoke(cat.uuid, cat.name)
-                            onNavigateBack()
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = { Text("选择所属分类", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "back"
+                            )
                         }
-                    )
+                    },
+                    actions = {
+                        IconButton(onClick = { showAddDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = "new_category"
+                            )
+                        }
+                    }
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .imePadding()
+            ) {
+                // Search Bar
+                OutlinedTextField(
+                    value = searchKeyword,
+                    onValueChange = { searchKeyword = it },
+                    placeholder = { Text("输入分类名称进行搜索...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "search") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // 1. Custom Categories
+                    items(filteredCategories, key = { it.uuid }) { cat ->
+                        val isSelected = currentCategoryUuid == cat.uuid
+                        val origIndex = allCategories.indexOfFirst { it.uuid == cat.uuid }
+                        val indexPrefix = if (origIndex >= 0) "${origIndex + 1}. " else ""
+                        CategorySelectItemRow(
+                            name = cat.name,
+                            indexPrefix = indexPrefix,
+                            isSelected = isSelected,
+                            onClick = {
+                                CategorySelectorState.onCategorySelected?.invoke(cat.uuid, cat.name)
+                                onNavigateBack()
+                            }
+                        )
+                    }
                 }
-
-
             }
         }
+
+        DinoVoiceIslandOverlay(
+            controller = searchVoiceController,
+            visible = !showAddDialog
+        )
     }
 
     // Add Category Dialog

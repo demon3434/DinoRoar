@@ -51,6 +51,8 @@ class ConnectionManager private constructor(
     companion object {
         private const val TAG = "ConnectionManager"
         private const val DEFAULT_TIMEOUT_MS = 1500L
+        const val INTRANET_PROBE_TIMEOUT_MS = 2500L
+        const val EXTRANET_PROBE_TIMEOUT_MS = 4000L
 
         /**
          * 纯 JVM 单元测试专用构造工厂，无需依赖 Android Context 或真实网络。
@@ -81,6 +83,7 @@ class ConnectionManager private constructor(
     }
 
     private val okHttpClient = customOkHttpClient ?: OkHttpClient.Builder()
+        .proxySelector(LanBypassProxySelector)
         .connectTimeout(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .readTimeout(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .callTimeout(DEFAULT_TIMEOUT_MS + 500L, TimeUnit.MILLISECONDS)
@@ -124,6 +127,7 @@ class ConnectionManager private constructor(
                 .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .callTimeout(timeoutMs + 1000L, TimeUnit.MILLISECONDS)
                 .build()
         }
 
@@ -157,14 +161,17 @@ class ConnectionManager private constructor(
                 }
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Health probe exception for $cleanUrl: ${e.message}")
+            Log.d(TAG, "Health probe exception for $cleanUrl: ${e.javaClass.simpleName}: ${e.message}")
             HealthProbeResult(
                 url = cleanUrl,
                 isReachable = false,
-                errorMessage = e.message
+                errorMessage = formatExceptionDetail(e)
             )
         }
     }
+
+    private fun formatExceptionDetail(e: Throwable): String =
+        listOfNotNull(e.javaClass.simpleName, e.message?.takeIf { it.isNotBlank() }).joinToString(": ")
 
     /**
      * 挂起探测指定基地址 `/api/health` 并提取 `server_id`。
@@ -195,7 +202,7 @@ class ConnectionManager private constructor(
                 .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-                .callTimeout(timeoutMs + 500L, TimeUnit.MILLISECONDS)
+                .callTimeout(timeoutMs + 1000L, TimeUnit.MILLISECONDS)
                 .build()
         }
 
@@ -212,12 +219,13 @@ class ConnectionManager private constructor(
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (cont.isCompleted) return
-                    runCatching { Log.d(TAG, "Health probe exception for $cleanUrl: ${e.message}") }
+                    val detail = formatExceptionDetail(e)
+                    runCatching { Log.d(TAG, "Health probe exception for $cleanUrl: $detail") }
                     cont.resume(
                         HealthProbeResult(
                             url = cleanUrl,
                             isReachable = false,
-                            errorMessage = e.message
+                            errorMessage = detail
                         )
                     )
                 }
@@ -259,8 +267,8 @@ class ConnectionManager private constructor(
     suspend fun probeDualEndpoints(
         intranetUrl: String,
         extranetUrl: String,
-        intraTimeoutMs: Long = DEFAULT_TIMEOUT_MS,
-        extraTimeoutMs: Long = DEFAULT_TIMEOUT_MS
+        intraTimeoutMs: Long = INTRANET_PROBE_TIMEOUT_MS,
+        extraTimeoutMs: Long = EXTRANET_PROBE_TIMEOUT_MS
     ): DualEndpointProbeDecision = withContext(Dispatchers.IO) {
         val cleanIntra = normalizeServerUrl(intranetUrl)
         val cleanExtra = normalizeServerUrl(extranetUrl)
@@ -332,7 +340,7 @@ class ConnectionManager private constructor(
     fun verifyEndpointMatchesServerBlocking(
         baseUrl: String,
         expectedServerId: String?,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS
+        timeoutMs: Long = EXTRANET_PROBE_TIMEOUT_MS
     ): Boolean {
         val cleanUrl = normalizeServerUrl(baseUrl)
         if (cleanUrl.isBlank()) return false
