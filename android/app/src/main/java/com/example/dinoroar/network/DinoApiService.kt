@@ -310,6 +310,9 @@ interface DinoApiService {
 
     @POST("api/stt/models/sync")
     suspend fun syncSttModels(): SttSyncModelsResponse
+
+    @GET("api/app-update/latest")
+    suspend fun getLatestAppRelease(): AppUpdateLatestResponse
 }
 
 

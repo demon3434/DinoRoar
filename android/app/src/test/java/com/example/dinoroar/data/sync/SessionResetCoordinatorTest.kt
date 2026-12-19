@@ -50,7 +50,8 @@ class SessionResetCoordinatorTest {
             clearUserScopedMedia = { events.add("clearUserScopedMedia") },
             clearExoMediaCache = { events.add("clearExoMediaCache") },
             clearServerScopedCache = { events.add("clearServerScopedCache") },
-            clearImageCache = { events.add("clearImageCache") }
+            clearImageCache = { events.add("clearImageCache") },
+            cancelAppUpdateDownload = { events.add("cancelAppUpdateDownload") }
         )
 
         SessionResetCoordinator.executeResetPipeline(
@@ -91,6 +92,7 @@ class SessionResetCoordinatorTest {
                 "cancelWorkManager",
                 "beginSyncResetAndAwaitIdle",
                 "cancelSttDownload",
+                "cancelAppUpdateDownload",
                 "clearDatabase",
                 "clearSessionPrefs",
                 "clearStickerMemoryCache",
@@ -261,7 +263,8 @@ class SessionResetCoordinatorTest {
         clearUserScopedMedia = { events.add("clearUserScopedMedia") },
         clearExoMediaCache = { events.add("clearExoMediaCache") },
         clearServerScopedCache = { events.add("clearServerScopedCache") },
-        clearImageCache = { events.add("clearImageCache") }
+        clearImageCache = { events.add("clearImageCache") },
+        cancelAppUpdateDownload = { events.add("cancelAppUpdateDownload") }
     )
 
     private fun assertThrowsInvalidated(block: () -> Unit) {

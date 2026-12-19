@@ -110,6 +110,11 @@ from .energy_boost import (
     ActiveEnergyBoostItemDto,
     ActiveEnergyBoostSummaryResponse,
 )
+from .app_update import (
+    AppUpdateLatestResponse,
+    AppReleaseAdminResponse,
+    AppReleaseNotesUpdateRequest,
+)
 
 __all__ = [
     "Token",
@@ -212,5 +217,8 @@ __all__ = [
     "EnergyBoostPaginationResponse",
     "ActiveEnergyBoostItemDto",
     "ActiveEnergyBoostSummaryResponse",
+    "AppUpdateLatestResponse",
+    "AppReleaseAdminResponse",
+    "AppReleaseNotesUpdateRequest",
 ]
 

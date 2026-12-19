@@ -36,9 +36,11 @@ import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.network.SessionManager
 import com.example.dinoroar.network.normalizeServerUrl
+import com.example.dinoroar.appupdate.AppUpdateManager
 import com.example.dinoroar.stt.SttCoordinator
 import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AppUpdateHost
 import kotlinx.coroutines.launch
 
 object CategorySelectorState {
@@ -64,6 +66,7 @@ fun MainNavigation(
     mediaCompressor: MediaCompressor,
     sessionManager: SessionManager,
     sessionResetCoordinator: SessionResetCoordinator,
+    appUpdateManager: AppUpdateManager,
     onThemeChanged: (Int) -> Unit
 ) {
     val startDestination = when {
@@ -173,7 +176,7 @@ fun MainNavigation(
     val navDeps = remember(
         nsdHelper, connectionManager, networkRouteManager, securePrefs, System.identityHashCode(apiService),
         repository, syncManager, audioRecorder, sttModelManager, sttCoordinator,
-        mediaCompressor, sessionManager, sessionResetCoordinator
+        mediaCompressor, sessionManager, sessionResetCoordinator, appUpdateManager
     ) {
         MainNavDependencies(
             nsdHelper = nsdHelper,
@@ -188,7 +191,8 @@ fun MainNavigation(
             sttCoordinator = sttCoordinator,
             mediaCompressor = mediaCompressor,
             sessionManager = sessionManager,
-            sessionResetCoordinator = sessionResetCoordinator
+            sessionResetCoordinator = sessionResetCoordinator,
+            appUpdateManager = appUpdateManager
         )
     }
 
@@ -234,6 +238,12 @@ fun MainNavigation(
             }
         }
     }
+
+    AppUpdateHost(
+        appUpdateManager = appUpdateManager,
+        currentTopKey = backStack.lastOrNull(),
+        appColors = appColors
+    )
 
     if (showSessionExpiredDialog) {
         SessionExpiredDialog(

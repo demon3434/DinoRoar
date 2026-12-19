@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
   @Inject lateinit var sessionManager: com.example.dinoroar.network.SessionManager
   @Inject lateinit var networkRouteManager: com.example.dinoroar.network.NetworkRouteManager
   @Inject lateinit var sessionResetCoordinator: com.example.dinoroar.data.sync.SessionResetCoordinator
+  @Inject lateinit var appUpdateManager: com.example.dinoroar.appupdate.AppUpdateManager
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -74,6 +75,14 @@ class MainActivity : ComponentActivity() {
         if (isPrefsReady) {
           DiagnosticLogger.trace("AppStartup", "MainActivity 首选项预热就绪 degraded=$isSecretDegraded")
           networkRouteManager.startMonitoring()
+          appUpdateManager.checkOnStartupIfNeeded()
+        }
+      }
+
+      LaunchedEffect(isPrefsReady, networkRouteManager) {
+        if (!isPrefsReady) return@LaunchedEffect
+        networkRouteManager.routeReadyEvents.collect {
+          appUpdateManager.checkOnStartupIfNeeded()
         }
       }
 
@@ -122,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 mediaCompressor = mediaCompressor,
                 sessionManager = sessionManager,
                 sessionResetCoordinator = sessionResetCoordinator,
+                appUpdateManager = appUpdateManager,
                 onThemeChanged = { themeId = it }
               )
             }

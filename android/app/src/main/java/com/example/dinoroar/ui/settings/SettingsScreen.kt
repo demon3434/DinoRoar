@@ -34,6 +34,7 @@ import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.DualEndpointProbeDecision
 import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.NsdHelper
+import com.example.dinoroar.appupdate.AppUpdateManager
 import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.theme.LocalAppColors
 import com.example.dinoroar.theme.ThemeList
@@ -60,6 +61,7 @@ fun SettingsScreen(
     repository: DataRepository,
     apiService: DinoApiService,
     sttModelManager: SttModelManager,
+    appUpdateManager: AppUpdateManager,
     onThemeChanged: (Int) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToEditPattern: () -> Unit,
@@ -273,6 +275,15 @@ fun SettingsScreen(
                                     textPrimary = textPrimary,
                                     textSecondary = textSecondary,
                                     onClick = { menuState = SettingMenuState.DIAGNOSTIC_LOG }
+                                )
+
+                                SettingDivider(textSecondary)
+                                SettingsAppUpdateRow(
+                                    appUpdateManager = appUpdateManager,
+                                    textPrimary = textPrimary,
+                                    textSecondary = textSecondary,
+                                    neonAmber = neonAmber,
+                                    neonGreen = neonGreen
                                 )
                             }
                         }

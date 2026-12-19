@@ -94,6 +94,41 @@ async def get_settings_personal_page(request: Request):
     """孩子个人偏好与恐龙九宫格设置"""
     return templates.TemplateResponse(request=request, name="settings_personal.html", context={"active_tab": "settings-personal"})
 
+
+def _format_apk_size(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "0 B"
+    mb = num_bytes / (1024.0 * 1024.0)
+    if mb >= 1.0:
+        return f"{mb:.1f} MB"
+    kb = num_bytes / 1024.0
+    return f"{kb:.1f} KB"
+
+
+@router.get("/app/download", response_class=HTMLResponse)
+async def get_app_download_page(request: Request):
+    """公开手机扫码下载 Android 客户端落地页"""
+    from ..services.app_update_service import get_latest_release
+
+    release = get_latest_release()
+    uploaded_at_text = ""
+    file_size_text = ""
+    if release:
+        file_size_text = _format_apk_size(int(release.get("file_size") or 0))
+        uploaded_at_text = str(release.get("uploaded_at") or "").replace("T", " ")[:16]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="app_download.html",
+        context={
+            "release": release,
+            "file_size_text": file_size_text,
+            "uploaded_at_text": uploaded_at_text,
+        },
+        headers=NO_CACHE_HEADERS,
+    )
+
+
 @router.get("/")
 async def get_root_page(request: Request):
     """根路径入口"""

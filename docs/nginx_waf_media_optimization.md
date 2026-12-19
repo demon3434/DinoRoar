@@ -103,7 +103,33 @@ location ~* \.(mp4|webm|ogg|ogv|mov|avi|wmv|flv|m3u8|ts|mp3|wav|aac|flac|opus)$ 
 }
 ```
 
-### 2.3 重载生效命令
+### 2.3 针对客户端 APK 自更新上传与下载接口的配置
+若外网通过宝塔云 WAF 反向代理管理端上传大体积 APK 或手机外网下载更新包，建议为 `/api/app-update/` 单独关闭缓冲并放宽上传体积与超时限制（同样**严禁添加 `access_by_lua_block`**）：
+```nginx
+location /api/app-update/ {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Range $http_range;
+    proxy_set_header If-Range $http_if_range;
+
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_connect_timeout 600s;
+    proxy_send_timeout 600s;
+    proxy_read_timeout 600s;
+    client_max_body_size 512m;
+}
+```
+
+### 2.4 重载生效命令
 修改完成并确保语法测试通过后，重载容器内 Nginx 配置：
 ```bash
 # 语法检测

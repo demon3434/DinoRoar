@@ -92,7 +92,7 @@ from .routers import (
     collections, admin_collections,
     stickers, admin_stickers_io, admin_stickers,
     stt, canvases, admin_canvases_io, admin_canvases,
-    shop, checkin, energy, energy_boosts
+    shop, checkin, energy, energy_boosts, app_update
 )
 app.include_router(auth.router)
 app.include_router(logs.router)
@@ -116,6 +116,7 @@ app.include_router(shop.router)
 app.include_router(checkin.router)
 app.include_router(energy.router)
 app.include_router(energy_boosts.router)
+app.include_router(app_update.router)
 
 
 # Mount Static Files

@@ -82,6 +82,11 @@ const router = createRouter({
           component: () => import('@/views/settings/SttModelsView.vue')
         },
         {
+          path: 'app-update',
+          name: 'AppUpdate',
+          component: () => import('@/views/settings/AppUpdateView.vue')
+        },
+        {
           path: 'password',
           name: 'Password',
           component: () => import('@/views/settings/PasswordView.vue')

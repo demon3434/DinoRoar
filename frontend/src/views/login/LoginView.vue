@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { fetchPublicLatestApp, type PublicAppRelease } from '@/api/appUpdate'
 import apiClient from '@/api/client'
+import BaseModal from '@/components/common/BaseModal.vue'
+import QrCodeBox from '@/components/common/QrCodeBox.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
+import { formatFileSize } from '@/utils/format'
 import { showToast } from '@/utils/toast'
 
 const router = useRouter()
@@ -14,6 +18,22 @@ const username = ref('')
 const password = ref('')
 const loading = ref(false)
 const errorMessage = ref('')
+
+// 客户端下载入口与弹窗
+const latestApp = ref<PublicAppRelease | null>(null)
+const showAppDownloadModal = ref(false)
+const appDownloadPageUrl = computed(() => `${window.location.origin}/app/download`)
+
+onMounted(async () => {
+  try {
+    const res = await fetchPublicLatestApp()
+    if (res?.has_release) {
+      latestApp.value = res
+    }
+  } catch {
+    // 登录页静默探测失败不打扰用户
+  }
+})
 
 async function handleLogin() {
   if (!username.value.trim() || !password.value.trim()) {
@@ -105,8 +125,53 @@ async function handleLogin() {
         <div v-if="errorMessage" class="error-msg">
           {{ errorMessage }}
         </div>
+
+        <button
+          v-if="latestApp?.has_release"
+          type="button"
+          class="app-download-entry"
+          @click="showAppDownloadModal = true"
+        >
+          <span>📱 下载 Android 客户端</span>
+          <span class="app-ver-pill">v{{ latestApp.version_name }}</span>
+        </button>
       </div>
     </div>
+
+    <BaseModal
+      :open="showAppDownloadModal"
+      dialog-class="login-app-modal"
+      @close="showAppDownloadModal = false"
+    >
+      <div class="app-modal-body">
+        <div class="app-modal-head">
+          <h3>📱 下载 DinoRoar Android 客户端</h3>
+          <button type="button" class="app-modal-close" aria-label="关闭" @click="showAppDownloadModal = false">✕</button>
+        </div>
+        <p v-if="latestApp?.has_release" class="app-modal-meta">
+          最新版本 <strong>v{{ latestApp.version_name }}</strong>
+          （Build {{ latestApp.version_code }} · {{ formatFileSize(latestApp.file_size) }}）
+        </p>
+        <div v-if="latestApp?.release_notes" class="app-modal-notes">{{ latestApp.release_notes }}</div>
+        <QrCodeBox
+          :url="appDownloadPageUrl"
+          :size="188"
+          :download-filename="`DinoRoar-${latestApp?.version_name || 'latest'}-qr.png`"
+        />
+        <div class="app-modal-actions">
+          <a
+            href="/api/app-update/download"
+            class="login-btn app-dl-btn"
+            :download="latestApp?.file_name || 'DinoRoar.apk'"
+          >
+            ⬇️ 直接下载 APK
+          </a>
+          <a :href="appDownloadPageUrl" target="_blank" rel="noopener" class="app-page-link">
+            打开下载页 ↗
+          </a>
+        </div>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
@@ -247,6 +312,67 @@ async function handleLogin() {
   border-radius: 8px;
   border: 1px solid rgba(239, 68, 68, 0.2);
 }
+
+.app-download-entry {
+  margin-top: 18px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.5);
+  color: #bae6fd;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.app-download-entry:hover {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+.app-ver-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+:global(.login-app-modal) {
+  max-width: 400px;
+  width: 92vw;
+  background: #0f172a;
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 20px;
+  padding: 22px;
+}
+.app-modal-body { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.app-modal-head { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+.app-modal-head h3 { font-size: 1rem; font-weight: 800; margin: 0; }
+.app-modal-close { border: none; background: transparent; color: #94a3b8; font-size: 1.1rem; cursor: pointer; }
+.app-modal-meta { font-size: 0.84rem; color: #cbd5e1; margin: 0; }
+.app-modal-notes {
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 110px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.app-modal-actions { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.app-dl-btn { margin-top: 2px; text-decoration: none; display: inline-flex; justify-content: center; box-sizing: border-box; }
+.app-page-link { color: #7dd3fc; font-size: 0.82rem; text-decoration: none; }
+.app-page-link:hover { text-decoration: underline; }
 
 @keyframes fadeInUp {
   from {

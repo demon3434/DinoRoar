@@ -17,6 +17,7 @@ object StorageDirs {
     const val SERVER_SCOPED_DIR_NAME = "server_scoped"
     const val USER_SCOPED_DIR_NAME = "user_scoped"
     const val COLLECTION_COVERS_ASSET_TYPE = "collections"
+    const val APP_UPDATES_ASSET_TYPE = "app_updates"
 
     private val LEGACY_USER_MEDIA_PREFIXES = listOf(
         "REC_",
@@ -78,6 +79,16 @@ object StorageDirs {
 
     fun collectionCoversCacheDir(context: Context): File =
         collectionCoversCacheDir(context.cacheDir)
+
+    /**
+     * L2：当前服务器 Android 自更新安装包缓存目录（`cacheDir/server_scoped/app_updates/`）。
+     * 同服换号复用，切服或断连随 L2 整目录清空。
+     */
+    fun appUpdatesCacheDir(cacheDir: File): File =
+        serverAssetSubDir(cacheDir, APP_UPDATES_ASSET_TYPE)
+
+    fun appUpdatesCacheDir(context: Context): File =
+        appUpdatesCacheDir(context.cacheDir)
 
     /**
      * L3：用户隐私媒体缓存与临时采集目录（`cacheDir/user_scoped`）。

@@ -11,6 +11,7 @@ import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StickerEntity
 import com.example.dinoroar.data.local.StorageDirs
 import com.example.dinoroar.network.ActiveEnergyBoostSummaryResponse
+import com.example.dinoroar.network.AppUpdateLatestResponse
 import com.example.dinoroar.network.AssetCollectionDto
 import com.example.dinoroar.network.AttachmentResponse
 import com.example.dinoroar.network.CanvasExchangeRequest
@@ -539,6 +540,7 @@ class SyncPipelineAndReactiveCacheTest {
         override suspend fun transcribeAudio(file: MultipartBody.Part): SttTranscribeResponse = error("unused")
         override suspend fun getSttStatus(refresh: Boolean): SttStatusResponse = error("unused")
         override suspend fun syncSttModels(): SttSyncModelsResponse = error("unused")
+        override suspend fun getLatestAppRelease(): AppUpdateLatestResponse = AppUpdateLatestResponse()
     }
 
     private class LocalMemorySharedPreferences : SharedPreferences {

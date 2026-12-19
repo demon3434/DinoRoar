@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.example.dinoroar.appupdate.AppUpdateManager
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
@@ -46,7 +47,8 @@ internal data class ResetPipelineActions(
     val clearUserScopedMedia: suspend () -> Unit,
     val clearExoMediaCache: suspend () -> Unit,
     val clearServerScopedCache: suspend () -> Unit,
-    val clearImageCache: suspend () -> Unit
+    val clearImageCache: suspend () -> Unit,
+    val cancelAppUpdateDownload: () -> Unit = {}
 )
 
 /**
@@ -67,7 +69,8 @@ class SessionResetCoordinator @Inject constructor(
     private val securePrefs: SecurePrefs,
     private val syncManager: SyncManager,
     private val syncSessionGate: SyncSessionGate,
-    private val sttModelManager: SttModelManager
+    private val sttModelManager: SttModelManager,
+    private val appUpdateManager: AppUpdateManager
 ) {
     private val resetMutex = Mutex()
 
@@ -86,9 +89,10 @@ class SessionResetCoordinator @Inject constructor(
             // 2. 建立同步屏蔽屏障并挂起等待当前活跃同步彻底结束
             actions.beginSyncResetAndAwaitIdle()
             try {
-                // 3. 切服或断连时中断正在下载的旧服 STT 任务，但 100% 保留 L1 已落地模型权重
+                // 3. 切服或断连时中断正在下载的旧服 STT 任务与 APK 自更新下载，但 100% 保留 L1 已落地模型权重
                 if (scope == ResetScope.FULL_SERVER_RESET) {
                     actions.cancelSttDownload()
+                    actions.cancelAppUpdateDownload()
                 }
 
                 // 4. 在事务内整库全清 Room（涵盖未来所有新增公共素材/业务表）
@@ -180,7 +184,8 @@ class SessionResetCoordinator @Inject constructor(
                         runCatching { context.imageLoader.diskCache?.clear() }
                     }
                     DiagnosticLogger.trace("SessionReset", "清理 Coil 图片缓存耗时 ${System.currentTimeMillis() - t0}ms")
-                }
+                },
+                cancelAppUpdateDownload = { appUpdateManager.onServerReset() }
             )
             executeResetPipeline(
                 scope = scope,

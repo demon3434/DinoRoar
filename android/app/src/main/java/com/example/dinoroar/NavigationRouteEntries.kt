@@ -17,6 +17,7 @@ import com.example.dinoroar.network.DualEndpointProbeDecision
 import com.example.dinoroar.network.NetworkRouteManager
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.network.SessionManager
+import com.example.dinoroar.appupdate.AppUpdateManager
 import com.example.dinoroar.stt.SttCoordinator
 import com.example.dinoroar.stt.SttModelManager
 import com.example.dinoroar.ui.auth.LoginScreen
@@ -49,7 +50,8 @@ data class MainNavDependencies(
     val sttCoordinator: SttCoordinator,
     val mediaCompressor: MediaCompressor,
     val sessionManager: SessionManager,
-    val sessionResetCoordinator: SessionResetCoordinator
+    val sessionResetCoordinator: SessionResetCoordinator,
+    val appUpdateManager: AppUpdateManager
 )
 
 /**
@@ -238,6 +240,7 @@ fun buildMainEntryProvider(
             repository = deps.repository,
             apiService = deps.apiService,
             sttModelManager = deps.sttModelManager,
+            appUpdateManager = deps.appUpdateManager,
             onThemeChanged = onThemeChanged,
             onNavigateBack = { backStack.removeLastOrNull() },
             onNavigateToEditPattern = { backStack.add(SettingsEditPattern) },
