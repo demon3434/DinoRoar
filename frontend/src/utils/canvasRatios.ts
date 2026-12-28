@@ -8,6 +8,7 @@ export const STANDARD_CANVAS_RATIOS = ['16:9', '4:3', '1:1', '2:1'] as const
 export type StandardCanvasRatio = (typeof STANDARD_CANVAS_RATIOS)[number]
 
 export interface CanvasRatioInstanceLike {
+  id?: number
   aspect_ratio: string
   image_url?: string | null
   image_b64?: string | null
@@ -82,5 +83,29 @@ export function appendImageVersion(url?: string | null, version?: number): strin
   }
   const separator = url.includes('?') ? '&' : '?'
   return `${url}${separator}v=${version}`
+}
+
+/**
+ * 构建画布实例 Retina 级缩略图 URL（后端收敛档位 360/540/720），可选拼接局部破缓存版本参数。
+ */
+export function buildCanvasThumbUrl(
+  instanceId?: number | null,
+  width: 360 | 540 | 720 = 540,
+  version?: number
+): string {
+  if (!instanceId) return ''
+  const base = `/api/canvases/instances/${instanceId}/thumb?w=${width}`
+  return version ? `${base}&v=${version}` : base
+}
+
+/**
+ * 画布缩略图加载失败时的一次性回退守卫：回退至原图 URL，禁止重复触发死循环。
+ */
+export function handleCanvasThumbError(event: Event, fallbackOriginalUrl?: string | null): void {
+  const img = event.target as HTMLImageElement | null
+  if (!img || !fallbackOriginalUrl) return
+  if (img.dataset.fallbackApplied === '1') return
+  img.dataset.fallbackApplied = '1'
+  img.src = fallbackOriginalUrl
 }
 

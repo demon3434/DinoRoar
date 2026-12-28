@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.dinoroar"
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "1.4.1"
+        versionCode = 51
+        versionName = "1.4.20"
     }
 
     splits {
@@ -78,8 +78,7 @@ kotlin {
     compilerOptions {
         // 全局声明实验性 API opt-in，避免 Compose Compiler 插件二次验证报错
         freeCompilerArgs.addAll(
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=androidx.media3.common.util.UnstableApi"
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api"
         )
     }
 }

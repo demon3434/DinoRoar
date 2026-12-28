@@ -226,10 +226,14 @@
     justify-content: center;
     gap: 4px;
 }
-.btn-outline-purple:hover {
+.btn-outline-purple:hover:not(:disabled) {
     background: rgba(124, 58, 237, 0.16) !important;
     border-color: #7c3aed !important;
     box-shadow: 0 2px 8px rgba(124, 58, 237, 0.2);
+}
+.btn-outline-purple:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 /* 醒目红色警示轮廓按钮（用于批量删除等操作入口） */

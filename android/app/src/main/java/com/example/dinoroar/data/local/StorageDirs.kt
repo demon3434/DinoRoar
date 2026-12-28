@@ -18,6 +18,7 @@ object StorageDirs {
     const val USER_SCOPED_DIR_NAME = "user_scoped"
     const val COLLECTION_COVERS_ASSET_TYPE = "collections"
     const val APP_UPDATES_ASSET_TYPE = "app_updates"
+    const val IMAGE_CACHE_ASSET_TYPE = "image_cache"
 
     private val LEGACY_USER_MEDIA_PREFIXES = listOf(
         "REC_",
@@ -89,6 +90,16 @@ object StorageDirs {
 
     fun appUpdatesCacheDir(context: Context): File =
         appUpdatesCacheDir(context.cacheDir)
+
+    /**
+     * L2：当前服务器 Coil 公共图片磁盘缓存目录（`cacheDir/server_scoped/image_cache/`）。
+     * 仅承载贴纸、画布、合集封面等公共素材；同服换号复用，切服或断连随 L2 整目录清空。
+     */
+    fun imageCacheDir(cacheDir: File): File =
+        serverAssetSubDir(cacheDir, IMAGE_CACHE_ASSET_TYPE)
+
+    fun imageCacheDir(context: Context): File =
+        imageCacheDir(context.cacheDir)
 
     /**
      * L3：用户隐私媒体缓存与临时采集目录（`cacheDir/user_scoped`）。

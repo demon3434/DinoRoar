@@ -116,10 +116,18 @@ def resolve_transaction_asset(db: Session, tx: models.EggEnergyTransaction) -> D
 
     elif tx.target_type_id == 3:  # LOG
         is_media_reward = bool(tx.request_uuid and tx.request_uuid.startswith("log_media_reward_"))
-        title = "日记配图加成奖励" if is_media_reward else "手账日记奖励"
+        is_ai_read_reward = (tx.event_type_id == 202)
+        if is_ai_read_reward:
+            title = "仔细阅读建议奖励"
+            badge_label = "阅读建议"
+        elif is_media_reward:
+            title = "日记配图加成奖励"
+            badge_label = "日记配图"
+        else:
+            title = "手账日记奖励"
+            badge_label = "手账日记"
         direction = "EARN"
         theme_color = "#10B981"
-        badge_label = "日记配图" if is_media_reward else "手账日记"
         log = db.query(models.Log).filter(models.Log.id == tx.target_id).first()
         if log:
             dino = db.query(models.DinoConfig).filter(models.DinoConfig.id == log.mood_dino_id).first()
@@ -129,7 +137,12 @@ def resolve_transaction_asset(db: Session, tx: models.EggEnergyTransaction) -> D
                 if (log.title and log.title.strip())
                 else f"{log.incident_date.strftime('%Y-%m-%d') if log.incident_date else ''} 手账"
             )
-            prefix_desc = "🖼️ 配图/多媒体加成" if is_media_reward else "📖 关联日记"
+            if is_ai_read_reward:
+                prefix_desc = "🦕 仔细阅读伙伴建议"
+            elif is_media_reward:
+                prefix_desc = "🖼️ 配图/多媒体加成"
+            else:
+                prefix_desc = "📖 关联日记"
             subtitle = f"{prefix_desc}: 《{diary_title}》 · {dino_name}"
             image_url = (
                 (dino.image_url if dino.image_url.startswith("/") else f"/static/images/dinosaurs/{dino.image_url}")

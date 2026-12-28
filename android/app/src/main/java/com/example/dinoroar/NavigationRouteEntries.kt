@@ -7,6 +7,8 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.data.repository.AiRepository
+import com.example.dinoroar.data.sync.AiNotificationCoordinator
 import com.example.dinoroar.data.sync.SessionResetCoordinator
 import com.example.dinoroar.data.sync.SyncManager
 import com.example.dinoroar.media.AudioRecorder
@@ -51,7 +53,9 @@ data class MainNavDependencies(
     val mediaCompressor: MediaCompressor,
     val sessionManager: SessionManager,
     val sessionResetCoordinator: SessionResetCoordinator,
-    val appUpdateManager: AppUpdateManager
+    val appUpdateManager: AppUpdateManager,
+    val aiRepository: AiRepository,
+    val aiNotificationCoordinator: AiNotificationCoordinator
 )
 
 /**
@@ -132,11 +136,14 @@ fun buildMainEntryProvider(
             apiService = deps.apiService,
             connectionManager = deps.connectionManager,
             networkRouteManager = deps.networkRouteManager,
+            aiRepository = deps.aiRepository,
+            aiNotificationCoordinator = deps.aiNotificationCoordinator,
             onNavigateToCreate = { editUuid -> backStack.add(LogCreate(editingLogUuid = editUuid)) },
             onNavigateToSettings = { backStack.add(Settings) },
             onNavigateToDetail = { detailUuid -> backStack.add(LogDetail(logUuid = detailUuid)) },
             onNavigateToPersonCategoryManage = { backStack.add(PersonCategoryManage) },
             onNavigateToEnergyLedger = { backStack.add(EnergyLedger) },
+            onNavigateToNotifications = { backStack.add(AiNotifications) },
             onLogout = { requestSafeLogout(false) },
             modifier = Modifier.fillMaxSize()
         )
@@ -148,9 +155,31 @@ fun buildMainEntryProvider(
             syncManager = deps.syncManager,
             apiService = deps.apiService,
             securePrefs = deps.securePrefs,
+            aiRepository = deps.aiRepository,
+            aiNotificationCoordinator = deps.aiNotificationCoordinator,
             logUuid = key.logUuid,
+            initialPhotoUuid = key.initialPhotoUuid,
+            initialPlayMode = key.initialPlayMode,
             onNavigateBack = { backStack.removeLastOrNull() },
             onNavigateToEdit = { editUuid -> backStack.add(LogCreate(editingLogUuid = editUuid)) },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+
+    entry<AiNotifications> {
+        com.example.dinoroar.ui.ai.AiNotificationsScreen(
+            aiRepository = deps.aiRepository,
+            aiNotificationCoordinator = deps.aiNotificationCoordinator,
+            onNavigateBack = { backStack.removeLastOrNull() },
+            onNavigateToDetail = { diaryUuid, photoUuid, playMode ->
+                backStack.add(
+                    LogDetail(
+                        logUuid = diaryUuid,
+                        initialPhotoUuid = photoUuid,
+                        initialPlayMode = playMode
+                    )
+                )
+            },
             modifier = Modifier.fillMaxSize()
         )
     }

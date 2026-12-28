@@ -100,8 +100,9 @@ const emit = defineEmits<{
   border: 1px solid var(--input-border, rgba(0, 0, 0, 0.12));
   color: var(--text-main);
   border-radius: 6px;
-  padding: 2px 6px;
+  padding: 0 6px;
   height: 28px;
+  line-height: 1.3;
   font-size: 0.82rem;
   outline: none;
   cursor: pointer;

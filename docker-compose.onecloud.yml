@@ -26,6 +26,7 @@ services:
       - STT_MODELS_DIR=/workspace/data/stt_models
       - UPLOAD_DIR=/workspace/uploads
       - DATA_DIR=/workspace/data
+      - TMPDIR=/workspace/uploads/temp/multipart
     volumes:
       # 建议将持久化目录挂载至外接 USB 存储，避免占用机身小容量 eMMC
       - ${HOST_DATA_DIR:-/mnt/usb/dinoroar/data}:/workspace/data

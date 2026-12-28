@@ -386,10 +386,12 @@ function renderLogDetail(log) {
             const titleStr = ` - "${displayTitle}"`;
             
             if (att.mime_type.startsWith('image/')) {
+                const safeUuid = String(att.uuid || '').replace(/"/g, '&quot;');
+                const safeTitle = String(displayTitle || '照片预览').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
                 return `
                     <div style="display:flex; flex-direction:column; gap:4px; width:100%; margin-bottom:10px;">
                         <span style="font-size:0.75rem; color:var(--text-muted);">📷 图片印记${titleStr} (${sizeStr})：</span>
-                        <a href="${dlUrl}" target="_blank" style="display:inline-block;"><img class="media-attachment" src="${dlUrl}" alt="${att.file_name}" style="max-height:160px; border-radius:10px; border:1px solid rgba(255,255,255,0.1);"></a>
+                        <img class="media-attachment diary-photo-previewable" src="${dlUrl}" alt="${att.file_name}" data-photo-uuid="${safeUuid}" data-photo-title="${safeTitle}" style="max-height:160px; width:fit-content; border-radius:10px; border:1px solid rgba(255,255,255,0.1); cursor:pointer;">
                     </div>
                 `;
             } else if (att.mime_type.startsWith('video/')) {
@@ -424,7 +426,35 @@ function renderLogDetail(log) {
         mediaHtml += '</div>';
     }
     
+    window.__currentDiaryAttachments = log.attachments || [];
     contentBody.innerHTML = metaHtml + personsHtml + mainContentHtml + reflectionHtml + mediaHtml;
+    contentBody.querySelectorAll('.diary-photo-previewable').forEach((imgEl) => {
+        imgEl.addEventListener('click', () => {
+            const pUuid = imgEl.getAttribute('data-photo-uuid');
+            const pTitle = imgEl.getAttribute('data-photo-title') || '照片预览';
+            const src = imgEl.getAttribute('src');
+            if (window.DinoPhotoPlay && typeof window.DinoPhotoPlay.openPhotoLightbox === 'function') {
+                window.DinoPhotoPlay.openPhotoLightbox(pUuid, src, pTitle);
+            } else if (typeof openLightbox === 'function') {
+                openLightbox(src, pTitle);
+            }
+        });
+    });
+    window.dispatchEvent(new CustomEvent('dinoroar:diaryLoaded'));
+    // 支持从铃铛通知直达对应照片大图与花样
+    const curParams = new URLSearchParams(window.location.search);
+    const targetPhotoUuid = curParams.get('photo_uuid');
+    const targetPlayMode = curParams.get('play_mode') || null;
+    if (targetPhotoUuid && !window.__photoDeepLinkConsumed) {
+        window.__photoDeepLinkConsumed = true;
+        const hitImg = Array.from(contentBody.querySelectorAll('.diary-photo-previewable'))
+            .find((el) => el.getAttribute('data-photo-uuid') === targetPhotoUuid);
+        if (hitImg && window.DinoPhotoPlay && typeof window.DinoPhotoPlay.openPhotoLightbox === 'function') {
+            window.DinoPhotoPlay.openPhotoLightbox(
+                targetPhotoUuid, hitImg.getAttribute('src'), hitImg.getAttribute('data-photo-title') || '照片预览', targetPlayMode
+            );
+        }
+    }
 }
 
 function goBackToSearch() {

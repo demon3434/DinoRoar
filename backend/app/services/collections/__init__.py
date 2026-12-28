@@ -6,7 +6,6 @@ from .crud import (
     COLLECTION_START_ID,
     get_next_collection_id,
     get_next_collection_sort_order,
-    list_collections,
     get_collection_or_raise,
     create_collection,
     update_collection,
@@ -15,6 +14,7 @@ from .crud import (
     delete_collection,
     move_series_to_collection,
 )
+from .query import list_collections
 from .migration import (
     DEFAULT_COLLECTION_SPECS,
     classify_legacy_series_collection_id,

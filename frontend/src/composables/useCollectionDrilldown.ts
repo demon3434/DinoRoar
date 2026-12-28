@@ -1,4 +1,4 @@
-import { ref, computed, watch, type Ref } from 'vue'
+import { ref, computed, watch, onBeforeUnmount, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AssetCollectionItem } from '@/api/collections'
 import { useDragReorder } from '@/composables/useDragReorder'
@@ -15,15 +15,18 @@ export interface DrilldownSeriesBase {
 
 export interface CollectionDrilldownOptions<TSeries extends DrilldownSeriesBase> {
   collections: Ref<AssetCollectionItem[]>
-  seriesList: Ref<TSeries[]>
+  /** 当前合集已加载的系列摘要列表（按需单合集加载） */
+  activeSeriesList: Ref<TSeries[]>
   searchKeyword: Ref<string>
   isExportMode: Ref<boolean>
-  getChildNames: (series: TSeries) => string[]
+  /** 服务端穿透搜索回调（由调用方结合 250ms 防抖与 requestSeq 实现） */
+  onSearchRemote: (keyword: string) => Promise<TSeries[]>
   onSeriesReorder: (orderedIds: number[]) => Promise<void>
 }
 
 /**
- * 贴纸/画布管理端通用的二级主题合集下钻、穿透搜索、合集与系列分域拖拽及批量移动状态控制。
+ * 贴纸/画布管理端通用的二级主题合集按需下钻、250ms 防抖服务端穿透搜索、
+ * 合集内拖拽排序及批量移动状态控制（已彻底解耦全量 seriesList）。
  */
 export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
   options: CollectionDrilldownOptions<TSeries>
@@ -37,6 +40,11 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
   const isMoveModalOpen = ref(false)
   const movingSeriesIds = ref<number[]>([])
 
+  const searchResults = ref<TSeries[]>([]) as Ref<TSeries[]>
+  const searching = ref(false)
+  let searchTimer: ReturnType<typeof setTimeout> | null = null
+  let searchSeq = 0
+
   function syncCollectionFromRoute() {
     const raw = route.query.collectionId
     if (typeof raw === 'string' && /^\d+$/.test(raw)) {
@@ -47,6 +55,48 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
   }
 
   watch(() => route.query.collectionId, syncCollectionFromRoute, { immediate: true })
+
+  watch(
+    () => options.searchKeyword.value,
+    (rawKw) => {
+      if (searchTimer) {
+        clearTimeout(searchTimer)
+        searchTimer = null
+      }
+      const kw = rawKw.trim()
+      if (!kw) {
+        searchSeq += 1
+        searchResults.value = []
+        searching.value = false
+        return
+      }
+      searching.value = true
+      const seq = ++searchSeq
+      searchTimer = setTimeout(async () => {
+        try {
+          const rows = await options.onSearchRemote(kw)
+          if (seq === searchSeq) {
+            searchResults.value = rows || []
+          }
+        } catch {
+          if (seq === searchSeq) {
+            searchResults.value = []
+          }
+        } finally {
+          if (seq === searchSeq) {
+            searching.value = false
+          }
+        }
+      }, 250)
+    }
+  )
+
+  onBeforeUnmount(() => {
+    if (searchTimer) {
+      clearTimeout(searchTimer)
+      searchTimer = null
+    }
+  })
 
   const activeCollection = computed<AssetCollectionItem | null>(() => {
     if (activeCollectionId.value === null) return null
@@ -61,30 +111,15 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
 
   const seriesInActiveCollection = computed<TSeries[]>(() => {
     if (activeCollectionId.value === null) return []
-    return options.seriesList.value
-      .filter((s) => s.collection_id === activeCollectionId.value)
+    return options.activeSeriesList.value
       .slice()
       .sort((a, b) => (a.sort_order - b.sort_order) || (a.id - b.id))
   })
 
-  const passThroughSearchResults = computed<TSeries[]>(() => {
-    const kw = options.searchKeyword.value.trim().toLowerCase()
-    if (!kw) return []
-    const colNameById = new Map(options.collections.value.map((c) => [c.id, c.name]))
-    return options.seriesList.value.filter((s) => {
-      const colName = (s.collection_name || colNameById.get(s.collection_id || -1) || '').toLowerCase()
-      return (
-        colName.includes(kw) ||
-        s.name.toLowerCase().includes(kw) ||
-        options.getChildNames(s).some((child) => child.toLowerCase().includes(kw))
-      )
-    })
-  })
-
   const displayedSeries = computed<TSeries[]>(() => {
-    if (viewMode.value === 'SEARCH') return passThroughSearchResults.value
+    if (viewMode.value === 'SEARCH') return searchResults.value
     if (viewMode.value === 'SERIES') return seriesInActiveCollection.value
-    return options.seriesList.value
+    return []
   })
 
   function enterCollection(collectionId: number) {
@@ -125,18 +160,14 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
     isMoveModalOpen.value = true
   }
 
-  // 合集第 1 层禁止调整合集排序（合集排序统一收口至「主题合集管理」）
-  // 第 2 层合集内系列拖拽排序（严禁混入其他合集系列）
+  // 仅支持合集内系列拖拽排序
   const seriesDrag = useDragReorder<TSeries>({
     getList: () => seriesInActiveCollection.value,
     setList: (nextInCol) => {
-      const otherSeries = options.seriesList.value.filter(
-        (s) => s.collection_id !== activeCollectionId.value
-      )
       nextInCol.forEach((s, idx) => {
         s.sort_order = idx + 1
       })
-      options.seriesList.value = [...otherSeries, ...nextInCol]
+      options.activeSeriesList.value = nextInCol
     },
     itemSelector: '.folder-card',
     isDisabled: () =>
@@ -145,6 +176,27 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
       await options.onSeriesReorder(orderedIds)
     }
   })
+
+  async function rerunSearch() {
+    const kw = options.searchKeyword.value.trim()
+    if (!kw) return
+    const seq = ++searchSeq
+    searching.value = true
+    try {
+      const rows = await options.onSearchRemote(kw)
+      if (seq === searchSeq) {
+        searchResults.value = rows || []
+      }
+    } catch {
+      if (seq === searchSeq) {
+        searchResults.value = []
+      }
+    } finally {
+      if (seq === searchSeq) {
+        searching.value = false
+      }
+    }
+  }
 
   function ensureValidActiveCollection() {
     if (
@@ -159,6 +211,8 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
     activeCollectionId,
     activeCollection,
     viewMode,
+    searching,
+    searchResults,
     seriesInActiveCollection,
     displayedSeries,
     isBatchMoveMode,
@@ -168,10 +222,10 @@ export function useCollectionDrilldown<TSeries extends DrilldownSeriesBase>(
     enterCollection,
     exitToCollections,
     ensureValidActiveCollection,
+    rerunSearch,
     toggleBatchMoveMode,
     toggleMoveSelect,
     openMoveModalFor,
     seriesDrag
   }
 }
-

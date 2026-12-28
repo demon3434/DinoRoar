@@ -98,10 +98,15 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`pixel`** | 大地图行走 4 向精灵（李逍遥、王小虎、苏媚步行） | 长边 `<140px` 放大至 `400–520px`；`140–260px` 至多 `2×`；`>512px` 封顶 512px | **`<140px` `RealESRGAN-anime`**；其余 `LANCZOS` | `≤2f→2`，`3f→4`，`≥4f→5 FPS` | 有损 `q=85` | `28` | 不滤阴影 / 不去黑底 | `center`（异尺寸步行建议 `bottom_center`） |
 | **`combat`** | 战斗挥砍动作、Boss 与小怪（妖魔/召唤兽） | 长边 `<140px` 放大 `2×–4×` 至 `≤512px`；`140–259px` 至多 `2×`；`>512px` 封顶 | **`<140px` `RealESRGAN-anime`**；其余 `LANCZOS` | `≤2f→2`，`≤4f→4`，`≤8f→5`，`>8f→6 FPS` | 有损 `q=85` | `28` | **默认滤除阴影帧**（极暗色怪物可显式关闭） | `bottom_center` 或 `center` |
-| **`magic`** | 发光法术、剑气、全屏/局部阵法特效 | 裁切后 `>512px` 封顶 `512px`；`<220px` 至多 `2×` 放大至 `≤440px` | **`LANCZOS`** | 按配置（`1–30 FPS`，常用 `10–14`） | 有损 WebP `q=80, method=2` | **`20`** | 不滤阴影 / 叠加光效开 **`remove_black_glow`** | `center` |
-| **`portrait`** | 角色对话静态立绘与表情差分 | `2×` 放大，长边封顶 `512px` | **`LANCZOS`** | 固定 `1 FPS`（单帧静态透明 WebP） | 有损 WebP `q=90, method=3` | `1` | 均关闭 | `center` |
+| **`magic`** | 发光法术、剑气、全屏/局部阵法特效 | `auto_hd_floor` 下 `≤320px` 抬升至 `360–400px`（实体法术 `440px`），`>512px` 封顶 `512px` | **黑底前置 `realesrgan-x4plus`**（先超分后 `Luma-to-Alpha`） | 按配置（`1–30 FPS`，常用 `10–14`） | 有损 WebP `q=80, method=2` | **`20`** | 不滤阴影 / 叠加光效开 **`remove_black_glow`** | `center` |
+| **`portrait`** | 角色对话静态立绘与表情差分 | `≤320px` 自动超分并超采样回 `460–512px` | **`RealESRGAN-x4plus-anime` + `xBR Alpha`** | 固定 `1 FPS`（单帧静态透明 WebP） | 有损 WebP `q=90, method=3` | `1` | 均关闭 | `center` |
+| **`item`** | 兵器、服饰、草药丹药、奇珍宝物等去框/去底盘静态物品 | `≤320px` 自动 4× 超分并超采样回 `460–512px` | **`RealESRGAN-x4plus-anime` + `xBR Alpha`**（+ 众数/泛洪抠图） | 固定 `1 FPS`（单帧静态透明 WebP） | 有损 WebP `q=90, method=3` | `1` | 先去框/去底盘并做 `inspect_cutout_quality` 自动质检，发光件走 `glow_cutout` | `center` |
 
-> **低分老游戏精灵 `RealESRGAN-anime`（+ 色度保真）超分说明**：当 `pixel` 或 `combat` 类别贴纸裁切后长边 `< 140px`（需 `3×~5×` 放大）时，[`sprite_upscaler.py`](../scripts/animated_sticker_toolkit/sprite_upscaler.py) 默认启用 `realesrgan_anime` 分支：对前景 RGB 执行透明区外推防黑边、调用 `realesrgan-ncnn-vulkan`（`realesrgan-x4plus-anime`）批量目录推理、在 YCbCr 空间贴合原图色度防止肤色偏红偏深，并对 Alpha 通道执行 `xBR` + `0.65px` 抗锯齿平滑；同时保留已屏蔽的 `xbr` 分支代码，若缺失本地可执行文件或科学计算库则按 `realesrgan_anime → xbr → LANCZOS` 自动降级。
+> **Clean Two-Pass v2 与零静默降级规范**：
+> - `ffmpeg.exe` 与 `realesrgan-ncnn-vulkan.exe` 已统一内置在 `scripts/animated_sticker_toolkit/bin/` 下（`bin/ffmpeg/ffmpeg.exe`、`bin/realesrgan/realesrgan-ncnn-vulkan.exe`，受 `.gitignore` 忽略）；[`sprite_upscaler.py`](../scripts/animated_sticker_toolkit/sprite_upscaler.py) 按 `环境变量 → 相对路径 → PATH` 探测，批处理入口**必须**调用 `assert_upscaler_ready(require_ffmpeg=True)` 并开启 `strict_upscaler=True`，杜绝跨用户缺少 `ffmpeg`/`scipy` 导致的静默降级。
+> - **Clean Two-Pass v2**：当 `in_long * 5.2 < tgt_long`（需超过 `5.2×` 放大的超迷你精灵）时才触发两轮 4× RealESRGAN；Pass 2 直接接收 Pass 1 的纯 AI RGB（中间不混入 LANCZOS YCbCr 模糊、不二次外推脏边），Alpha 通道连续执行 1/2 次干净 `xBR 4×` 后仅在末尾做单次 `sigma=0.65` 抗锯齿平滑，最终仅执行一次 YCbCr 色度保真（`Y=0.88×AI+0.12×Ref`、`CbCr=0.75×Ref+0.25×AI`）。
+> - **黑底前置发光超分（`preglow_upscale=True`）**：对 `≤320px` 且开启 `remove_black_glow=True` 的低分发光法术/奇蛊/鬼火，先将共享裁切区（外扩 4px 上下文）合成为纯黑底，用写实模型 `realesrgan-x4plus`（避免卡通模型切出硬边黑线）完成 1/2 轮超分后再执行 `Luma-to-Alpha` 与联合零留白裁切，兼顾星芒锐利与柔光过渡。
+> - **后端静态 WebP 无损透传**：[`import_export.py`](../backend/app/services/stickers/import_export.py) 对预编码的动态及静态 `.webp` 均直接原字节透传，严禁被 Pillow 默认 `quality=80` 二次有损重压。
 >
 > **与后台在线多帧合成器的一致性**：Web 管理端「新增贴纸 → 多帧合成动图」对应的后端服务 [`animated_builder.py`](../backend/app/services/stickers/animated_builder.py)（`build_animated_webp` / `crop_frames_union_bbox`）已同步对齐本规范：默认 `auto_crop=True`、`pad=0`，同样遵循“先去黑底 → 画布对齐 → Alpha 联合包围盒裁切 → 缩放 → 非最近邻缩放后兜底再裁切”的顺序。
 
@@ -128,16 +133,16 @@ DinoRoar Android 端（[`StickerCanvasGeometry.kt`](../android/app/src/main/java
 - **硬性命名与编码约束**：
   1. 贴纸 `name` 去除空格后**严格 ≤ 6 个汉字/字符**（超过服务端校验直接报错 400）。
   2. ZIP 内部路径**一律使用 POSIX 正斜杠 `/`**，JSON 统一 `UTF-8` 编码。
-  3. 仅依赖 `series_{id}_{name}` 隔离磁盘目录；**系列 ID 建议按游戏分区分配独立正整数段**：
-     - 《新仙剑》使用 `1001 ~ 1004`；
-     - 未来《仙剑二》建议使用 **`2001 ~ 2004`**（`sort_order` 从 `201` 起）。
+  3. 仅依赖 `series_{id}_{name}` 隔离磁盘目录；**系列 ID 建议按游戏分区分配独立正整数段**（ZIP 2.0 同步在 `pack_info.json` 写入 `spec_version: "2.0"`、`collections` 列表及各系列 `collection_name`）：
+     - 《新仙剑》原系列 `1001 ~ 1004` + 全家桶增补 **`1005 ~ 1010`**（`1005` 萌宠奇趣、`1006` 奇蛊法宝、`1007` 神兵利器、`1008` 华服配饰、`1009` 灵草仙药、`1010` 奇珍宝物）；
+     - 《仙剑二》原系列 `2001 ~ 2007` + 全家桶增补 **`2008 ~ 2012`**（`2008` 萌宠奇趣、`2009` 神兵利器、`2010` 华服配饰、`2011` 灵草仙药、`2012` 奇珍宝物，`sort_order` 从 `201` 起）。
 
-### 4.2 线上贴纸无损更新流程
+### 4.2 线上贴纸无损更新与增量增补流程
 
-若某个系列已在生产/测试服上线，后续修正裁边或替换高清动图时：
-1. 保持原有 **`series_name`** 与每张贴纸的 **`name`** 不变。
-2. 在 Web 管理端「贴纸管理 → 导入贴纸包」上传新 ZIP，冲突策略选择 **「覆盖同名系列」**。
-3. 服务端（[`import_export.py`](../backend/app/services/stickers/import_export.py)）会自动复用已有 `series.id` 与 `sticker.id`，删除旧图并写入新 UUID 图片 URL，**孩子已兑换背包、已发布手账日记中的贴纸引用 100% 保留且自动热更新为新图**。
+1. **修正既有贴纸图片/定价**（覆盖同名）：保持原有 `series_name` 与 `name` 不变，使用 **「覆盖同名系列」**（`merge`）上传，服务端复用 `series.id` 与 `sticker.id` 并更新图片 URL（注意：仅会改写 ZIP 内包含的同名贴纸，未包含的老贴纸零触碰）。
+2. **向已上线系列安全增补新贴纸（双产物规范）**：严禁直接把含老贴纸的全量母包上传做 `merge`（会重写老贴纸 UUID 触发客户端全量重下）；必须产出两套 ZIP 2.0：
+   - **权威全量母包**：供全新服务器或归档留存（如 `docs/贴纸素材/新仙剑/`）；
+   - **纯增量补丁 ZIP + 新增独立系列单系列 ZIP**：预检强制断言补丁 ZIP 与线上既有贴纸零重名交集，再使用 [`upload_sticker_packs.py`](../scripts/game_assets/upload_sticker_packs.py) 按 `merge` 逐包导入并核验老贴纸 `(id, image_url)` 100% 未变更。
 
 ---
 

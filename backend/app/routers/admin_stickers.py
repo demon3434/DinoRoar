@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/stickers", tags=["Stickers Admin"])
 
 
 @router.post("/admin/series", response_model=StickerSeriesResponse)
-async def create_sticker_series(
+def create_sticker_series(
     payload: StickerSeriesCreate,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -268,7 +268,7 @@ async def sort_admin_stickers_by_series(
 @router.put("/admin/series/sort")
 @router.post("/admin/series/sort")
 @router.post("/admin/series/reorder")
-async def sort_admin_series(
+def sort_admin_series(
     payload: StickerSeriesSortRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -282,7 +282,7 @@ async def sort_admin_series(
 
 
 @router.put("/admin/series/{series_id}", response_model=StickerSeriesResponse)
-async def rename_admin_series(
+def rename_admin_series(
     series_id: int,
     payload: StickerSeriesRenameRequest,
     current_user: User = Depends(get_current_admin),
@@ -310,7 +310,7 @@ async def rename_admin_series(
 
 
 @router.post("/admin/series/{series_id}/toggle-active", response_model=StickerSeriesResponse)
-async def toggle_active_admin_series(
+def toggle_active_admin_series(
     series_id: int,
     payload: StickerSeriesToggleActiveRequest,
     current_user: User = Depends(get_current_admin),
@@ -332,7 +332,7 @@ async def toggle_active_admin_series(
 
 
 @router.delete("/admin/series/{series_id}/cascade")
-async def cascade_delete_series(
+def cascade_delete_series(
     series_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -348,7 +348,7 @@ async def cascade_delete_series(
 
 
 @router.delete("/admin/series/{series_id}")
-async def delete_admin_series(
+def delete_admin_series(
     series_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -364,7 +364,7 @@ async def delete_admin_series(
 
 
 @router.post("/admin/batch-delete")
-async def batch_delete_stickers(
+def batch_delete_stickers(
     payload: StickerBatchDeleteRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -381,7 +381,7 @@ async def batch_delete_stickers(
 
 @router.delete("/admin/{sticker_id}")
 @router.delete("/admin/stickers/{sticker_id}")
-async def delete_admin_sticker(
+def delete_admin_sticker(
     sticker_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -463,7 +463,7 @@ async def update_admin_sticker(
 @router.post("/admin/stickers/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
 @router.post("/admin/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
 @router.post("/{sticker_id}/toggle-active", response_model=StickerConfigResponse)
-async def toggle_active_admin_sticker(
+def toggle_active_admin_sticker(
     sticker_id: int,
     payload: Optional[StickerToggleActiveRequest] = Body(default=None),
     current_user: User = Depends(get_current_admin),

@@ -33,18 +33,7 @@
             margin: 0 auto;
         }
 
-        /* Top Header Navigation */
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 40px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            padding: 15px 30px;
-            border-radius: 20px;
-            backdrop-filter: blur(10px);
-        }
+        /* 通用页头已由各视图 scoped 样式或组件自行控制，不再设置全局裸 header 样式以免叠加多余留白 */
 
         .user-greeting {
             display: flex;

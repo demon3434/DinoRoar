@@ -207,6 +207,10 @@ class StickerConfig(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     is_deleted = Column(Boolean, nullable=False, default=False)
 
+    __table_args__ = (
+        Index("idx_sticker_configs_series_deleted", "series_id", "is_deleted"),
+    )
+
 
 class CanvasSeries(Base):
     """
@@ -239,6 +243,10 @@ class CanvasSet(Base):
     is_deleted = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
 
+    __table_args__ = (
+        Index("idx_canvas_sets_series_deleted", "series_id", "is_deleted"),
+    )
+
 
 class CanvasInstance(Base):
     """
@@ -259,6 +267,7 @@ class CanvasInstance(Base):
     # 联合唯一性约束，防止同套画布下重复上传相同比例的图片
     __table_args__ = (
         UniqueConstraint("canvas_set_id", "aspect_ratio", name="uq_canvas_set_ratio"),
+        Index("idx_canvas_instances_set_deleted_active", "canvas_set_id", "is_deleted", "is_active"),
     )
 
 
@@ -290,6 +299,10 @@ class ShopItem(Base):
     is_active = Column(Boolean, nullable=False, default=True)  # 是否上架
     is_deleted = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("idx_shop_items_type_target", "item_type", "target_id"),
+    )
 
 
 class Promotion(Base):
@@ -469,6 +482,7 @@ class DailySummary(Base):
 
 
 from .models_boost import EnergyBoostCampaign, EnergyBoostTargetUser  # noqa: E402,F401
+from .models_asset_io import AssetIoConfig  # noqa: E402,F401
 
 
 

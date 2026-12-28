@@ -13,6 +13,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.AttachmentEntity
+import com.example.dinoroar.data.local.DiaryDraftAttachmentSnapshot
+import com.example.dinoroar.data.local.DiaryDraftSnapshot
+import com.example.dinoroar.data.local.DiaryDraftStickerSnapshot
+import com.example.dinoroar.data.local.DiaryDraftStore
 import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
@@ -62,6 +66,7 @@ class LogCreateViewModel(
         syncManager = syncManager,
         securePrefs = securePrefs
     )
+    private val draftStore = DiaryDraftStore(securePrefs)
 
     // 1. 核心表单状态
     var selectedMoodDinoId by mutableStateOf(1)
@@ -109,6 +114,8 @@ class LogCreateViewModel(
     // 3. 阻塞/加载状态
     var isCompressing by mutableStateOf(false)
     var isRefreshingRemote by mutableStateOf(false)
+    var showRestoredDraftBanner by mutableStateOf(false)
+        private set
 
     init {
         initStickerCache()
@@ -178,11 +185,104 @@ class LogCreateViewModel(
                         val initialAtts = repository.getAttachmentsForLogFlow(editingLogUuid).first()
                         mediaManager.loadExistingAttachments(initialAtts, cacheDir)
                     }
+                } else {
+                    restoreNewDiaryDraftIfPresent()
                 }
             } catch (e: Exception) {
                 Log.e("LogCreateViewModel", "Load attachments or canvas failed", e)
             }
         }
+    }
+
+    private suspend fun restoreNewDiaryDraftIfPresent() {
+        val draft = draftStore.loadNewDraft() ?: return
+        selectedMoodDinoId = draft.selectedMoodDinoId
+        title = draft.title
+        content = draft.content
+        ownThoughts = draft.ownThoughts
+        selectedPersonUuids = draft.selectedPersonUuids.toSet()
+        canvasInstanceId = draft.canvasInstanceId?.takeIf { it > 0 }
+        canvasAspectRatio = draft.canvasAspectRatio.ifBlank { "2:1" }
+        canvasImageUrl = draft.canvasImageUrl?.takeIf { it.isNotBlank() }
+        canvasCollectionId = canvasInstanceId?.let { id ->
+            withContext(Dispatchers.IO) { repository.getCanvasCollectionId(id) }
+        }
+        stickers.clear()
+        stickers.addAll(
+            draft.stickers.map {
+                StickerInfo(
+                    dinoId = it.dinoId,
+                    x = it.x,
+                    y = it.y,
+                    scale = it.scale,
+                    rotation = it.rotation,
+                    flipH = it.flipH,
+                    flipV = it.flipV
+                )
+            }
+        )
+        clampStickersToAspectRatio(stickers, canvasAspectRatio)
+        cleanContentHasBeenParsed = true
+        mediaManager.restoreDraftAttachments(draft.attachments)
+        showRestoredDraftBanner = true
+    }
+
+    /** 仅针对新建日记立即落盘当前草稿（防止拍照切出、系统杀进程或异常丢失）。 */
+    fun persistDraftNow() {
+        if (isEditMode || !isInitialized || isCompressing) return
+        val attSnapshots = tempAttachments.mapNotNull { att ->
+            val file = att.file
+            if (att.status == "ready" && file != null && file.exists()) {
+                DiaryDraftAttachmentSnapshot(
+                    uuid = att.uuid,
+                    type = att.type.name,
+                    filePath = file.absolutePath,
+                    md5 = att.md5,
+                    title = att.title
+                )
+            } else null
+        }
+        val snapshot = DiaryDraftSnapshot(
+            selectedMoodDinoId = selectedMoodDinoId,
+            title = title,
+            content = content,
+            ownThoughts = ownThoughts,
+            selectedPersonUuids = selectedPersonUuids.toList(),
+            stickers = stickers.map {
+                DiaryDraftStickerSnapshot(
+                    dinoId = it.dinoId,
+                    x = it.x,
+                    y = it.y,
+                    scale = it.scale,
+                    rotation = it.rotation,
+                    flipH = it.flipH,
+                    flipV = it.flipV
+                )
+            },
+            canvasInstanceId = canvasInstanceId?.takeIf { it > 0 },
+            canvasAspectRatio = canvasAspectRatio,
+            canvasImageUrl = canvasImageUrl,
+            attachments = attSnapshots,
+            savedAtEpochMs = System.currentTimeMillis()
+        )
+        draftStore.saveNewDraft(snapshot)
+    }
+
+    fun dismissRestoredDraftBanner() {
+        showRestoredDraftBanner = false
+    }
+
+    fun discardRestoredDraft() {
+        draftStore.clearNewDraft()
+        resetForm()
+        showRestoredDraftBanner = false
+    }
+
+    fun discardDraftAndClearSession() {
+        if (!isEditMode) {
+            draftStore.clearNewDraft()
+        }
+        clearSession()
     }
 
     private suspend fun loadCanvasState(editingLogUuid: String?) {
@@ -239,6 +339,7 @@ class LogCreateViewModel(
         skipSync: Boolean,
         onResult: (success: Boolean, message: String?) -> Unit
     ) {
+        if (isCompressing) return
         val params = DiarySaveParams(
             editingLogUuid = editingLogUuid,
             isEditMode = isEditMode,
@@ -267,6 +368,9 @@ class LogCreateViewModel(
         viewModelScope.launch {
             when (val result = saveUseCase.execute(params)) {
                 is DiarySaveResult.Success -> {
+                    if (!isEditMode) {
+                        draftStore.clearNewDraft()
+                    }
                     clearSession()
                     isCompressing = false
                     result.rewardedDinoId?.let { dinoId ->
@@ -337,6 +441,7 @@ class LogCreateViewModel(
         initialStickerIds.clear()
         isCompressing = false
         isRefreshingRemote = false
+        showRestoredDraftBanner = false
         editingLogUuid = null
     }
 

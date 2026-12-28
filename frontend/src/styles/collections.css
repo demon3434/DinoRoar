@@ -105,7 +105,7 @@
   font-size: 0.78rem;
   color: var(--text-muted);
   line-height: 1.4;
-  min-height: 2.2em;
+  min-height: 2.8em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -114,23 +114,32 @@
 
 .collection-stats-row {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .collection-stat-chip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
   font-size: 0.74rem;
   font-weight: 700;
-  padding: 3px 8px;
+  line-height: 1.3;
+  padding: 5px 10px;
   border-radius: 8px;
   background: var(--surface-subtle);
   border: 1px solid var(--card-border);
   color: var(--text-main);
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: all 0.18s ease;
 }
 
-.collection-stat-chip:hover {
+.collection-stat-chip:hover:not(:disabled) {
   border-color: var(--primary);
   color: var(--primary);
 }

@@ -55,7 +55,9 @@ const lightboxImageUrl = ref('')
 const lightboxTitle = ref('')
 
 const seriesHaveCollectionName = computed(() =>
-  localSeriesList.value.some((s: any) => Boolean(s.collection_name && s.collection_name.trim()))
+  localSeriesList.value.some((s: any) =>
+    Boolean((s.collection_name || s.source_collection_name || '').trim())
+  )
 )
 
 function openLightbox(url: string, title: string) {
@@ -166,16 +168,20 @@ async function handleConfirmImportSubmit() {
 
   isImporting.value = true
   try {
-    const res: any = await apiClient.post('/api/canvases/admin/import/confirm', {
-      temp_token: props.tempToken,
-      selected_series_names: selectedSeriesNames,
-      conflict_resolution: importConflictResolution.value,
-      selected_sets_map: selectedSetsMapPayload,
-      use_pack_collections: collectionConfig.value.usePackCollections,
-      target_collection_id: collectionConfig.value.targetCollectionId,
-      new_collection_name: collectionConfig.value.newCollectionName || null,
-      new_collection_description: collectionConfig.value.newCollectionDescription || null
-    })
+    const res: any = await apiClient.post(
+      '/api/canvases/admin/import/confirm',
+      {
+        temp_token: props.tempToken,
+        selected_series_names: selectedSeriesNames,
+        conflict_resolution: importConflictResolution.value,
+        selected_sets_map: selectedSetsMapPayload,
+        use_pack_collections: collectionConfig.value.usePackCollections,
+        target_collection_id: collectionConfig.value.targetCollectionId,
+        new_collection_name: collectionConfig.value.newCollectionName || null,
+        new_collection_description: collectionConfig.value.newCollectionDescription || null
+      },
+      { timeout: 300_000 }
+    )
     showToast(res?.message || `成功导入 ${totalSelectedSetsCount.value} 套画布！`, 'success')
     emit('update:open', false)
     emit('import-success')

@@ -23,11 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.StickerExchangeRequest
 import com.example.dinoroar.network.StickerSeriesDto
+import com.example.dinoroar.ui.common.AssetImageRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -117,15 +117,12 @@ fun StickerExchangeCartDrawer(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val localRes = com.example.dinoroar.ui.main.getStickerLocalResource(sticker.image_url)
-                                val modelData: Any = if (localRes != null) localRes else {
-                                    if (sticker.image_url.startsWith("/static/")) serverBaseUrl + sticker.image_url else sticker.image_url
-                                }
                                 AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(modelData)
-                                        .crossfade(true)
-                                        .build(),
+                                    model = AssetImageRequests.buildStickerImageRequest(
+                                        context = context,
+                                        imageUrl = sticker.image_url,
+                                        serverBaseUrl = serverBaseUrl
+                                    ),
                                     contentDescription = sticker.name,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier

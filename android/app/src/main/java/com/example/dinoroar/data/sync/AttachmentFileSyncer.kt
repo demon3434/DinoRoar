@@ -31,7 +31,7 @@ data class AttachmentSyncResult(
 
 @Singleton
 class AttachmentFileSyncer @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val attachmentDao: AttachmentDao,
     private val apiService: DinoApiService,
     private val securePrefs: SecurePrefs,

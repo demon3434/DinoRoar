@@ -17,6 +17,7 @@ interface ImportStickerItem {
 interface ImportSeriesItem {
   series_name: string
   collection_name?: string
+  source_collection_name?: string
   sticker_count: number
   is_name_conflict: boolean
   stickers: ImportStickerItem[]
@@ -60,7 +61,9 @@ const collectionConfig = ref<ImportCollectionConfig>({
 })
 
 const seriesHaveCollectionName = computed(() =>
-  props.seriesList.some((s) => Boolean(s.collection_name && s.collection_name.trim()))
+  props.seriesList.some((s) =>
+    Boolean((s.collection_name || s.source_collection_name || '').trim())
+  )
 )
 
 watch(
@@ -105,15 +108,19 @@ async function handleConfirmImportSubmit() {
 
   isImporting.value = true
   try {
-    const res: any = await apiClient.post('/api/stickers/admin/import/confirm', {
-      temp_token: props.tempToken,
-      selected_series_names: selectedImportSeriesNames.value,
-      conflict_resolution: importConflictResolution.value,
-      use_pack_collections: collectionConfig.value.usePackCollections,
-      target_collection_id: collectionConfig.value.targetCollectionId,
-      new_collection_name: collectionConfig.value.newCollectionName || null,
-      new_collection_description: collectionConfig.value.newCollectionDescription || null
-    })
+    const res: any = await apiClient.post(
+      '/api/stickers/admin/import/confirm',
+      {
+        temp_token: props.tempToken,
+        selected_series_names: selectedImportSeriesNames.value,
+        conflict_resolution: importConflictResolution.value,
+        use_pack_collections: collectionConfig.value.usePackCollections,
+        target_collection_id: collectionConfig.value.targetCollectionId,
+        new_collection_name: collectionConfig.value.newCollectionName || null,
+        new_collection_description: collectionConfig.value.newCollectionDescription || null
+      },
+      { timeout: 300_000 }
+    )
     showToast(res?.message || '贴纸包批量导入成功！', 'success')
     emit('update:open', false)
     emit('import-success')

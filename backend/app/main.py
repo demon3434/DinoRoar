@@ -3,13 +3,13 @@ import sys
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import engine, Base, SessionLocal
 from .services.mdns_discovery import broadcaster, get_mdns_settings_and_start
 from .services.server_identity import get_server_id
+from .services.static_cache import CachedStaticFiles, SelectiveGZipMiddleware
 from .services.system_init import init_system_data
 
 # Configure root logger
@@ -42,6 +42,8 @@ async def lifespan(app: FastAPI):
         db = SessionLocal()
         try:
             init_system_data(db)
+            from .services.asset_io_config import ensure_asset_io_config_initialized
+            ensure_asset_io_config_initialized(db)
         finally:
             db.close()
     except Exception as e:
@@ -67,10 +69,25 @@ async def lifespan(app: FastAPI):
         ensure_stt_models_background()
     except Exception as stt_boot_err:
         logger.error(f"Error starting STT offline model bootstrap: {stt_boot_err}")
+
+    # 初始化独立 AI 专属库（dinoroar_ai.db）并拉起单并发异步调度器
+    try:
+        from .ai_database import init_ai_database
+        from .services.ai.worker import ai_worker
+        init_ai_database()
+        ai_worker.start()
+    except Exception as ai_boot_err:
+        logger.error(f"Error initializing AI sidecar database or worker: {ai_boot_err}")
     
     yield
     
-    # Shutdown: Stop mDNS Broadcaster
+    # Shutdown: Stop AI Worker & mDNS Broadcaster
+    try:
+        from .services.ai.worker import ai_worker
+        await ai_worker.stop()
+    except Exception as ai_stop_err:
+        logger.error(f"Lifespan: Error stopping AI worker: {ai_stop_err}")
+
     logger.info("Lifespan: Stopping mDNS broadcaster...")
     try:
         import asyncio
@@ -89,10 +106,10 @@ app = FastAPI(
 from .routers import (
     auth, logs, attachments, admin_users, admin_dashboard,
     pages, persons, categories, dino_config,
-    collections, admin_collections,
+    collections, admin_collections, admin_asset_queries, admin_asset_io,
     stickers, admin_stickers_io, admin_stickers,
     stt, canvases, admin_canvases_io, admin_canvases,
-    shop, checkin, energy, energy_boosts, app_update
+    shop, checkin, energy, energy_boosts, app_update, admin_ai, admin_ai_prompts, admin_ai_profiles, ai_child
 )
 app.include_router(auth.router)
 app.include_router(logs.router)
@@ -105,6 +122,8 @@ app.include_router(categories.router)
 app.include_router(dino_config.router)
 app.include_router(collections.router)
 app.include_router(admin_collections.router)
+app.include_router(admin_asset_queries.router)
+app.include_router(admin_asset_io.router)
 app.include_router(admin_stickers_io.router)
 app.include_router(admin_stickers.router)
 app.include_router(stickers.router)
@@ -117,19 +136,38 @@ app.include_router(checkin.router)
 app.include_router(energy.router)
 app.include_router(energy_boosts.router)
 app.include_router(app_update.router)
+app.include_router(admin_ai.router)
+app.include_router(admin_ai_prompts.router)
+app.include_router(admin_ai_profiles.router)
+app.include_router(ai_child.router)
 
 
-# Mount Static Files
+# Mount Static Files (分级强缓存响应头)
 from pathlib import Path
 uploads_dir = Path(settings.upload_dir)
 uploads_dir.mkdir(parents=True, exist_ok=True)
 static_dir = Path(__file__).resolve().parent / "static"
 dist_assets_dir = static_dir / "dist" / "assets"
 if dist_assets_dir.exists():
-    app.mount("/assets", StaticFiles(directory=str(dist_assets_dir)), name="assets")
+    app.mount(
+        "/assets",
+        CachedStaticFiles(directory=str(dist_assets_dir), mount_prefix="/assets"),
+        name="assets",
+    )
 
-app.mount("/static/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
-app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+app.mount(
+    "/static/uploads",
+    CachedStaticFiles(directory=str(uploads_dir), mount_prefix="/static/uploads"),
+    name="uploads",
+)
+app.mount(
+    "/static",
+    CachedStaticFiles(directory=str(static_dir), mount_prefix="/static"),
+    name="static",
+)
+
+# 选择性 GZip 压缩中间件：仅压缩 >= 1KB 的 JSON/文本，跳过图片与音视频流
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
 
 # Add CORS middleware
 app.add_middleware(

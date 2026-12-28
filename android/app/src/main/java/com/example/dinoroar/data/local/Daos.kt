@@ -246,6 +246,9 @@ interface StickerDao {
     @Query("SELECT * FROM stickers WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC")
     suspend fun getAllActiveStickers(): List<StickerEntity>
 
+    @Query("SELECT * FROM stickers WHERE isDeleted = 0 ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllNonDeletedStickersOnce(): List<StickerEntity>
+
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateAll(stickers: List<StickerEntity>)
@@ -276,6 +279,9 @@ interface AssetCollectionDao {
 interface StickerSeriesDao {
     @Query("SELECT * FROM sticker_series WHERE isDeleted = 0 AND isActive = 1 ORDER BY sortOrder ASC")
     fun getAllActiveSeriesFlow(): Flow<List<StickerSeriesEntity>>
+
+    @Query("SELECT * FROM sticker_series WHERE isDeleted = 0 ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllNonDeletedSeriesOnce(): List<StickerSeriesEntity>
 
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

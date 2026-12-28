@@ -27,18 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.R
 import com.example.dinoroar.network.StickerConfigDto
+import com.example.dinoroar.ui.common.AssetImageRequests
 import com.example.dinoroar.ui.common.StickerCountBadge
 import com.example.dinoroar.ui.diary.STICKER_MAX_COUNT
-import com.example.dinoroar.ui.main.getStickerLocalResource
-
-private fun resolveStickerModelData(imageUrl: String, serverBaseUrl: String): Any {
-    val localRes = getStickerLocalResource(imageUrl)
-    if (localRes != null) return localRes
-    return if (imageUrl.startsWith("/static/")) serverBaseUrl + imageUrl else imageUrl
-}
 
 /**
  * 贴纸选择器网格单项卡片：展示贴纸缩略图、名称与右上角实时剩余库存角标。
@@ -91,11 +84,12 @@ fun StickerPickerGridCard(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(resolveStickerModelData(sticker.image_url, serverBaseUrl))
-                        .crossfade(true)
-                        .error(R.drawable.sticker_fallback_logo)
-                        .build(),
+                    model = AssetImageRequests.buildStickerImageRequest(
+                        context = context,
+                        imageUrl = sticker.image_url,
+                        serverBaseUrl = serverBaseUrl,
+                        errorResId = R.drawable.sticker_fallback_logo
+                    ),
                     contentDescription = sticker.name,
                     contentScale = ContentScale.Fit,
                     colorFilter = if (!isAvailable) {
@@ -216,11 +210,12 @@ fun StickerPickerBottomTray(
                                 .padding(4.dp)
                         ) {
                             AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
-                                    .data(resolveStickerModelData(sticker.image_url, serverBaseUrl))
-                                    .crossfade(true)
-                                    .error(R.drawable.mood_triceratops)
-                                    .build(),
+                                model = AssetImageRequests.buildStickerImageRequest(
+                                    context = LocalContext.current,
+                                    imageUrl = sticker.image_url,
+                                    serverBaseUrl = serverBaseUrl,
+                                    errorResId = R.drawable.mood_triceratops
+                                ),
                                 contentDescription = sticker.name,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()

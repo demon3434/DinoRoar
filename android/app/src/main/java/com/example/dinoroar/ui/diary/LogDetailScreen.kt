@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,10 +66,18 @@ import com.example.dinoroar.data.local.AttachmentEntity
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
+import com.example.dinoroar.data.repository.AiPhotoPlayStore
+import com.example.dinoroar.data.repository.AiRepository
+import com.example.dinoroar.data.sync.AiNotificationCoordinator
 import com.example.dinoroar.data.sync.SyncManager
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.PhotoCompanionPlayOverlay
 import com.example.dinoroar.ui.common.ZoomableImagePreviewDialog
+import com.example.dinoroar.ui.diary.components.AiFeedbackSection
+import com.example.dinoroar.ui.diary.components.LogDetailMoodCard
+import com.example.dinoroar.ui.diary.components.LogDetailOwnThoughtsBox
+import com.example.dinoroar.ui.diary.components.LogDetailTimestamps
 import com.example.dinoroar.ui.main.getDinoMoodLabel
 import com.example.dinoroar.ui.main.getDinoMoodTip
 import com.example.dinoroar.ui.main.getDinoName
@@ -85,7 +94,11 @@ fun LogDetailScreen(
     syncManager: SyncManager,
     apiService: DinoApiService,
     securePrefs: SecurePrefs,
+    aiRepository: AiRepository? = null,
+    aiNotificationCoordinator: AiNotificationCoordinator? = null,
     logUuid: String,
+    initialPhotoUuid: String? = null,
+    initialPlayMode: String? = null,
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -113,7 +126,6 @@ fun LogDetailScreen(
 
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var promoteTargetPerson by remember { mutableStateOf<PersonEntity?>(null) }
-    var previewImageAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var activePlayVideoAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var activePlayVideoUrl by remember { mutableStateOf<String?>(null) }
 
@@ -138,6 +150,25 @@ fun LogDetailScreen(
     val imageAttachments = remember(attachments) { attachments.filter { it.mimeType.startsWith("image/") } }
     val videoAttachments = remember(attachments) { attachments.filter { it.mimeType.startsWith("video/") } }
     val audioAttachments = remember(attachments) { attachments.filter { it.mimeType.startsWith("audio/") } }
+    val previewImageAttachment = remember(viewModel.previewingImageUuid, imageAttachments) {
+        viewModel.previewingImageUuid?.let { uuid -> imageAttachments.firstOrNull { it.uuid == uuid } }
+    }
+    var deepLinkHandled by remember(logUuid, initialPhotoUuid, initialPlayMode) { mutableStateOf(false) }
+
+    LaunchedEffect(initialPhotoUuid, initialPlayMode, imageAttachments) {
+        if (deepLinkHandled || initialPhotoUuid.isNullOrBlank()) return@LaunchedEffect
+        val target = imageAttachments.firstOrNull { it.uuid == initialPhotoUuid } ?: return@LaunchedEffect
+        deepLinkHandled = true
+        val file = StorageDirs.resolveUserMediaFile(context, target.localFilePath, "${target.uuid}_image.png")
+        if (viewModel.ensureImageDownloaded(context, target, file)) {
+            viewModel.openImagePreview(target.uuid, initialPlayMode)
+        }
+    }
+
+    DisposableEffect(viewModel.previewingImageUuid, aiNotificationCoordinator) {
+        aiNotificationCoordinator?.setActiveViewingPhoto(viewModel.previewingImageUuid)
+        onDispose { aiNotificationCoordinator?.setActiveViewingPhoto(null) }
+    }
 
     Scaffold(
         topBar = {
@@ -182,11 +213,12 @@ fun LogDetailScreen(
         containerColor = appColors.darkBg,
         modifier = modifier
     ) { innerPadding ->
+        val detailScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(detailScrollState)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -296,13 +328,26 @@ fun LogDetailScreen(
                 textPrimary = appColors.textPrimary,
                 textSecondary = appColors.textSecondary,
                 onEnsureImageDownloaded = { att, file -> viewModel.ensureImageDownloaded(context, att, file) },
-                onPreviewImage = { previewImageAttachment = it },
+                onPreviewImage = { viewModel.openImagePreview(it.uuid) },
                 onPlayVideo = { att, file ->
                     activePlayVideoUrl = viewModel.resolveVideoPlayUrl(att, file)
                     activePlayVideoAttachment = att
                 },
                 onAudioPlaybackFinished = { att -> viewModel.cacheAudioAfterPlayback(att, StorageDirs.userMediaCacheDir(context)) }
             )
+
+            // 写作伙伴只读建议卡/暖心回信（仅启用白名单或已有缓存时展示，原日记绝不被修改）
+            if (aiRepository != null && aiNotificationCoordinator != null) {
+                AiFeedbackSection(
+                    logUuid = logUuid,
+                    scrollState = detailScrollState,
+                    aiRepository = aiRepository,
+                    aiNotificationCoordinator = aiNotificationCoordinator,
+                    isOnline = syncManager.isOnline(),
+                    imageAttachments = imageAttachments,
+                    onOpenPhotoPreview = { att -> viewModel.openImagePreview(att.uuid) }
+                )
+            }
         }
     }
 
@@ -336,13 +381,61 @@ fun LogDetailScreen(
         )
     }
 
-    // 图片全屏放大预览弹窗
+    // 图片全屏放大预览弹窗（挂载异步队列逗小恐龙浮层，切图/关图不取消后台任务）
     previewImageAttachment?.let { att ->
         val file = StorageDirs.resolveUserMediaFile(context, att.localFilePath, "${att.uuid}_image.png")
+        val tasksByAtt by (aiRepository?.photoPlayStore?.tasksByAttachmentFlow?.collectAsStateWithLifecycle()
+            ?: remember { mutableStateOf(emptyMap()) })
+        val isPlayingThisImage = tasksByAtt[att.uuid]?.any { it.status in AiPhotoPlayStore.ACTIVE_STATUSES } == true
         ZoomableImagePreviewDialog(
             imageUri = Uri.fromFile(file),
             caption = att.title,
-            onDismiss = { previewImageAttachment = null }
+            keepScreenOn = isPlayingThisImage,
+            onDismiss = { viewModel.closeImagePreview() },
+            bottomOverlay = if (aiRepository != null) {
+                {
+                    PhotoCompanionPlayOverlay(
+                        attachmentUuid = att.uuid,
+                        caption = att.title,
+                        aiRepository = aiRepository,
+                        isOnline = syncManager.isOnline(),
+                        state = viewModel.photoPlayState,
+                        onStateChange = viewModel::updatePhotoPlayState,
+                        onEnqueuePlay = { mode, forceRefresh, templateMode, templateId, companionName, canTriggerPlay ->
+                            viewModel.enqueuePhotoPlay(
+                                aiRepository = aiRepository,
+                                aiNotificationCoordinator = aiNotificationCoordinator,
+                                attachmentUuid = att.uuid,
+                                mode = mode,
+                                forceRefresh = forceRefresh,
+                                isOnline = syncManager.isOnline(),
+                                templateMode = templateMode,
+                                templateId = templateId,
+                                companionName = companionName,
+                                canTriggerPlay = canTriggerPlay,
+                                onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                            )
+                        },
+                        onCancelModeTask = { mode ->
+                            viewModel.cancelPhotoPlayMode(aiRepository, att.uuid, mode) { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCancelAllPhotoTasks = {
+                            viewModel.cancelAllPhotoPlayTasks(aiRepository, att.uuid) { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onCancelLogTasks = { targetLogUuid ->
+                            viewModel.cancelQueuedLogPhotoTasks(aiRepository, targetLogUuid) { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+            } else {
+                null
+            }
         )
     }
 
@@ -362,133 +455,5 @@ fun LogDetailScreen(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun LogDetailTimestamps(incidentDate: String, updatedAt: String, version: Int) {
-    val incidentDateFormatted = DateUtils.formatLogDateTime(incidentDate)
-    val updatedAtFormatted = DateUtils.formatLogDateTime(updatedAt)
-    val incidentDateObj = DateUtils.parseLogDate(incidentDate)
-    val updatedAtObj = DateUtils.parseLogDate(updatedAt)
-    val isEdited = version > 1 &&
-        incidentDateObj != null &&
-        updatedAtObj != null &&
-        (updatedAtObj.time - incidentDateObj.time > 10000L)
-
-    Column {
-        Text(
-            text = "写于：$incidentDateFormatted",
-            color = Color.Gray,
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        if (isEdited) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "改于：$updatedAtFormatted",
-                color = Color.Gray,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-    }
-}
-
-@Composable
-private fun LogDetailMoodCard(
-    dinoResId: Int,
-    dinoMood: String,
-    dinoName: String,
-    moodTip: String?,
-    cardBg: Color,
-    neonGreen: Color,
-    neonAmber: Color,
-    textSecondary: Color
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = cardBg),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, Color.Gray.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Image(
-                painter = painterResource(id = dinoResId),
-                contentDescription = dinoName,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.1f)),
-                contentScale = ContentScale.Crop
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = neonGreen, fontWeight = FontWeight.Bold)) {
-                            append(dinoMood)
-                        }
-                        append(" ")
-                        withStyle(SpanStyle(color = neonAmber, fontWeight = FontWeight.Bold)) {
-                            append(dinoName)
-                        }
-                    },
-                    fontSize = 16.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                if (!moodTip.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = moodTip,
-                        color = textSecondary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogDetailOwnThoughtsBox(
-    ownThoughts: String,
-    neonGreen: Color,
-    textPrimary: Color
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-            .border(1.dp, neonGreen.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-            .padding(12.dp)
-    ) {
-        Column {
-            Text(
-                text = "💡 我的悄悄话:",
-                color = neonGreen,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            val thoughtsParagraphs = ownThoughts.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                thoughtsParagraphs.forEach { tParagraph ->
-                    Text(
-                        text = "\u3000\u3000$tParagraph",
-                        color = textPrimary,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 20.sp
-                    )
-                }
-            }
-        }
     }
 }

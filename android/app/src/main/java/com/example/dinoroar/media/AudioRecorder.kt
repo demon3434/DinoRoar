@@ -16,7 +16,7 @@ import javax.inject.Singleton
 
 @Singleton
 class AudioRecorder @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     private val TAG = "AudioRecorder"
     private var mediaRecorder: MediaRecorder? = null

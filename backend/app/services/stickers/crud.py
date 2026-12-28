@@ -36,6 +36,7 @@ def get_nested_stickers_config(
     only_active: bool = True,
     apply_promo: bool = True,
     owned_sticker_ids: Optional[Set[int]] = None,
+    collection_id: Optional[int] = None,
 ):
     """
     拉取按系列分类的嵌套贴纸列表（批量预取合集、贴纸与 ShopItem，消除 N+1 查询）。
@@ -43,6 +44,7 @@ def get_nested_stickers_config(
     - only_active=True & owned_sticker_ids is None: 仅返回合集、系列与贴纸均有效启用中的非空系列
     - only_active=True & owned_sticker_ids is not None: 策略 B 模式，返回启用中贴纸 + 用户已购停用贴纸
     - apply_promo: True 则 exchange_price 为当前促销实付价；False 则为基础原价（供 Admin 端使用）
+    - collection_id: 可选仅筛选指定主题合集下的系列
     """
     active_targets = get_active_promotion_targets(db) if apply_promo else []
 
@@ -52,6 +54,8 @@ def get_nested_stickers_config(
     }
 
     series_query = db.query(StickerSeries).filter(StickerSeries.is_deleted == False)
+    if collection_id is not None:
+        series_query = series_query.filter(StickerSeries.collection_id == collection_id)
     if only_active and owned_sticker_ids is None:
         series_query = series_query.filter(StickerSeries.is_active == True)
 
@@ -100,7 +104,11 @@ def get_nested_stickers_config(
         parent_series = series_map.get(st.series_id)
         col_id = parent_series.collection_id if parent_series else None
         shop_item = shop_item_map.get(st.id)
-        orig = shop_item.original_price if shop_item else (st.exchange_price or 20)
+        orig = (
+            shop_item.original_price
+            if shop_item
+            else (st.exchange_price if st.exchange_price is not None else 20)
+        )
         item_id = shop_item.id if shop_item else 7000 + st.id
         price, is_sale = calculate_item_price(
             original_price=orig,
@@ -238,7 +246,7 @@ def toggle_sticker_active(
         db=db,
         item_type="STICKER",
         target_id=sticker.id,
-        original_price=sticker.exchange_price or 20,
+        original_price=sticker.exchange_price if sticker.exchange_price is not None else 20,
         sort_order=sticker.sort_order,
         is_active=effective_active,
     )

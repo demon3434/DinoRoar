@@ -258,7 +258,7 @@ onUnmounted(() => {
 .stt-models-view {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   width: 100%;
 }
 .page-header {

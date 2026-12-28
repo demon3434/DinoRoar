@@ -27,11 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.network.EnergyTransactionDto
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AssetImageRequests
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,16 +175,7 @@ fun EnergyTransactionCard(
     val display = tx.asset_display
 
     // 解析图片全路径
-    val rawImgUrl = display.image_url
-    val fullImgUrl = if (!rawImgUrl.isNullOrBlank()) {
-        if (rawImgUrl.startsWith("http://") || rawImgUrl.startsWith("https://")) {
-            rawImgUrl
-        } else {
-            val base = serverUrl.trimEnd('/')
-            val path = if (rawImgUrl.startsWith('/')) rawImgUrl else "/$rawImgUrl"
-            "$base$path"
-        }
-    } else null
+    val rawImgUrl = display.image_url?.takeIf { it.isNotBlank() }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -207,12 +198,13 @@ fun EnergyTransactionCard(
                     .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (fullImgUrl != null) {
+                if (rawImgUrl != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(fullImgUrl)
-                            .crossfade(true)
-                            .build(),
+                        model = AssetImageRequests.buildPublicAssetImageRequest(
+                            context = LocalContext.current,
+                            rawUrl = rawImgUrl,
+                            serverBaseUrl = serverUrl
+                        ),
                         contentDescription = display.title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

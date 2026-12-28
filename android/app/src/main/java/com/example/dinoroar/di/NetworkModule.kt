@@ -1,6 +1,7 @@
 package com.example.dinoroar.di
 
 import com.example.dinoroar.network.AuthInterceptor
+import com.example.dinoroar.network.CompanionApiService
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.LanBypassProxySelector
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -63,5 +64,22 @@ object NetworkModule {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(DinoApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideCompanionApiService(
+        okHttpClient: OkHttpClient
+    ): CompanionApiService {
+        // 作文命题精排耗时可能较长，单独放宽读取超时至 90 秒，其余拦截器与直连策略全部复用
+        val companionClient = okHttpClient.newBuilder()
+            .readTimeout(90, TimeUnit.SECONDS)
+            .build()
+        return Retrofit.Builder()
+            .baseUrl("http://localhost/")
+            .client(companionClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(CompanionApiService::class.java)
     }
 }

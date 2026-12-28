@@ -196,6 +196,7 @@ function addPresetStreak(days: number, reward: number) {
 .streak-input-days {
   width: 65px;
   height: 30px;
+  padding: 0 6px;
   text-align: center;
   font-weight: 700;
 }
@@ -203,6 +204,7 @@ function addPresetStreak(days: number, reward: number) {
 .streak-input-reward {
   width: 80px;
   height: 30px;
+  padding: 0 6px;
   text-align: center;
   font-weight: 800;
   color: #10b981;

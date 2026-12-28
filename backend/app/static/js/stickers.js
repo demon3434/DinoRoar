@@ -16,45 +16,45 @@ document.addEventListener('DOMContentLoaded', () => {
         getSeriesItems: (series) => series.stickers || [],
         isItemOwned: (st) => (inventoryMap.get(st.id) || 0) > 0,
         renderItemsPanel: (currentSeries, onlyUnowned) => renderSelectedPanel(currentSeries, onlyUnowned),
+        loadCollectionSeries: (id, force) => loadCollectionSeries(id, force),
+        showItemsLoading: () => {
+            if (stickersGrid) stickersGrid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 50px 20px;">⏳ 加载中…</div>';
+        },
+        countKeys: { series: 'sticker_series_count', total: 'sticker_count', owned: 'owned_sticker_count' },
     });
 
+    const authHeaders = { Authorization: 'Bearer ' + token };
+    const seriesCache = new Map();
+
+    // 解析库存接口并同步蛋能量与持有映射
+    function applyInventory(assetData) {
+        currentEnergy = assetData.egg_energy || 0;
+        const navEnergyEl = document.getElementById('navEggEnergy');
+        if (navEnergyEl) navEnergyEl.textContent = currentEnergy;
+
+        inventoryMap.clear();
+        const rawInventory = assetData.sticker_inventory || '';
+        if (rawInventory.trim().length > 0) {
+            rawInventory.split(',').forEach((p) => {
+                const kv = p.split(':');
+                if (kv.length === 2) {
+                    inventoryMap.set(parseInt(kv[0].trim(), 10), parseInt(kv[1].trim(), 10) || 0);
+                }
+            });
+        }
+    }
+
+    // 首屏仅请求库存与合集聚合信息，不再等待全量 /config
     async function loadPageData() {
         try {
-            const [invRes, colRes, cfgRes] = await Promise.all([
-                fetch('/api/stickers/inventory', { headers: { Authorization: 'Bearer ' + token } }),
-                fetch('/api/collections?asset_type=STICKER', { headers: { Authorization: 'Bearer ' + token } }),
-                fetch('/api/stickers/config', { headers: { Authorization: 'Bearer ' + token } }),
+            const [invRes, colRes] = await Promise.all([
+                fetch('/api/stickers/inventory', { headers: authHeaders }),
+                fetch('/api/collections?asset_type=STICKER', { headers: authHeaders }),
             ]);
             if (!invRes.ok) throw new Error('获取资产数据失败');
-            if (!cfgRes.ok) throw new Error('获取配置清单失败');
-
-            const assetData = await invRes.json();
-            currentEnergy = assetData.egg_energy || 0;
-            const navEnergyEl = document.getElementById('navEggEnergy');
-            if (navEnergyEl) navEnergyEl.textContent = currentEnergy;
-
-            inventoryMap.clear();
-            const rawInventory = assetData.sticker_inventory || '';
-            if (rawInventory.trim().length > 0) {
-                rawInventory.split(',').forEach((p) => {
-                    const kv = p.split(':');
-                    if (kv.length === 2) {
-                        inventoryMap.set(parseInt(kv[0].trim(), 10), parseInt(kv[1].trim(), 10) || 0);
-                    }
-                });
-            }
-
+            applyInventory(await invRes.json());
             const rawCollections = colRes.ok ? await colRes.json() : [];
-            const rawSeries = await cfgRes.json();
-            const validSeries = (rawSeries || [])
-                .filter((s) => s && s.is_active !== false && !s.is_deleted && s.collection_is_active !== false)
-                .map((s) => ({
-                    ...s,
-                    stickers: (s.stickers || []).filter((st) => st && st.is_active !== false && !st.is_deleted),
-                }))
-                .filter((s) => s.stickers.length > 0);
-
-            controller.setData(rawCollections, validSeries);
+            controller.setCollections(rawCollections);
             Mall.loadPromoBanner();
         } catch (e) {
             console.error('加载贴纸数据失败:', e);
@@ -68,6 +68,34 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // 下钻时按合集懒加载系列（force=true 时跳过页内缓存）
+    async function loadCollectionSeries(collectionId, force) {
+        if (!force && seriesCache.has(collectionId)) return seriesCache.get(collectionId);
+        const res = await fetch('/api/stickers/config?collection_id=' + encodeURIComponent(collectionId), {
+            headers: authHeaders,
+        });
+        if (!res.ok) throw new Error('获取配置清单失败');
+        const rawSeries = await res.json();
+        const validSeries = (rawSeries || [])
+            .filter((s) => s && s.is_active !== false && !s.is_deleted && s.collection_is_active !== false)
+            .map((s) => ({
+                ...s,
+                stickers: (s.stickers || []).filter((st) => st && st.is_active !== false && !st.is_deleted),
+            }))
+            .filter((s) => s.stickers.length > 0);
+        seriesCache.set(collectionId, validSeries);
+        return validSeries;
+    }
+
+    // 兑换成功后直接复用接口返回的最新库存更新状态，零多余网络请求
+    function afterExchange(exchangeData, prevCount, collectionId) {
+        if (exchangeData) applyInventory(exchangeData);
+        if (prevCount === 0 && collectionId != null) {
+            controller.bumpOwned(collectionId, 1);
+        } else {
+            controller.render();
+        }
+    }
     function renderSelectedPanel(currentSeries, onlyUnowned) {
         if (!stickersGrid) return;
         stickersGrid.innerHTML = '';
@@ -88,11 +116,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         stickersToRender.forEach((sticker) => {
-            renderSingleStickerCard(sticker, inventoryMap.get(sticker.id) || 0, stickersGrid);
+            renderSingleStickerCard(sticker, inventoryMap.get(sticker.id) || 0, stickersGrid, currentSeries.collection_id);
         });
     }
 
-    function renderSingleStickerCard(sticker, count, container) {
+    function renderSingleStickerCard(sticker, count, container, collectionId) {
         const itemCard = document.createElement('div');
         itemCard.className = 'sticker-item';
         const badgeHtml = count > 0 ? `<div class="count-badge">${count}</div>` : '';
@@ -149,8 +177,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         const err = await res.json();
                         throw new Error(err.detail || '兑换交易失败');
                     }
+                    const exchangeData = await res.json();
                     Mall.showToast(`🎉 兑换成功！《${sticker.name}》已放入手账贴纸箱！`, 'success');
-                    loadPageData();
+                    afterExchange(exchangeData, count, collectionId);
                 } catch (err) {
                     Mall.showToast('兑换失败：' + err.message, 'error');
                 }

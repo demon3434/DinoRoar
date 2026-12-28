@@ -37,7 +37,7 @@ async function handleChangePassword() {
 
 <template>
   <div class="password-view" style="width: 100%;">
-    <header style="margin-bottom: 30px; width: 100%;">
+    <header style="margin-bottom: 18px; width: 100%;">
       <h2 style="font-size: 1.4rem; font-weight: 800;">🔒 修改管理员密码</h2>
       <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">定期更新您的管理员安全密码以保护服务器数据安全</p>
     </header>

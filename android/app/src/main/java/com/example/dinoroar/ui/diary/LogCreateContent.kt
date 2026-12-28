@@ -5,15 +5,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,7 +26,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -30,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -39,6 +47,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.media.AudioRecorder
 import com.example.dinoroar.network.DinoApiService
@@ -149,6 +158,37 @@ fun LogCreateScreenContent(
                     .verticalScroll(scrollState)
                     .padding(16.dp)
             ) {
+                // 0.0 自动找回的新建草稿提示条
+                if (state.showRestoredDraftBanner) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = neonGreen.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, neonGreen.copy(alpha = 0.42f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "🦕 已自动找回上次未保存的草稿",
+                                color = textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = callbacks.onDiscardRestoredDraft) {
+                                Text("清空重写", color = neonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = callbacks.onDismissRestoredDraftBanner) {
+                                Text("继续写", color = neonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
                 // 0. 限时蛋能量加倍激励条（仅新建日记且存在有效活动时呈现，随滚动上移，绝不遮挡底部键盘与语音岛）
                 if (!state.isEditMode && state.activeBoostSummary?.has_active == true) {
                     EnergyBoostBanner(
@@ -267,7 +307,8 @@ fun LogCreateScreenContent(
                 LogCreateBottomBar(
                     onSaveToBase = callbacks.onSaveToBase,
                     onSaveToTreehole = callbacks.onSaveToTreehole,
-                    neonAmber = neonAmber
+                    neonAmber = neonAmber,
+                    isSaving = state.isCompressing
                 )
 
                 LogCreateCompressingOverlay(

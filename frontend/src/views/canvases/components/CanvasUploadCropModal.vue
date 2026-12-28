@@ -13,24 +13,7 @@ import {
 import BaseModal from '@/components/common/BaseModal.vue'
 import CropperDropzone from '@/components/common/CropperDropzone.vue'
 
-interface CanvasInstance {
-  id: number
-  set_id: number
-  aspect_ratio: string
-  image_url: string
-  is_deleted?: boolean
-}
-
-interface CanvasSet {
-  id: number
-  series_id: number
-  name: string
-  description?: string
-  exchange_price: number
-  sort_order: number
-  is_active: boolean
-  instances: CanvasInstance[]
-}
+import type { CanvasSet } from '@/api/assetAdmin'
 
 export interface CanvasUploadedPayload {
   setId: number

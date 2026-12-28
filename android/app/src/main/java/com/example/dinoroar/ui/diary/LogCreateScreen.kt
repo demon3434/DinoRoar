@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,10 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import com.example.dinoroar.PersonSelectorState
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.ActivityStateTracker
@@ -113,13 +118,14 @@ fun LogCreateScreen(
     val allPersons by repository.allPersons.collectAsStateWithLifecycle(initialValue = emptyList())
     val allDinoConfigs by repository.getAllActiveDinoConfigsFlow().collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val hasChanges = viewModel.content.isNotBlank() || viewModel.ownThoughts.isNotBlank() ||
-        viewModel.selectedImageUris.isNotEmpty() || viewModel.selectedVideoUris.isNotEmpty() ||
-        viewModel.recordedFiles.isNotEmpty() || viewModel.selectedPersonUuids.isNotEmpty() ||
-        viewModel.selectedMoodDinoId != 1
+    val hasChanges = viewModel.title.isNotBlank() || viewModel.content.isNotBlank() ||
+        viewModel.ownThoughts.isNotBlank() || viewModel.stickers.isNotEmpty() ||
+        viewModel.canvasInstanceId != null || viewModel.selectedImageUris.isNotEmpty() ||
+        viewModel.selectedVideoUris.isNotEmpty() || viewModel.recordedFiles.isNotEmpty() ||
+        viewModel.selectedPersonUuids.isNotEmpty() || viewModel.selectedMoodDinoId != 1
 
-    var tempPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var tempVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var tempPhotoUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    var tempVideoUriStr by rememberSaveable { mutableStateOf<String?>(null) }
     var isRecording by remember { mutableStateOf(false) }
     var previewImageUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -155,19 +161,38 @@ fun LogCreateScreen(
         viewModel.setupSession(sessionUuid, editingLogUuid, StorageDirs.userMediaCacheDir(context))
     }
 
-    // 仅重置外链系统选择器状态，避免误清受控子 Activity 栈计数
-    DisposableEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.persistDraftNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             ActivityStateTracker.resetSystemJumps()
         }
+    }
+
+    // 新建日记防抖自动保存草稿（避免拍照切出或系统低内存杀进程丢失内容）
+    val draftReadyCount = viewModel.tempAttachments.count { it.status == "ready" }
+    LaunchedEffect(
+        editingLogUuid, viewModel.selectedMoodDinoId, viewModel.title, viewModel.content,
+        viewModel.ownThoughts, viewModel.selectedPersonUuids, viewModel.stickers.size,
+        viewModel.canvasInstanceId, viewModel.canvasAspectRatio, draftReadyCount
+    ) {
+        if (editingLogUuid != null) return@LaunchedEffect
+        delay(600L)
+        viewModel.persistDraftNow()
     }
 
     val dinos = remember(allDinoConfigs) { getDinoMoodList(allDinoConfigs) }
     val launchers = rememberLogCreateLaunchers(
         viewModel = viewModel,
         audioRecorder = audioRecorder,
-        getPendingPhotoUri = { tempPhotoUri },
-        getPendingVideoUri = { tempVideoUri },
+        getPendingPhotoUri = { tempPhotoUriStr?.let(Uri::parse) },
+        getPendingVideoUri = { tempVideoUriStr?.let(Uri::parse) },
         onRecordingStarted = { isRecording = true }
     )
 
@@ -227,7 +252,8 @@ fun LogCreateScreen(
         previewImageUri = previewImageUri,
         hideMainVoiceIsland = showCreatePersonDialog,
         isEditMode = viewModel.isEditMode,
-        activeBoostSummary = activeBoostSummary
+        activeBoostSummary = activeBoostSummary,
+        showRestoredDraftBanner = viewModel.showRestoredDraftBanner
     )
 
     val callbacks = LogCreateCallbacks(
@@ -238,6 +264,7 @@ fun LogCreateScreen(
         },
         onMoodSelectBack = { showMoodSelectScreen = false },
         onNavigateToPersonSelect = {
+            viewModel.persistDraftNow()
             PersonSelectorState.onPersonsSelected = { uuids ->
                 viewModel.selectedPersonUuids = uuids.toSet()
             }
@@ -247,6 +274,7 @@ fun LogCreateScreen(
         onContentChange = { viewModel.content = it },
         onOwnThoughtsChange = { viewModel.ownThoughts = it },
         onSelectCanvasClick = {
+            viewModel.persistDraftNow()
             val intent = Intent(context, CanvasPickerActivity::class.java).apply {
                 putExtra("current_canvas_instance_id", viewModel.canvasInstanceId ?: -1)
                 putExtra("current_canvas_aspect_ratio", viewModel.canvasAspectRatio)
@@ -254,6 +282,7 @@ fun LogCreateScreen(
             launchers.canvasPickerLauncher.launch(intent)
         },
         onSelectStickerClick = {
+            viewModel.persistDraftNow()
             val currentIds = viewModel.stickers.map { it.dinoId }
             val intent = Intent(context, StickerPickerActivity::class.java).apply {
                 putStringArrayListExtra("already_used_sticker_ids", ArrayList(currentIds))
@@ -264,24 +293,29 @@ fun LogCreateScreen(
             launchers.stickerPickerLauncher.launch(intent)
         },
         onPickImage = {
+            viewModel.persistDraftNow()
             launchers.launchSystemJump(false) { launchers.imagePickerLauncher.launch("image/*") }
         },
         onCaptureImage = {
+            viewModel.persistDraftNow()
             val photoFile = File(StorageDirs.userMediaCacheDir(context), "CAP_${DateUtils.nowFileTimestamp()}.jpg")
             val uri = FileProvider.getUriForFile(context, "com.example.dinoroar.fileprovider", photoFile)
-            tempPhotoUri = uri
+            tempPhotoUriStr = uri.toString()
             launchers.launchSystemJump(true) { launchers.cameraImageLauncher.launch(uri) }
         },
         onPickVideo = {
+            viewModel.persistDraftNow()
             launchers.launchSystemJump(false) { launchers.videoPickerLauncher.launch("video/*") }
         },
         onCaptureVideo = {
+            viewModel.persistDraftNow()
             val videoFile = File(StorageDirs.userMediaCacheDir(context), "CAP_${DateUtils.nowFileTimestamp()}.mp4")
             val uri = FileProvider.getUriForFile(context, "com.example.dinoroar.fileprovider", videoFile)
-            tempVideoUri = uri
+            tempVideoUriStr = uri.toString()
             launchers.launchSystemJump(true) { launchers.cameraVideoLauncher.launch(uri) }
         },
         onPickAudio = {
+            viewModel.persistDraftNow()
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "audio/*"
@@ -328,7 +362,7 @@ fun LogCreateScreen(
         onExitConfirmSaveToBase = { showExitConfirmDialog = false; performSaveDiary(false) },
         onExitConfirmSaveToTreehole = { showExitConfirmDialog = false; performSaveDiary(true) },
         onExitConfirmDiscard = {
-            viewModel.clearSession()
+            viewModel.discardDraftAndClearSession()
             showExitConfirmDialog = false
             onNavigateBack()
         },
@@ -340,7 +374,9 @@ fun LogCreateScreen(
                 viewModel.clearSession()
                 onNavigateBack()
             }
-        }
+        },
+        onDismissRestoredDraftBanner = { viewModel.dismissRestoredDraftBanner() },
+        onDiscardRestoredDraft = { viewModel.discardRestoredDraft() }
     )
 
     LogCreateScreenContent(

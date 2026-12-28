@@ -1,0 +1,424 @@
+/* 孩子端「好词好句本」专属样式（复用 theme_vars.css 语义变量，兼容全部亮/暗主题） */
+
+.phrase-header-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.phrase-stats-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.phrase-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--text-muted);
+    border: 1px solid var(--card-border);
+}
+
+.phrase-search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 200px;
+    display: flex;
+    align-items: center;
+}
+
+.phrase-search-wrap .companion-input {
+    width: 100%;
+    padding-right: 36px;
+}
+
+.phrase-clear-btn {
+    position: absolute;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.24);
+    color: var(--text-main);
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.phrase-clear-btn:hover {
+    background: rgba(148, 163, 184, 0.38);
+}
+
+.phrase-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.phrase-filter-label {
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.phrase-chip-count {
+    font-size: 0.72rem;
+    opacity: 0.72;
+    font-family: monospace;
+    margin-left: 3px;
+}
+
+.companion-chip.is-disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.companion-chip.is-disabled:hover {
+    border-color: var(--card-border);
+    background: rgba(148, 163, 184, 0.08);
+}
+
+.companion-chip.active-green {
+    border-color: rgba(34, 197, 94, 0.55);
+    background: rgba(34, 197, 94, 0.16);
+    color: var(--text-main);
+}
+
+.companion-chip.active-amber {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.16);
+    color: var(--text-main);
+}
+
+.phrase-adv-toggle {
+    margin-left: auto;
+    height: 30px;
+    padding: 0 12px;
+    font-size: 0.78rem;
+    position: relative;
+}
+
+.phrase-adv-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent-sunny, #f59e0b);
+    display: inline-block;
+    margin-left: 4px;
+}
+
+.phrase-adv-panel {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    border: 1px dashed var(--card-border);
+    background: rgba(148, 163, 184, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.phrase-adv-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.phrase-toolbar-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.phrase-view-switch {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--card-border);
+    background: rgba(148, 163, 184, 0.08);
+}
+
+.phrase-view-btn {
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.phrase-view-btn.active {
+    background: var(--card-bg);
+    color: var(--text-main);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.phrase-active-tags {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.phrase-active-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    background: rgba(34, 197, 94, 0.14);
+    border: 1px solid rgba(34, 197, 94, 0.4);
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.phrase-clear-all-link {
+    border: none;
+    background: transparent;
+    color: var(--dino-red, #ef4444);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 3px 6px;
+}
+
+.phrase-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.phrase-card-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.phrase-cat-btn {
+    border: 1px solid rgba(139, 92, 246, 0.28);
+    background: rgba(139, 92, 246, 0.1);
+    color: var(--text-main);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.phrase-cat-btn:hover,
+.phrase-cat-btn.active {
+    border-color: var(--accent-cloudy, #60a5fa);
+    background: rgba(96, 165, 250, 0.18);
+}
+
+.phrase-icon-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.phrase-icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.phrase-icon-btn:hover {
+    background: rgba(148, 163, 184, 0.14);
+    transform: translateY(-1px);
+}
+
+.phrase-icon-btn.is-fav {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.phrase-icon-btn.is-del:hover {
+    color: var(--dino-red, #ef4444);
+    border-color: rgba(239, 68, 68, 0.4);
+    background: rgba(239, 68, 68, 0.1);
+}
+
+.phrase-hit {
+    background: rgba(245, 158, 11, 0.28);
+    color: inherit;
+    padding: 0 2px;
+    border-radius: 4px;
+}
+
+.phrase-card-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--card-border);
+}
+
+.phrase-source-link {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--accent-cloudy, #60a5fa);
+    text-decoration: none;
+}
+
+.phrase-source-link:hover {
+    text-decoration: underline;
+}
+
+.companion-phrase-card.is-clickable {
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.companion-phrase-card.is-clickable:hover {
+    border-color: var(--accent-cloudy, #60a5fa);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+}
+
+/* 按原日记归组视图 */
+.phrase-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.phrase-group-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 18px;
+    padding: 18px 20px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+}
+
+.phrase-group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--card-border);
+    text-decoration: none;
+    color: var(--text-main);
+}
+
+.phrase-group-title {
+    font-size: 1.02rem;
+    font-weight: 800;
+    margin: 0;
+}
+
+.phrase-group-item {
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--card-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.phrase-group-item:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+}
+
+/* 灵感盲盒大字金句卡弹窗 */
+.phrase-lucky-dialog {
+    width: 560px;
+    max-width: 94vw;
+}
+
+.phrase-lucky-pools {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 12px 20px 0;
+}
+
+.phrase-lucky-stage {
+    padding: 24px 24px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    min-height: 220px;
+    justify-content: center;
+}
+
+.phrase-lucky-quote {
+    font-size: 1.38rem;
+    font-weight: 800;
+    line-height: 1.65;
+    color: var(--text-main);
+    letter-spacing: 0.01em;
+}
+
+.phrase-lucky-explain {
+    font-size: 0.92rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+    max-width: 460px;
+}
+
+.phrase-lucky-foot {
+    padding: 14px 20px 18px;
+    border-top: 1px solid var(--card-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+    .phrase-lucky-quote {
+        font-size: 1.18rem;
+    }
+    .phrase-adv-toggle {
+        margin-left: 0;
+    }
+}
+

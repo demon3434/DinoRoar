@@ -67,6 +67,7 @@ def get_canvases_config(
     only_active: bool = True,
     apply_promo: bool = True,
     owned_set_ids: Optional[Set[int]] = None,
+    collection_id: Optional[int] = None,
 ) -> List[dict]:
     """
     获取画布系列分类及其嵌套的商品套、图片列表（批量预取消除 N+1 查询）。
@@ -74,6 +75,7 @@ def get_canvases_config(
     - only_active=True & owned_set_ids is None: 商城模式，仅返回系列/套件/实例均有效启用的非空套与非空系列
     - only_active=True & owned_set_ids is not None: 策略 B 模式，返回启用套件 + 用户已购停用套件（均需至少 1 个活跃实例）
     - apply_promo: True 则 exchange_price 为当前促销实付价；False 则为基础原价（供 Admin 端使用）
+    - collection_id: 可选仅筛选指定主题合集下的系列
     """
     active_targets = get_active_promotion_targets(db) if apply_promo else []
 
@@ -83,6 +85,8 @@ def get_canvases_config(
     }
 
     series_query = db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False)
+    if collection_id is not None:
+        series_query = series_query.filter(CanvasSeries.collection_id == collection_id)
     if only_active and owned_set_ids is None:
         series_query = series_query.filter(CanvasSeries.is_active == True)
     series_list = series_query.order_by(CanvasSeries.sort_order.asc(), CanvasSeries.id.asc()).all()
@@ -145,7 +149,7 @@ def get_canvases_config(
         parent_series = series_map.get(cset.series_id)
         col_id = parent_series.collection_id if parent_series else None
         shop_item = shop_item_map.get(cset.id)
-        orig = shop_item.original_price if shop_item else (cset.exchange_price or 50)
+        orig = shop_item.original_price if shop_item else (cset.exchange_price if cset.exchange_price is not None else 50)
         item_id = shop_item.id if shop_item else 7000 + cset.id
         price, is_sale = calculate_item_price(
             original_price=orig,

@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}小恐龙 DinoRoar - 好词好句本{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/companion_phrases.css?v=20261223p2">
+
+<div class="companion-card" style="margin-bottom: 18px;">
+    <div class="companion-header" style="margin-bottom: 14px;">
+        <div>
+            <h2 class="companion-title" style="font-size: 1.32rem;">✨ 好词好句本</h2>
+            <p class="companion-subtitle" id="phrasesSubtitle">收藏你自己写出的亮眼句子，也收下写作伙伴的小灵感。</p>
+            <div class="phrase-stats-row" id="phrasesStatsRow"></div>
+        </div>
+        <div class="phrase-header-actions">
+            <button type="button" id="phraseLuckyBtn" class="companion-btn companion-btn-primary">🎁 随手抽一句</button>
+            <a href="/companion/materials" class="companion-btn">🔍 去素材淘金</a>
+        </div>
+    </div>
+
+    <div class="companion-search-bar">
+        <div class="phrase-search-wrap">
+            <input type="text" id="phraseSearchInput" class="companion-input" maxlength="60" placeholder="搜好词、句子、赏析或日记标题（支持近义词，如“紧张”“累”）">
+            <button type="button" id="phraseSearchClearBtn" class="phrase-clear-btn" aria-label="清空搜索" style="display: none;">✕</button>
+        </div>
+        <button type="button" id="phraseSearchBtn" class="companion-btn companion-btn-primary">🔎 查找</button>
+    </div>
+
+    <div class="phrase-filter-row" id="phraseSourceRow">
+        <span class="phrase-filter-label">来源</span>
+        <div id="phraseSourceChips" style="display:flex; gap:7px; flex-wrap:wrap; flex:1;"></div>
+    </div>
+
+    <div class="phrase-filter-row" id="phraseCategoryRow">
+        <span class="phrase-filter-label">写法</span>
+        <div id="phraseCategoryChips" style="display:flex; gap:7px; flex-wrap:wrap; flex:1;"></div>
+        <button type="button" id="phraseAdvToggleBtn" class="companion-btn phrase-adv-toggle" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            进阶筛选<span id="phraseAdvDot" class="phrase-adv-dot" style="display:none;"></span>
+        </button>
+    </div>
+
+    <div id="phraseAdvPanel" class="phrase-adv-panel" style="display: none;">
+        <div class="phrase-adv-group">
+            <span class="phrase-filter-label">形态</span>
+            <div id="phraseKindChips" style="display:flex; gap:7px; flex-wrap:wrap;"></div>
+        </div>
+        <div class="phrase-adv-group" id="phraseThemeGroup" style="display:none;">
+            <span class="phrase-filter-label">题材</span>
+            <div id="phraseThemeChips" style="display:flex; gap:7px; flex-wrap:wrap;"></div>
+        </div>
+        <div class="phrase-adv-group" id="phraseEmotionGroup" style="display:none;">
+            <span class="phrase-filter-label">情绪</span>
+            <div id="phraseEmotionChips" style="display:flex; gap:7px; flex-wrap:wrap;"></div>
+        </div>
+        <div class="phrase-adv-group">
+            <span class="phrase-filter-label">排序</span>
+            <select id="phraseSortSelect" class="companion-select" style="max-width: 220px; flex: 0 1 220px; padding: 6px 12px;">
+                <option value="diary_date_desc">日记时间最新</option>
+                <option value="favorite_first">收藏优先</option>
+                <option value="diary_date_asc">最早记录</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="phraseActiveTagsRow" class="phrase-active-tags" style="display: none;"></div>
+</div>
+
+<div class="phrase-toolbar-row">
+    <span id="phrasesResultSummary" class="companion-meta-text">正在翻开你的好词好句本...</span>
+    <div class="phrase-view-switch" role="tablist" aria-label="浏览视图">
+        <button type="button" class="phrase-view-btn active" data-view="card" role="tab" aria-selected="true">🃏 卡片视图</button>
+        <button type="button" class="phrase-view-btn" data-view="grouped" role="tab" aria-selected="false">📖 按原日记归组</button>
+    </div>
+</div>
+
+<div id="phrasesListMount">
+    <div class="companion-card">
+        <div class="companion-empty-state">正在翻开你的好词好句本...</div>
+    </div>
+</div>
+
+<div id="phrasesPaginationMount" class="companion-pagination"></div>
+
+<!-- 灵感盲盒大字金句卡弹层 -->
+<div id="phraseLuckyModal" class="companion-modal-backdrop" style="display: none;">
+    <div class="companion-modal-dialog phrase-lucky-dialog" role="dialog" aria-modal="true" aria-labelledby="phraseLuckyTitle">
+        <div class="companion-modal-head">
+            <h3 id="phraseLuckyTitle" style="margin:0; font-size:1.05rem; font-weight:800;">🎁 灵感盲盒</h3>
+            <button type="button" id="phraseLuckyCloseBtn" class="companion-btn" style="height:32px; width:32px; padding:0;" aria-label="关闭盲盒">✕</button>
+        </div>
+        <div id="phraseLuckyPools" class="phrase-lucky-pools"></div>
+        <div id="phraseLuckyStage" class="phrase-lucky-stage"></div>
+        <div class="phrase-lucky-foot">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="phraseLuckyFavBtn" class="companion-btn">☆ 收藏</button>
+                <button type="button" id="phraseLuckyCopyBtn" class="companion-btn">📋 复制</button>
+                <a id="phraseLuckyDiaryLink" class="companion-btn" href="#">📖 原日记</a>
+            </div>
+            <button type="button" id="phraseLuckyNextBtn" class="companion-btn companion-btn-primary">🎁 再抽一句</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/companion_phrases_render.js?v=20261223p2"></script>
+<script src="/static/js/companion_phrases_lucky.js?v=20261223p2"></script>
+<script src="/static/js/companion_phrases.js?v=20261223p2"></script>
+{% endblock %}

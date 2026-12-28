@@ -169,7 +169,7 @@ onMounted(() => {
 
       <div class="filter-item">
         <span class="filter-label">状态:</span>
-        <select v-model="filterStatus" class="form-control" style="width: 105px; height: 32px; font-size: 0.82rem; padding: 4px 8px;" @change="loadData(1)">
+        <select v-model="filterStatus" class="form-control" style="width: 122px; height: 32px; font-size: 0.82rem; padding: 0 28px 0 10px;" @change="loadData(1)">
           <option value="">全部状态</option>
           <option value="active">🟢 进行中</option>
           <option value="upcoming">🟡 未开始</option>
@@ -222,7 +222,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.boost-page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 16px; }
+.boost-page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 16px; }
 .boost-filter-card { background: var(--card-bg, rgba(255, 255, 255, 0.8)); border: 1px solid var(--card-border); border-radius: 14px; padding: 8px 14px; margin-bottom: 14px; display: flex; align-items: center; gap: 12px; overflow-x: auto; flex-wrap: nowrap; }
 .filter-item { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .filter-label { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }

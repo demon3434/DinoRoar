@@ -13,7 +13,8 @@ import CanvasSetDetailCard from './CanvasSetDetailCard.vue'
 
 interface CanvasInstance {
   id: number
-  set_id: number
+  set_id?: number
+  canvas_set_id?: number
   aspect_ratio: string
   image_url: string
   is_deleted?: boolean
@@ -41,6 +42,7 @@ interface CanvasSeries {
 const props = defineProps<{
   open: boolean
   series: CanvasSeries | null
+  loading?: boolean
   imageVersionMap?: Record<string, number>
   lastUploadedTarget?: { setId: number; aspectRatio: string; seq: number } | null
 }>()
@@ -237,7 +239,12 @@ function handleEscClose() {
     </div>
 
     <div style="flex: 1; overflow-y: auto; min-height: 0; margin-top: 4px; padding-right: 4px;">
-      <div v-if="!series?.sets || series.sets.length === 0" style="text-align: center; padding: 80px 20px; color: var(--text-muted);">
+      <div v-if="loading" style="text-align: center; padding: 80px 20px; color: var(--text-muted);">
+        <div class="spinner" style="margin: 0 auto 12px;"></div>
+        加载画布套件明细中...
+      </div>
+
+      <div v-else-if="!series?.sets || series.sets.length === 0" style="text-align: center; padding: 80px 20px; color: var(--text-muted);">
         <div style="font-size: 2.5rem; margin-bottom: 8px; opacity: 0.6;">🖼️</div>
         该系列下暂无画布套件，点击右上角「+ 新增画布」添加
       </div>

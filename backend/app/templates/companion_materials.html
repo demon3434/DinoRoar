@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+
+{% block title %}小恐龙 DinoRoar - 素材淘金{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="/static/css/companion_materials.css?v=20261223g">
+
+<div class="companion-card" style="margin-bottom: 20px;">
+    <div class="companion-header" style="margin-bottom: 14px;">
+        <div>
+            <h2 class="companion-title" id="materialsPageTitle" style="font-size: 1.35rem;">🔍 小恐龙素材淘金</h2>
+            <p class="companion-subtitle" id="materialsSubtitle">按标签挑素材、搜关键词找原文，或描述需求整理写作提纲！</p>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button type="button" id="materialHostStatusBtn" class="companion-host-status-btn offline" title="点击重新检测深度主机连通状态" aria-label="刷新深度主机状态">
+                <span class="companion-status-icon" id="materialHostStatusIcon" aria-hidden="true"></span>
+                <span id="materialHostStatusText">检测中...</span>
+                <span class="companion-status-refresh" aria-hidden="true">↻</span>
+            </button>
+            <a href="/companion/phrases" class="companion-btn">✨ 去好词好句本</a>
+        </div>
+    </div>
+
+    <!-- 三段式独立检索模式切换 -->
+    <div class="mat-mode-tabs" role="tablist" aria-label="检索模式">
+        <button type="button" class="mat-mode-tab active" data-tab="tags" role="tab" aria-selected="true">🏷️ 按标签找</button>
+        <button type="button" class="mat-mode-tab" data-tab="keyword" role="tab" aria-selected="false">🔎 搜关键词</button>
+        <button type="button" class="mat-mode-tab" data-tab="prompt" role="tab" aria-selected="false">🦕 描述需求</button>
+    </div>
+
+    <!-- 模式 1：按标签找 -->
+    <div id="matTabPaneTags" class="mat-tab-pane"></div>
+
+    <!-- 模式 2：搜关键词（无隐形标签叠加，兜底未分析日记原文） -->
+    <div id="matTabPaneKeyword" class="mat-tab-pane" style="display: none;">
+        <div class="companion-search-bar">
+            <div class="mat-input-clear-wrap">
+                <input type="text" id="materialKeywordInput" class="companion-input" maxlength="100" placeholder="例如：疲劳、小猫、数学复习">
+                <button type="button" id="materialKeywordClearBtn" class="mat-input-clear-btn" aria-label="清空关键词" style="display: none;">✕</button>
+            </div>
+            <button type="button" id="materialKeywordSearchBtn" class="companion-btn companion-btn-primary">🔎 查找</button>
+        </div>
+        <div class="companion-chip-row" id="materialKeywordChips">
+            <button type="button" class="companion-chip" data-kw="坚持">💪 坚持</button>
+            <button type="button" class="companion-chip" data-kw="疲劳">😅 疲劳</button>
+            <button type="button" class="companion-chip" data-kw="小猫">🐱 小猫</button>
+            <button type="button" class="companion-chip" data-kw="朋友">🤝 朋友</button>
+        </div>
+    </div>
+
+    <!-- 模式 3：描述需求（600 字多行大框） -->
+    <div id="matTabPanePrompt" class="mat-tab-pane" style="display: none;">
+        <textarea id="materialPromptInput" class="companion-input mat-prompt-textarea" maxlength="600" rows="4" placeholder="描述一下你想找的素材需求，例如：写一件让我印象深刻、心情从紧张到释然的事情，最好有细腻的动作描写。"></textarea>
+        <div class="mat-prompt-footer">
+            <div class="mat-prompt-meta-left">
+                <span id="materialPromptCount" class="companion-meta-text">0 / 600 字</span>
+                <button type="button" id="materialPromptClearBtn" class="mat-clear-link" style="display: none;">清空</button>
+            </div>
+            <button type="button" id="materialPromptSubmitBtn" class="companion-btn companion-btn-primary" disabled>🦕 请小恐龙挑素材</button>
+        </div>
+        <div id="materialOfflineGuideCard" class="mat-offline-guide-card" style="display: none;">
+            <div id="materialHostHint" class="companion-host-hint"></div>
+            <div id="materialPromptFallbackBtns" class="mat-fallback-btns">
+                <button type="button" class="companion-btn" data-jump-tab="tags">🏷️ 去按标签找</button>
+                <button type="button" class="companion-btn" data-jump-tab="keyword">🔎 去搜关键词</button>
+            </div>
+        </div>
+        <div class="companion-chip-row" id="materialPromptChips">
+            <button type="button" class="companion-chip" data-prompt="写一件心情跌宕起伏、让我印象深刻的故事">🎢 跌宕起伏的故事</button>
+            <button type="button" class="companion-chip" data-prompt="写一次我克服困难、坚持到底的经历">💪 坚持与突破</button>
+            <button type="button" class="companion-chip" data-prompt="写一段温暖的亲情或友情小故事，需要细节描写">💛 温暖与友谊</button>
+        </div>
+    </div>
+</div>
+
+<div id="materialsResultMount">
+    <div class="companion-card">
+        <div class="companion-empty-state">正在翻看你的素材标签…</div>
+    </div>
+</div>
+
+<!-- 全量标签快速定位弹层（5 维分组 / 热门已选置顶与 A~Z 字母快跳 / 中文与拼音首字母秒滤） -->
+<div id="materialTagBrowserModal" class="companion-modal-backdrop" style="display: none;">
+    <div class="companion-modal-dialog mat-tag-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="tagModalTitle">
+        <div class="companion-modal-head">
+            <h3 id="tagModalTitle" style="margin:0; font-size:1.05rem; font-weight:800;">🏷️ 全部标签</h3>
+            <button type="button" id="tagModalCloseBtn" class="companion-btn" style="height:32px; width:32px; padding:0;" aria-label="关闭弹层">✕</button>
+        </div>
+        <div class="mat-tag-modal-toolbar">
+            <div class="mat-tag-modal-search">
+                <input type="text" id="tagModalSearchInput" class="companion-input" style="height:38px;" maxlength="40" placeholder="输入中文或拼音首字母快速定位…">
+                <button type="button" id="tagModalClearSearchBtn" class="companion-btn" style="display:none; height:38px; padding:0 12px;">清空</button>
+            </div>
+            <div class="mat-tag-modal-controls">
+                <div id="tagModalCatRow" class="mat-cat-row">
+                    <button type="button" class="mat-mini-tab active" data-cat="all">全部</button>
+                    <button type="button" class="mat-mini-tab" data-cat="emotion_arcs">情绪</button>
+                    <button type="button" class="mat-mini-tab" data-cat="themes">题材</button>
+                    <button type="button" class="mat-mini-tab" data-cat="scenes">场景</button>
+                    <button type="button" class="mat-mini-tab" data-cat="characters">人物</button>
+                    <button type="button" class="mat-mini-tab" data-cat="keywords">关键词</button>
+                </div>
+                <div class="mat-sort-row">
+                    <button type="button" id="tagModalSortHotBtn" class="mat-mini-tab active">🔥 热门</button>
+                    <button type="button" id="tagModalSortAlphaBtn" class="mat-mini-tab">A~Z</button>
+                </div>
+            </div>
+            <div id="tagModalAlphaBar" class="mat-alpha-bar" style="display: none;"></div>
+        </div>
+        <div id="tagModalBody" class="companion-modal-body mat-tag-modal-body"></div>
+        <div class="mat-tag-modal-foot">
+            <button type="button" id="tagModalClearBtn" class="mat-clear-link" style="display:none;">清空已选</button>
+            <button type="button" id="tagModalDoneBtn" class="companion-btn companion-btn-primary">查看 0 篇</button>
+        </div>
+    </div>
+</div>
+
+<div id="materialSearchBubble" class="companion-search-bubble" role="status" aria-live="polite"></div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/shared/pinyin_initials.js?v=20261223g"></script>
+<script src="/static/js/companion_materials_tags.js?v=20261223g"></script>
+<script src="/static/js/companion_materials.js?v=20261223g"></script>
+{% endblock %}

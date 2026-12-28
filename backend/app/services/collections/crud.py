@@ -3,19 +3,14 @@
 """
 
 from collections import defaultdict
-from typing import Optional, List, Dict, Set
+from typing import Optional, List, Set
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ...models import (
     AssetCollection,
     StickerSeries,
-    StickerConfig,
     CanvasSeries,
-    CanvasSet,
-    CanvasInstance,
-    ShopItem,
-    User,
 )
 from ..sort_utils import (
     batch_update_sort_order,
@@ -25,37 +20,10 @@ from ..sort_utils import (
     reorder_global_item,
 )
 from ..shop.items import sync_collection_shop_items_active, sync_series_shop_items_active
-from ..shop.promotions import get_active_promotion_targets
-from ..shop.pricing import calculate_item_price
+from .query import list_collections  # noqa: F401 向后兼容重导出
 from .storage import save_collection_cover_bytes
 
 COLLECTION_START_ID = 8001
-
-
-def _parse_owned_sticker_ids(raw_inventory: Optional[str]) -> Set[int]:
-    if not raw_inventory:
-        return set()
-    owned: Set[int] = set()
-    for seg in str(raw_inventory).split(","):
-        if ":" in seg:
-            sid_str, cnt_str = seg.split(":", 1)
-            try:
-                if int(cnt_str.strip()) > 0:
-                    owned.add(int(sid_str.strip()))
-            except ValueError:
-                pass
-    return owned
-
-
-def _parse_owned_canvas_ids(raw_inventory: Optional[str]) -> Set[int]:
-    if not raw_inventory:
-        return set()
-    owned: Set[int] = set()
-    for seg in str(raw_inventory).split(","):
-        cleaned = seg.strip()
-        if cleaned.isdigit():
-            owned.add(int(cleaned))
-    return owned
 
 
 def get_next_collection_id(db: Session) -> int:
@@ -97,206 +65,6 @@ def _check_collection_name_unique(db: Session, name: str, exclude_id: Optional[i
     if query.first():
         raise ValueError(f"已存在同名主题合集「{clean_name}」")
     return clean_name
-
-
-def _has_active_promo_for_assets(
-    active_targets: list,
-    col_id: int,
-    sticker_pairs: List[tuple],
-    canvas_pairs: List[tuple],
-    shop_item_map: Dict[tuple, ShopItem],
-    asset_type: Optional[str],
-) -> bool:
-    """判定合集在指定（或全部）品类下是否存在至少 1 件正在打折的在售商品。"""
-    if not active_targets:
-        return False
-
-    if asset_type in (None, "STICKER"):
-        for st, ser_id in sticker_pairs:
-            shop_item = shop_item_map.get(("STICKER", st.id))
-            orig = shop_item.original_price if shop_item else (st.exchange_price or 20)
-            item_id = shop_item.id if shop_item else (7000 + st.id)
-            _, is_sale = calculate_item_price(
-                original_price=orig,
-                item_type="STICKER",
-                shop_item_id=item_id,
-                series_id=ser_id,
-                active_targets=active_targets,
-                collection_id=col_id,
-            )
-            if is_sale:
-                return True
-
-    if asset_type in (None, "CANVAS_SET"):
-        for cs, ser_id in canvas_pairs:
-            shop_item = shop_item_map.get(("CANVAS_SET", cs.id))
-            orig = shop_item.original_price if shop_item else (cs.exchange_price or 50)
-            item_id = shop_item.id if shop_item else (7000 + cs.id)
-            _, is_sale = calculate_item_price(
-                original_price=orig,
-                item_type="CANVAS_SET",
-                shop_item_id=item_id,
-                series_id=ser_id,
-                active_targets=active_targets,
-                collection_id=col_id,
-            )
-            if is_sale:
-                return True
-
-    return False
-
-
-def list_collections(
-    db: Session,
-    asset_type: Optional[str] = None,
-    for_admin: bool = False,
-    include_owned_inactive: bool = False,
-    user: Optional[User] = None,
-) -> List[dict]:
-    """
-    批量预取并返回主题合集列表及下属贴纸/画布统计、促销标志：
-    - for_admin=True: 返回全部未删除合集（含 0 系列空合集与停用合集）
-    - include_owned_inactive=False: 商城模式，严格按三层有效启用态过滤并排除目标品类为 0 项的合集
-    - include_owned_inactive=True: 选择器策略 B 模式，额外保留用户持有的停用合集
-    """
-    collections = (
-        db.query(AssetCollection)
-        .filter(AssetCollection.is_deleted == False)
-        .order_by(AssetCollection.sort_order.asc(), AssetCollection.id.asc())
-        .all()
-    )
-    if not collections:
-        return []
-
-    owned_sticker_ids = _parse_owned_sticker_ids(user.sticker_inventory) if (include_owned_inactive and user) else set()
-    owned_canvas_ids = _parse_owned_canvas_ids(user.canvas_inventory) if (include_owned_inactive and user) else set()
-
-    sticker_series_all = db.query(StickerSeries).filter(StickerSeries.is_deleted == False).all()
-    canvas_series_all = db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False).all()
-    stickers_all = db.query(StickerConfig).filter(StickerConfig.is_deleted == False).all()
-    canvas_sets_all = db.query(CanvasSet).filter(CanvasSet.is_deleted == False).all()
-    active_instance_set_ids = {
-        row[0]
-        for row in db.query(CanvasInstance.canvas_set_id).filter(
-            CanvasInstance.is_deleted == False,
-            CanvasInstance.is_active == True,
-        ).distinct().all()
-    }
-
-    st_series_by_col = defaultdict(list)
-    for s in sticker_series_all:
-        if s.collection_id is not None:
-            st_series_by_col[s.collection_id].append(s)
-
-    cv_series_by_col = defaultdict(list)
-    for s in canvas_series_all:
-        if s.collection_id is not None:
-            cv_series_by_col[s.collection_id].append(s)
-
-    stickers_by_series = defaultdict(list)
-    for st in stickers_all:
-        stickers_by_series[st.series_id].append(st)
-
-    sets_by_series = defaultdict(list)
-    for cs in canvas_sets_all:
-        sets_by_series[cs.series_id].append(cs)
-
-    active_targets = [] if for_admin else get_active_promotion_targets(db)
-    shop_item_map: Dict[tuple, ShopItem] = {}
-    if active_targets:
-        for item in db.query(ShopItem).filter(ShopItem.is_deleted == False).all():
-            shop_item_map[(item.item_type, item.target_id)] = item
-
-    results = []
-    for col in collections:
-        if not for_admin and not include_owned_inactive and not col.is_active:
-            continue
-
-        col_st_series = st_series_by_col.get(col.id, [])
-        col_cv_series = cv_series_by_col.get(col.id, [])
-
-        visible_st_series_cnt = 0
-        visible_st_cnt = 0
-        active_sticker_pairs = []
-
-        for ser in col_st_series:
-            ser_stickers = stickers_by_series.get(ser.id, [])
-            if for_admin:
-                visible_st_series_cnt += 1
-                visible_st_cnt += len(ser_stickers)
-            else:
-                kept = []
-                for st in ser_stickers:
-                    effective = bool(col.is_active and ser.is_active and st.is_active)
-                    if effective:
-                        kept.append(st)
-                        active_sticker_pairs.append((st, ser.id))
-                    elif include_owned_inactive and st.id in owned_sticker_ids:
-                        kept.append(st)
-                if kept:
-                    visible_st_series_cnt += 1
-                    visible_st_cnt += len(kept)
-
-        visible_cv_series_cnt = 0
-        visible_cv_cnt = 0
-        active_canvas_pairs = []
-
-        for ser in col_cv_series:
-            ser_sets = sets_by_series.get(ser.id, [])
-            if for_admin:
-                visible_cv_series_cnt += 1
-                visible_cv_cnt += len(ser_sets)
-            else:
-                kept = []
-                for cs in ser_sets:
-                    if cs.id not in active_instance_set_ids:
-                        continue
-                    effective = bool(col.is_active and ser.is_active and cs.is_active)
-                    if effective:
-                        kept.append(cs)
-                        active_canvas_pairs.append((cs, ser.id))
-                    elif include_owned_inactive and cs.id in owned_canvas_ids:
-                        kept.append(cs)
-                if kept:
-                    visible_cv_series_cnt += 1
-                    visible_cv_cnt += len(kept)
-
-        if not for_admin:
-            if asset_type == "STICKER" and visible_st_cnt == 0:
-                continue
-            if asset_type == "CANVAS_SET" and visible_cv_cnt == 0:
-                continue
-            if asset_type is None and (visible_st_cnt == 0 and visible_cv_cnt == 0):
-                continue
-
-        has_promo = False
-        if not for_admin and active_targets:
-            has_promo = _has_active_promo_for_assets(
-                active_targets=active_targets,
-                col_id=col.id,
-                sticker_pairs=active_sticker_pairs,
-                canvas_pairs=active_canvas_pairs,
-                shop_item_map=shop_item_map,
-                asset_type=asset_type,
-            )
-
-        results.append({
-            "id": col.id,
-            "name": col.name,
-            "description": col.description,
-            "cover_image_url": col.cover_image_url,
-            "sort_order": col.sort_order,
-            "is_active": col.is_active,
-            "is_deleted": col.is_deleted,
-            "created_at": col.created_at,
-            "sticker_series_count": visible_st_series_cnt,
-            "sticker_count": visible_st_cnt,
-            "canvas_series_count": visible_cv_series_cnt,
-            "canvas_set_count": visible_cv_cnt,
-            "has_active_promo": has_promo,
-        })
-
-    return results
 
 
 def create_collection(

@@ -1,6 +1,6 @@
 """
 手账商城计价引擎 (Pricing Engine)
-实现多规则匹配、向下取整（math.floor）、保底 1 蛋能量与最优价比价算法
+实现免费商品直通（0 蛋）、多规则匹配、向下取整（math.floor）、有价折扣保底 1 蛋能量与最优价比价算法
 """
 
 import math
@@ -18,10 +18,13 @@ def calculate_item_price(
 ) -> Tuple[int, bool]:
     """
     根据当前所有生效活动规则，采用向下取整（Floor）与最优价原则（Min Price）计算最终实付蛋能量
-    
+
     返回:
         (current_price: int, is_on_sale: bool)
     """
+    if original_price <= 0:
+        return 0, False
+
     best_price = original_price
     is_on_sale = False
 
@@ -46,13 +49,13 @@ def calculate_item_price(
         if matched:
             price_candidate = original_price
             if target.fixed_price is not None:
-                price_candidate = target.fixed_price
+                price_candidate = max(0, target.fixed_price)
             elif target.discount_rate is not None:
-                # 严格向下取整（math.floor），保底最低 1 能量
+                # 有价商品百分比折扣严格向下取整（math.floor），保底最低 1 能量
                 price_candidate = max(1, math.floor(original_price * target.discount_rate))
-            
+
             if price_candidate < best_price:
                 best_price = price_candidate
                 is_on_sale = True
 
-    return max(1, best_price), is_on_sale
+    return max(0, best_price), is_on_sale

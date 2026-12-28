@@ -173,24 +173,16 @@ fun EnergyTransactionCard(
             }
 
             // 实物缩略图 (贴纸/画布/心情恐龙，36x36dp带微圆角)
-            val rawImgUrl = tx.asset_display.image_url
-            val fullImgUrl = remember(rawImgUrl, serverBaseUrl) {
-                if (rawImgUrl.isNullOrBlank()) null
-                else if (rawImgUrl.startsWith("http://") || rawImgUrl.startsWith("https://")) rawImgUrl
-                else {
-                    val base = serverBaseUrl.trimEnd('/')
-                    val path = if (rawImgUrl.startsWith('/')) rawImgUrl else "/$rawImgUrl"
-                    "$base$path"
-                }
-            }
+            val rawImgUrl = tx.asset_display.image_url?.takeIf { it.isNotBlank() }
 
-            if (fullImgUrl != null) {
+            if (rawImgUrl != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 coil.compose.AsyncImage(
-                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                        .data(fullImgUrl)
-                        .crossfade(true)
-                        .build(),
+                    model = com.example.dinoroar.ui.common.AssetImageRequests.buildPublicAssetImageRequest(
+                        context = androidx.compose.ui.platform.LocalContext.current,
+                        rawUrl = rawImgUrl,
+                        serverBaseUrl = serverBaseUrl
+                    ),
                     contentDescription = tx.asset_display.title,
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier

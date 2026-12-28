@@ -30,7 +30,7 @@ SUPPORTED_ASPECT_RATIOS = {"16:9", "4:3", "1:1", "2:1", "9:16", "3:4"}
 
 
 @router.get("/admin/config", response_model=List[CanvasSeriesResponse])
-async def get_admin_canvases_config(
+def get_admin_canvases_config(
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
 ):
@@ -41,7 +41,7 @@ async def get_admin_canvases_config(
 
 
 @router.post("/admin/series", response_model=CanvasSeriesResponse)
-async def create_canvas_series(
+def create_canvas_series(
     payload: CanvasSeriesCreate,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -55,7 +55,7 @@ async def create_canvas_series(
 @router.put("/admin/series/sort")
 @router.post("/admin/series/sort")
 @router.post("/admin/series/reorder")
-async def sort_canvas_series(
+def sort_canvas_series(
     payload: CanvasSeriesSortPayload,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -68,7 +68,7 @@ async def sort_canvas_series(
 
 
 @router.put("/admin/series/{series_id}", response_model=CanvasSeriesResponse)
-async def update_canvas_series(
+def update_canvas_series(
     series_id: int,
     payload: CanvasSeriesUpdate,
     current_user: User = Depends(get_current_admin),
@@ -87,7 +87,7 @@ async def update_canvas_series(
 
 
 @router.post("/admin/series/{series_id}/toggle-active", response_model=CanvasSeriesResponse)
-async def toggle_canvas_series_active(
+def toggle_canvas_series_active(
     series_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -100,7 +100,7 @@ async def toggle_canvas_series_active(
 
 @router.delete("/admin/series/{series_id}")
 @router.delete("/admin/series/{series_id}/cascade")
-async def delete_canvas_series_cascade(
+def delete_canvas_series_cascade(
     series_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -164,7 +164,7 @@ async def create_canvas_set_by_series(
 @router.put("/admin/sets/sort")
 @router.post("/admin/sets/sort")
 @router.post("/admin/sets/reorder")
-async def sort_canvas_sets(
+def sort_canvas_sets(
     payload: CanvasSetSortPayload,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -177,7 +177,7 @@ async def sort_canvas_sets(
 
 
 @router.post("/admin/sets/batch-delete")
-async def batch_delete_canvas_sets(
+def batch_delete_canvas_sets(
     payload: CanvasSetBatchDeleteRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -194,7 +194,7 @@ async def batch_delete_canvas_sets(
 
 
 @router.put("/admin/sets/{set_id}", response_model=CanvasSetResponse)
-async def update_canvas_set(
+def update_canvas_set(
     set_id: int,
     payload: CanvasSetUpdate,
     current_user: User = Depends(get_current_admin),
@@ -232,7 +232,7 @@ async def update_canvas_set(
 
 
 @router.post("/admin/sets/{set_id}/toggle-active", response_model=CanvasSetResponse)
-async def toggle_canvas_set_active(
+def toggle_canvas_set_active(
     set_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -244,7 +244,7 @@ async def toggle_canvas_set_active(
 
 
 @router.delete("/admin/sets/{set_id}")
-async def delete_canvas_set(
+def delete_canvas_set(
     set_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -303,7 +303,7 @@ async def upload_canvas_instance_by_set(
 
 
 @router.post("/admin/instances/{instance_id}/toggle-active", response_model=CanvasInstanceResponse)
-async def toggle_canvas_instance_active(
+def toggle_canvas_instance_active(
     instance_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
@@ -315,7 +315,7 @@ async def toggle_canvas_instance_active(
 
 
 @router.delete("/admin/instances/{instance_id}")
-async def delete_canvas_instance(
+def delete_canvas_instance(
     instance_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db)

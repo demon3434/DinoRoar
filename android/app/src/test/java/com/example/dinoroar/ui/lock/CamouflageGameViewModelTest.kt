@@ -160,7 +160,7 @@ class CamouflageGameViewModelTest {
         }
 
         val outFile = java.io.File("docs/游戏图片Base64参考.md")
-        outFile.parentFile.mkdirs()
+        outFile.parentFile?.mkdirs()
         outFile.writeText(md.toString(), Charsets.UTF_8)
         println("Generated markdown successfully written to: ${outFile.absolutePath}")
     }

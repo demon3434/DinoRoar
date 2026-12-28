@@ -35,8 +35,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.CanvasInstanceEntity
+import com.example.dinoroar.ui.common.AssetImageRequests
 import kotlinx.coroutines.launch
 
 /**
@@ -93,8 +93,12 @@ fun CanvasPreviewDialog(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                w.statusBarColor = android.graphics.Color.TRANSPARENT
-                w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    @Suppress("DEPRECATION")
+                    w.statusBarColor = android.graphics.Color.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                }
                 
                 val controller = androidx.core.view.WindowCompat.getInsetsController(w, view)
                 controller.isAppearanceLightStatusBars = false
@@ -155,12 +159,6 @@ fun CanvasPreviewDialog(
                     val w = parts.getOrNull(0)?.toFloatOrNull() ?: 2f
                     val h = parts.getOrNull(1)?.toFloatOrNull() ?: 1f
                     val aspect = w / h
-
-                    val fullUrl = if (pageInstance.imageUrl.startsWith("/static/")) {
-                        serverBaseUrl + pageInstance.imageUrl
-                    } else {
-                        pageInstance.imageUrl
-                    }
 
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -227,10 +225,12 @@ fun CanvasPreviewDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(fullUrl)
-                                        .crossfade(true)
-                                        .build(),
+                                    model = AssetImageRequests.buildCanvasImageRequest(
+                                        context = LocalContext.current,
+                                        imageUrl = pageInstance.imageUrl,
+                                        serverBaseUrl = serverBaseUrl,
+                                        thumbInstanceId = null
+                                    ),
                                     contentDescription = "全屏预览图",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -282,18 +282,23 @@ fun CanvasPreviewDialog(
                                         }
                                     }
                             ) {
-                                val instUrl = if (inst.imageUrl.startsWith("/static/")) {
-                                    serverBaseUrl + inst.imageUrl
-                                } else {
-                                    inst.imageUrl
+                                var thumbFallback by remember(inst.id, inst.imageUrl, serverBaseUrl) {
+                                    mutableStateOf(false)
                                 }
                                 AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
-                                        .data(instUrl)
-                                        .crossfade(true)
-                                        .build(),
+                                    model = AssetImageRequests.buildCanvasImageRequest(
+                                        context = LocalContext.current,
+                                        imageUrl = inst.imageUrl,
+                                        serverBaseUrl = serverBaseUrl,
+                                        thumbInstanceId = if (thumbFallback) null else inst.id
+                                    ),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
+                                    onError = {
+                                        if (!thumbFallback && inst.id > 0) {
+                                            thumbFallback = true
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 Surface(

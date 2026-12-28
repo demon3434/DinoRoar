@@ -129,7 +129,110 @@ location /api/app-update/ {
 }
 ```
 
-### 2.4 重载生效命令
+### 2.4 针对静态贴纸、画布与画布缩略图的 WAF 豁免与强缓存透传配置
+贴纸（含大体积多帧 Animated WebP 动图）、背景画布原图及 Retina 级懒生成缩略图 `/api/canvases/instances/{id}/thumb` 属于高并发只读静态图片资源。若未从 WAF Lua 响应过滤器中豁免，每张 `.webp` / `.jpg` 都会触发逐块正则扫描，显著拖慢外网商城首屏速度并吃满反代 CPU。
+
+> ⚠️ 同样**严禁添加 `access_by_lua_block { ngx.exit(ngx.OK) }`**（会导致双次 TLS 重协商），且**不要**用硬编码 `expires`/`add_header Cache-Control` 覆盖后端已精确下发的分级 `Cache-Control`（贴纸 30 天 `immutable`、画布与缩略图 1 天 `max-age=86400` + `ETag`）。
+
+```nginx
+# 1. 上传静态目录（贴纸 / 画布 / 合集封面）
+location ^~ /static/uploads/ {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    gzip off;
+    proxy_buffering off;
+}
+
+# 2. 画布列表 Retina 级懒生成缩略图接口
+location ~ ^/api/canvases/instances/\d+/thumb$ {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    gzip off;
+    proxy_buffering off;
+}
+
+# 3. 兜底匹配其余静态图片后缀（内置图片与封面）
+location ~* \.(webp|png|jpg|jpeg|gif)$ {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    gzip off;
+}
+```
+
+### 2.5 针对大体积资产包（贴纸 / 画布 / 主题合集）ZIP 导入导出接口的配置
+管理端贴纸包、画布包及主题合集综合包的大体积 `.zip` 流式上传预检与短时票据原生下载接口，须绕过 WAF 响应过滤、关闭代理缓冲与请求缓冲，并放宽请求体上限与超时（同样**严禁添加 `access_by_lua_block`**）：
+```nginx
+# 1. 导出票据原生流式下载接口
+location /api/admin/asset-io/download/ {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    gzip off;
+    proxy_buffering off;
+    proxy_connect_timeout 600s;
+    proxy_send_timeout 600s;
+    proxy_read_timeout 600s;
+}
+
+# 2. 贴纸 / 画布 / 主题合集导入导出接口（上传预检、打包准备、兼容直传导出）
+location ~ ^/api/(admin/collections|stickers/admin|canvases/admin)/(import|export) {
+    header_filter_by_lua_block { }
+    body_filter_by_lua_block { }
+
+    proxy_pass http://dinoroar_backend_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host_optimize;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_connect_timeout 600s;
+    proxy_send_timeout 600s;
+    proxy_read_timeout 600s;
+    # 建议设为 0（由后台「系统维护与限额」统一控制），或设为不小于后台配置的上限
+    client_max_body_size 0;
+}
+```
+
+### 2.6 重载生效命令与核验步骤
 修改完成并确保语法测试通过后，重载容器内 Nginx 配置：
 ```bash
 # 语法检测
@@ -137,4 +240,16 @@ docker exec cloudwaf_nginx nginx -t
 
 # 重新加载
 docker exec cloudwaf_nginx nginx -s reload
+```
+
+重载后使用 `curl -I` 核验分级缓存头、未执行 gzip 压缩及首字节耗时：
+```bash
+# 1. 贴纸 WebP：应看到 Cache-Control: public, max-age=2592000, immutable 且无 Content-Encoding: gzip
+curl -I -H "Accept-Encoding: gzip" https://你的域名/static/uploads/stickers/series_1001/示例.webp
+
+# 2. 画布缩略图：应看到 Cache-Control: public, max-age=86400、ETag 与 image/jpeg，无 gzip
+curl -I -H "Accept-Encoding: gzip" "https://你的域名/api/canvases/instances/4001/thumb?w=540"
+
+# 3. 全量贴纸 JSON：应看到 Content-Encoding: gzip
+curl -I -H "Accept-Encoding: gzip" https://你的域名/api/stickers/config
 ```

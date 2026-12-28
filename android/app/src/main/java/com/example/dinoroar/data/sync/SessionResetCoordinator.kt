@@ -48,7 +48,8 @@ internal data class ResetPipelineActions(
     val clearExoMediaCache: suspend () -> Unit,
     val clearServerScopedCache: suspend () -> Unit,
     val clearImageCache: suspend () -> Unit,
-    val cancelAppUpdateDownload: () -> Unit = {}
+    val cancelAppUpdateDownload: () -> Unit = {},
+    val clearAiSessionState: () -> Unit = {}
 )
 
 /**
@@ -64,13 +65,14 @@ internal data class ResetPipelineActions(
  */
 @Singleton
 class SessionResetCoordinator @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val repository: DataRepository,
     private val securePrefs: SecurePrefs,
     private val syncManager: SyncManager,
     private val syncSessionGate: SyncSessionGate,
     private val sttModelManager: SttModelManager,
-    private val appUpdateManager: AppUpdateManager
+    private val appUpdateManager: AppUpdateManager,
+    private val aiNotificationCoordinator: AiNotificationCoordinator
 ) {
     private val resetMutex = Mutex()
 
@@ -82,9 +84,10 @@ class SessionResetCoordinator @Inject constructor(
             clearActiveServerUrl: Boolean,
             actions: ResetPipelineActions
         ) {
-            // 1. 立即提升代际版本号，阻断任意滞后 HTTP 响应落库，并取消后台定时同步任务
+            // 1. 立即提升代际版本号，阻断任意滞后 HTTP 响应落库，并取消后台定时同步任务与伙伴提醒轮询
             actions.advanceSyncGeneration()
             actions.cancelWorkManager()
+            actions.clearAiSessionState()
 
             // 2. 建立同步屏蔽屏障并挂起等待当前活跃同步彻底结束
             actions.beginSyncResetAndAwaitIdle()
@@ -185,7 +188,8 @@ class SessionResetCoordinator @Inject constructor(
                     }
                     DiagnosticLogger.trace("SessionReset", "清理 Coil 图片缓存耗时 ${System.currentTimeMillis() - t0}ms")
                 },
-                cancelAppUpdateDownload = { appUpdateManager.onServerReset() }
+                cancelAppUpdateDownload = { appUpdateManager.onServerReset() },
+                clearAiSessionState = { aiNotificationCoordinator.resetForSessionChange() }
             )
             executeResetPipeline(
                 scope = scope,

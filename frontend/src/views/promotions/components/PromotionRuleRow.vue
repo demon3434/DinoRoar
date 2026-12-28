@@ -80,11 +80,11 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
     style="display: flex; align-items: center; gap: 8px; background: var(--bg-surface, rgba(0, 0, 0, 0.02)); border: 1px solid var(--card-border, rgba(0, 0, 0, 0.1)); border-radius: 10px; padding: 6px 10px; flex-wrap: nowrap;"
   >
     <!-- 1. 作用范围 -->
-    <div style="width: 126px; flex-shrink: 0;">
+    <div style="width: 148px; flex-shrink: 0;">
       <select
         v-model="rule.target_scope"
         class="form-control"
-        style="height: 34px; font-size: 0.82rem; padding: 4px 6px; border-radius: 6px;"
+        style="height: 34px; font-size: 0.82rem; padding: 0 28px 0 8px; border-radius: 6px;"
         @change="onScopeChange"
       >
         <option value="ALL">🌟 全场通用</option>
@@ -107,7 +107,7 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
         <select
           v-model="rule.target_type"
           class="form-control"
-          style="width: 100%; height: 34px; font-size: 0.82rem; padding: 4px 6px; border-radius: 6px;"
+          style="width: 100%; height: 34px; font-size: 0.82rem; padding: 0 28px 0 8px; border-radius: 6px;"
         >
           <option value="CANVAS_SET">🖼️ 所有背景画布</option>
           <option value="STICKER">🎨 所有手账贴纸</option>
@@ -152,7 +152,7 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
         <select
           v-model="rule.target_type"
           class="form-control"
-          style="width: 82px; height: 34px; font-size: 0.76rem; padding: 2px 4px; border-radius: 6px; flex-shrink: 0;"
+          style="width: 90px; height: 34px; font-size: 0.76rem; padding: 0 24px 0 8px; border-radius: 6px; flex-shrink: 0;"
           title="合集优惠覆盖品类"
         >
           <option value="ALL">全合集</option>
@@ -202,11 +202,11 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
     </div>
 
     <!-- 3. 优惠定价方式 -->
-    <div style="width: 120px; flex-shrink: 0;">
+    <div style="width: 136px; flex-shrink: 0;">
       <select
         v-model="rule.pricing_mode"
         class="form-control"
-        style="height: 34px; font-size: 0.82rem; padding: 4px 6px; border-radius: 6px;"
+        style="height: 34px; font-size: 0.82rem; padding: 0 28px 0 8px; border-radius: 6px;"
       >
         <option value="DISCOUNT">🏷️ 折扣率打折</option>
         <option value="FIXED">🎯 一口价特惠</option>
@@ -224,7 +224,7 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
         max="9.9"
         class="form-control"
         placeholder="折扣率(8.5)"
-        style="height: 34px; font-size: 0.82rem; padding: 4px 8px; border-radius: 6px;"
+        style="height: 34px; font-size: 0.82rem; padding: 0 8px; border-radius: 6px;"
       />
       <input
         v-else
@@ -233,7 +233,7 @@ function getSeriesInfo(seriesType: string, seriesId: number | null) {
         min="1"
         class="form-control"
         placeholder="一口价"
-        style="height: 34px; font-size: 0.82rem; padding: 4px 8px; border-radius: 6px;"
+        style="height: 34px; font-size: 0.82rem; padding: 0 8px; border-radius: 6px;"
       />
     </div>
 

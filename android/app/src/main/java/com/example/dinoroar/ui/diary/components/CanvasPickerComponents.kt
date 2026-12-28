@@ -23,10 +23,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.CanvasInstanceEntity
 import com.example.dinoroar.data.local.CanvasSetEntity
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AssetImageRequests
 
 /**
  * 画布选择器底部操作条（展示已选套与比例、支持移除背景或确认选定）。
@@ -137,9 +137,6 @@ fun CanvasSetFoodItemCard(
         )
     }
     val activeInstance = instances.find { it.aspectRatio == previewRatio } ?: instances.firstOrNull()
-    val displayUrl = activeInstance?.let {
-        if (it.imageUrl.startsWith("/static/")) serverBaseUrl + it.imageUrl else it.imageUrl
-    } ?: ""
 
     Card(
         colors = CardDefaults.cardColors(
@@ -177,11 +174,24 @@ fun CanvasSetFoodItemCard(
                             RoundedCornerShape(8.dp)
                         )
                 ) {
-                    if (displayUrl.isNotBlank()) {
+                    if (activeInstance != null && activeInstance.imageUrl.isNotBlank()) {
+                        var useOriginalFallback by remember(activeInstance.id, activeInstance.imageUrl, serverBaseUrl) {
+                            mutableStateOf(false)
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(context).data(displayUrl).crossfade(true).build(),
+                            model = AssetImageRequests.buildCanvasImageRequest(
+                                context = context,
+                                imageUrl = activeInstance.imageUrl,
+                                serverBaseUrl = serverBaseUrl,
+                                thumbInstanceId = if (useOriginalFallback) null else activeInstance.id
+                            ),
                             contentDescription = set.name,
                             contentScale = ContentScale.Fit,
+                            onError = {
+                                if (!useOriginalFallback && activeInstance.id > 0) {
+                                    useOriginalFallback = true
+                                }
+                            },
                             colorFilter = if (!isUnlocked) {
                                 ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
                             } else null,

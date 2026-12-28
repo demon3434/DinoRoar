@@ -452,7 +452,8 @@ fun LogCreateBottomBar(
     onSaveToBase: () -> Unit,
     onSaveToTreehole: () -> Unit,
     neonAmber: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSaving: Boolean = false
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -460,6 +461,7 @@ fun LogCreateBottomBar(
     ) {
         Button(
             onClick = onSaveToTreehole,
+            enabled = !isSaving,
             colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray),
             modifier = Modifier
                 .weight(1f)
@@ -470,6 +472,7 @@ fun LogCreateBottomBar(
 
         Button(
             onClick = onSaveToBase,
+            enabled = !isSaving,
             colors = ButtonDefaults.buttonColors(containerColor = neonAmber),
             modifier = Modifier
                 .weight(1.5f)

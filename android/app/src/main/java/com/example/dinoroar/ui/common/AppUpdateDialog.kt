@@ -48,11 +48,13 @@ fun AppUpdateDialog(
 
     val titleText = when (downloadState) {
         is AppUpdateDownloadState.Downloading -> "⏬ 正在下载新版本"
+        is AppUpdateDownloadState.PausedForResume -> "⏸️ 下载已暂停"
         is AppUpdateDownloadState.Verifying -> "🔍 正在校验安装包"
         is AppUpdateDownloadState.ReadyToInstall -> "✅ 新版本已就绪"
         is AppUpdateDownloadState.Failed -> "⚠️ 下载失败"
         is AppUpdateDownloadState.Idle -> "🚀 发现新版本 v${release.versionName}"
     }
+    val titleColor = if (appColors.isDark) appColors.neonAmber else appColors.textPrimary
 
     AlertDialog(
         onDismissRequest = {
@@ -66,7 +68,7 @@ fun AppUpdateDialog(
             Text(
                 text = titleText,
                 fontWeight = FontWeight.Bold,
-                color = appColors.neonAmber,
+                color = titleColor,
                 fontSize = 18.sp
             )
         },
@@ -178,12 +180,48 @@ fun AppUpdateDialog(
                         )
                     }
 
+                    is AppUpdateDownloadState.PausedForResume -> {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadState.progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = appColors.neonAmber,
+                            trackColor = appColors.textSecondary.copy(alpha = 0.2f)
+                        )
+                        val savedText = FileUtils.formatFileSize(downloadState.downloadedBytes)
+                        val totalText = if (downloadState.totalBytes > 0L) {
+                            FileUtils.formatFileSize(downloadState.totalBytes)
+                        } else "未知"
+                        Text(
+                            text = "已保留断点：$savedText / $totalText",
+                            color = appColors.textSecondary,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = downloadState.reason,
+                            color = appColors.textPrimary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+
                     is AppUpdateDownloadState.Failed -> {
                         Text(
                             text = downloadState.message,
                             color = appColors.neonRed,
                             fontSize = 13.sp
                         )
+                        if (downloadState.downloadedBytes > 0L) {
+                            Text(
+                                text = "已保留 ${FileUtils.formatFileSize(downloadState.downloadedBytes)} 断点，点击「重试下载」将从断点继续。",
+                                color = appColors.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
 
                     is AppUpdateDownloadState.Idle -> Unit
@@ -220,6 +258,15 @@ fun AppUpdateDialog(
                     }
                 }
 
+                is AppUpdateDownloadState.PausedForResume -> {
+                    Button(
+                        onClick = onStartDownload,
+                        colors = ButtonDefaults.buttonColors(containerColor = appColors.neonGreen)
+                    ) {
+                        Text("继续下载", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 is AppUpdateDownloadState.Failed -> {
                     Button(
                         onClick = onStartDownload,
@@ -233,7 +280,8 @@ fun AppUpdateDialog(
         dismissButton = {
             when (downloadState) {
                 is AppUpdateDownloadState.Downloading,
-                is AppUpdateDownloadState.Verifying -> {
+                is AppUpdateDownloadState.Verifying,
+                is AppUpdateDownloadState.PausedForResume -> {
                     TextButton(onClick = onCancelDownload) {
                         Text("取消下载", color = appColors.neonRed, fontWeight = FontWeight.Bold)
                     }

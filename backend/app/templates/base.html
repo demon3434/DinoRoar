@@ -14,6 +14,7 @@
     
     <!-- Split Static Stylesheet -->
     <link rel="stylesheet" href="/static/css/dashboard.css?v=20261203">
+    <link rel="stylesheet" href="/static/css/companion.css?v=20261222">
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -284,6 +285,19 @@
                     <span>🛍️</span>
                     <span class="sidebar-text">手账商城</span>
                 </a>
+                <a href="/companion/materials" class="menu-item {% if active_tab == 'companion-materials' %}active{% endif %}" id="menu-companion-materials-tab" style="text-decoration: none; color: inherit;">
+                    <span>🧭</span>
+                    <span class="sidebar-text">素材淘金</span>
+                </a>
+                <a href="/companion/phrases" class="menu-item {% if active_tab == 'companion-phrases' %}active{% endif %}" id="menu-companion-phrases-tab" style="text-decoration: none; color: inherit;">
+                    <span>✨</span>
+                    <span class="sidebar-text">好词好句本</span>
+                </a>
+                <div class="menu-item" id="menu-companion-notif-tab" onclick="window.DinoCompanion && window.DinoCompanion.openNotifModal()" style="display: none;">
+                    <span>🔔</span>
+                    <span class="sidebar-text" id="companionNotifNavText">伙伴提醒</span>
+                    <span id="companionNotifBadge" class="companion-nav-badge" style="display: none;">0</span>
+                </div>
                 
                 <div class="menu-item {% if active_tab.startswith('settings') %}active{% endif %}" onclick="toggleSubmenu('settings-submenu')" id="menu-settings-tab">
                     <span>⚙️</span>
@@ -368,8 +382,10 @@
             }
         }
  
-        // Logout function
-        function handleLogout() {
+        // 登出前弹出自定义确认层（内置遮罩防误触与 Escape 关闭）
+        async function handleLogout() {
+            const confirmed = await showCustomConfirm('🚪 登出秘密基地', '确定要退出当前账号并返回登录页吗？', '确认退出');
+            if (!confirmed) return;
             clearChildAuthAndRedirect();
         }
  
@@ -464,6 +480,7 @@
             }, 2500);
         };
     </script>
+    <script src="/static/js/shared/companion_nav.js?v=20261223c"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -10,9 +10,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LogEntity::class, AttachmentEntity::class, PersonEntity::class, LogPersonCrossRef::class,
         PersonCategoryEntity::class, DinoConfigEntity::class, AssetCollectionEntity::class,
         StickerSeriesEntity::class, StickerEntity::class,
-        CanvasSeriesEntity::class, CanvasSetEntity::class, CanvasInstanceEntity::class, LogCanvasEntity::class
+        CanvasSeriesEntity::class, CanvasSetEntity::class, CanvasInstanceEntity::class, LogCanvasEntity::class,
+        AiFeedbackEntity::class, AiGoldenPhraseEntity::class, AiNotificationEntity::class,
+        AiPhotoPlayEntity::class
     ],
-    version = 19,
+    version = 24,
     exportSchema = false
 )
 abstract class DinoDatabase : RoomDatabase() {
@@ -28,8 +30,83 @@ abstract class DinoDatabase : RoomDatabase() {
     abstract fun canvasSetDao(): CanvasSetDao
     abstract fun canvasInstanceDao(): CanvasInstanceDao
     abstract fun logCanvasDao(): LogCanvasDao
+    abstract fun aiFeedbackDao(): AiFeedbackDao
+    abstract fun aiGoldenPhraseDao(): AiGoldenPhraseDao
+    abstract fun aiNotificationDao(): AiNotificationDao
+    abstract fun aiPhotoPlayDao(): AiPhotoPlayDao
 
     companion object {
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 无损扩列补齐好词好句受控分类、词句形态、真实日记出处、题材情绪与收藏状态
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `canonicalCategory` TEXT NOT NULL DEFAULT '表达润色'")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `phraseKind` TEXT NOT NULL DEFAULT 'sentence'")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `diaryTitle` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `incidentDate` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `diaryThemesJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `diaryEmotionsJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `ai_golden_phrases` ADD COLUMN `favoritedAt` TEXT")
+            }
+        }
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ai_feedbacks` (
+                        `logUuid` TEXT NOT NULL,
+                        `feedbackId` INTEGER,
+                        `companionName` TEXT NOT NULL,
+                        `taskStatus` TEXT,
+                        `styleLevel` TEXT,
+                        `summary` TEXT NOT NULL,
+                        `issuesJson` TEXT NOT NULL,
+                        `promptsJson` TEXT NOT NULL,
+                        `deepDiscussionJson` TEXT,
+                        `badgesJson` TEXT NOT NULL,
+                        `eventSummary` TEXT,
+                        `richnessGrade` TEXT,
+                        `emotionArcsJson` TEXT NOT NULL,
+                        `themesJson` TEXT NOT NULL,
+                        `isRead` INTEGER NOT NULL,
+                        `rewardClaimed` INTEGER NOT NULL,
+                        `rewardAmount` INTEGER NOT NULL,
+                        `readRewardEnergy` INTEGER NOT NULL,
+                        `readMinSeconds` INTEGER NOT NULL,
+                        `updatedAt` TEXT,
+                        PRIMARY KEY(`logUuid`)
+                    )
+                """)
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ai_golden_phrases` (
+                        `id` INTEGER NOT NULL,
+                        `logUuid` TEXT NOT NULL,
+                        `phrase` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `explanation` TEXT NOT NULL,
+                        `createdAt` TEXT NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """)
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_golden_phrases_logUuid` ON `ai_golden_phrases` (`logUuid`)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `ai_notifications` (
+                        `id` INTEGER NOT NULL,
+                        `logUuid` TEXT NOT NULL,
+                        `feedbackId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `previewText` TEXT NOT NULL,
+                        `isRead` INTEGER NOT NULL,
+                        `isPushed` INTEGER NOT NULL,
+                        `createdAt` TEXT NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                """)
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_notifications_logUuid` ON `ai_notifications` (`logUuid`)")
+            }
+        }
+
         val MIGRATION_18_19 = object : Migration(18, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""

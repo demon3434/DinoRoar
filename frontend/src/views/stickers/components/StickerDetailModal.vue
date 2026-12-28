@@ -28,6 +28,7 @@ interface StickerSeries {
 const props = defineProps<{
   open: boolean
   series: StickerSeries | null
+  loading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -169,7 +170,12 @@ function handleEscClose() {
         </div>
       </div>
 
-      <div class="sticker-list-grid" style="flex: 1; overflow-y: auto; min-height: 0; margin-top: 6px;">
+      <div v-if="loading" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px; color: var(--text-muted);">
+        <div class="spinner" style="margin-bottom: 12px;"></div>
+        加载贴纸明细中...
+      </div>
+
+      <div v-else class="sticker-list-grid" style="flex: 1; overflow-y: auto; min-height: 0; margin-top: 6px;">
         <div
           v-for="stk in series.stickers"
           :key="stk.id"
@@ -245,7 +251,7 @@ function handleEscClose() {
             @click.stop="emit('open-edit-sticker', stk)"
           >✏️</span>
 
-          <img :src="stk.image_url" :alt="stk.name" loading="lazy" />
+          <img :src="stk.image_url" :alt="stk.name" loading="lazy" decoding="async" />
           <span class="sticker-item-name" :title="stk.name">{{ stk.name }}</span>
           <span class="sticker-item-price">🥚 {{ stk.exchange_price ?? 10 }}</span>
         </div>

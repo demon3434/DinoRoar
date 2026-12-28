@@ -25,12 +25,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.R
 import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AssetImageRequests
 import com.example.dinoroar.ui.common.StickerCountBadge
-import com.example.dinoroar.ui.main.getStickerLocalResource
 
 /**
  * 贴纸商城商品卡片（展示特惠价格、已拥有角标、购物车加减步进器）。
@@ -78,13 +77,14 @@ fun StickerExchangeGridCard(
             ) {
                 val isOnSale = sticker.is_on_sale &&
                     (sticker.original_price != null && sticker.original_price > sticker.exchange_price)
+                val saleOrigPrice = sticker.original_price?.takeIf { isOnSale }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 2.dp, end = 2.dp, top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isOnSale && sticker.original_price != null) {
+                    if (saleOrigPrice != null) {
                         Column(
                             horizontalAlignment = Alignment.Start,
                             verticalArrangement = Arrangement.Center
@@ -98,7 +98,7 @@ fun StickerExchangeGridCard(
                                 lineHeight = 12.sp
                             )
                             Text(
-                                text = "${sticker.original_price}",
+                                text = "$saleOrigPrice",
                                 textDecoration = TextDecoration.LineThrough,
                                 color = textSecondary.copy(alpha = 0.55f),
                                 fontSize = 8.sp,
@@ -133,18 +133,13 @@ fun StickerExchangeGridCard(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                val localRes = getStickerLocalResource(sticker.image_url)
-                val modelData: Any = localRes ?: if (sticker.image_url.startsWith("/static/")) {
-                    serverBaseUrl + sticker.image_url
-                } else {
-                    sticker.image_url
-                }
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(modelData)
-                        .crossfade(true)
-                        .error(R.drawable.sticker_fallback_logo)
-                        .build(),
+                    model = AssetImageRequests.buildStickerImageRequest(
+                        context = context,
+                        imageUrl = sticker.image_url,
+                        serverBaseUrl = serverBaseUrl,
+                        errorResId = R.drawable.sticker_fallback_logo
+                    ),
                     contentDescription = sticker.name,
                     contentScale = ContentScale.Fit,
                     colorFilter = if (isOffline) {

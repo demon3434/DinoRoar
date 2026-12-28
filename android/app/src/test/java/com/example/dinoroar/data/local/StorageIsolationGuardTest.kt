@@ -201,6 +201,9 @@ class StorageIsolationGuardTest {
         val musicAsset = File(StorageDirs.serverAssetSubDir(cacheDir, "music"), "8001_bgm.mp3").apply {
             writeText("bgm-bytes")
         }
+        val imageCacheEntry = File(StorageDirs.imageCacheDir(cacheDir), "sticker_1001.webp").apply {
+            writeText("cached-webp")
+        }
 
         // L3 用户隐私媒体 + 历史散落根目录文件
         val scopedVideo = File(StorageDirs.userMediaCacheDir(cacheDir), "log1_video.mp4").apply {
@@ -225,11 +228,13 @@ class StorageIsolationGuardTest {
         assertFalse(legacyRootUuid.exists())
         assertTrue(canvasAsset.exists())
         assertTrue(musicAsset.exists())
+        assertTrue(imageCacheEntry.exists())
         assertTrue(sttModelFile.exists())
 
         // 2. 切服清理 L2，依然 100% 保留 L1 离线 STT 模型
         StorageDirs.clearServerScopedCache(cacheDir)
         assertFalse(File(cacheDir, StorageDirs.SERVER_SCOPED_DIR_NAME).exists())
+        assertFalse(imageCacheEntry.exists())
         assertTrue(sttModelFile.exists())
         assertEquals("token_0\ntoken_1\n", sttModelFile.readText())
     }

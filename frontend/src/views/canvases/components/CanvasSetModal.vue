@@ -4,23 +4,7 @@ import apiClient from '@/api/client'
 import { showToast } from '@/utils/toast'
 import BaseModal from '@/components/common/BaseModal.vue'
 
-interface CanvasInstance {
-  id: number
-  set_id: number
-  aspect_ratio: string
-  image_url: string
-}
-
-interface CanvasSet {
-  id: number
-  series_id: number
-  name: string
-  description?: string
-  exchange_price: number
-  sort_order: number
-  is_active: boolean
-  instances: CanvasInstance[]
-}
+import type { CanvasSet } from '@/api/assetAdmin'
 
 const props = withDefaults(
   defineProps<{

@@ -19,12 +19,19 @@ const props = defineProps<{
   assetType: 'STICKER' | 'CANVAS_SET'
   series: EditableSeriesItem | null
   collections: AssetCollectionItem[]
-  allSeries: EditableSeriesItem[]
 }>()
 
 const emit = defineEmits<{
   (e: 'update:open', val: boolean): void
-  (e: 'saved', info: { moved: boolean; targetCollectionId: number; seriesId: number }): void
+  (
+    e: 'saved',
+    info: {
+      moved: boolean
+      oldCollectionId: number | null
+      targetCollectionId: number
+      seriesId: number
+    }
+  ): void
 }>()
 
 const seriesName = ref('')
@@ -60,9 +67,9 @@ function handleCollectionPicked(col: AssetCollectionItem) {
     sortOrder.value = Number(props.series.sort_order) || 1
     return
   }
-  const siblings = props.allSeries.filter((s) => s.collection_id === col.id && s.id !== props.series?.id)
-  const maxSort = siblings.reduce((m, s) => Math.max(m, Number(s.sort_order) || 0), 0)
-  sortOrder.value = maxSort + 1
+  const colSeriesCount =
+    props.assetType === 'STICKER' ? col.sticker_series_count : col.canvas_series_count
+  sortOrder.value = (Number(colSeriesCount) || 0) + 1
 }
 
 function handleClose() {
@@ -104,6 +111,7 @@ async function handleSubmit() {
     emit('update:open', false)
     emit('saved', {
       moved,
+      oldCollectionId: originalCollectionId.value,
       targetCollectionId: selectedCollectionId.value,
       seriesId: props.series.id
     })

@@ -7,48 +7,52 @@ import {
   updateAdminAppReleaseNotes,
   uploadAdminAppApk
 } from '@/api/appUpdate'
-import QrCodeBox from '@/components/common/QrCodeBox.vue'
 import { showConfirm } from '@/composables/useConfirm'
 import { formatDateTime, formatFileSize } from '@/utils/format'
+import { parseApkManifest, type ParsedApkManifest } from '@/utils/apkManifest'
 import { showToast } from '@/utils/toast'
+import AppQrDownloadCard from './components/AppQrDownloadCard.vue'
+import AppReleaseNotesModal from './components/AppReleaseNotesModal.vue'
+
+const EXPECTED_PACKAGE_NAME = 'com.example.dinoroar'
 
 const loading = ref(false)
 const release = ref<AdminAppRelease | null>(null)
-const editingNotes = ref('')
+const notesModalOpen = ref(false)
 const savingNotes = ref(false)
 const deleting = ref(false)
 
-// 上传表单状态
+// 唯一发版表单状态
 const selectedFile = ref<File | null>(null)
+const parsedApk = ref<ParsedApkManifest | null>(null)
+const parsingApk = ref(false)
+const parseFailed = ref(false)
+let parseSeq = 0
 const uploadNotes = ref('')
 const isDragging = ref(false)
 const uploading = ref(false)
 const uploadProgress = ref(0)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
-// 扫码域名基址配置
-const originInput = ref(window.location.origin)
+const isPackageMismatch = computed(
+  () => !!parsedApk.value && parsedApk.value.packageName !== EXPECTED_PACKAGE_NAME
+)
 
-const normalizedOrigin = computed(() => {
-  const raw = (originInput.value || '').trim().replace(/\/+$/, '')
-  if (!raw) return window.location.origin
-  return raw
+const isNotHigherThanCurrent = computed(() => {
+  if (!parsedApk.value || isPackageMismatch.value || !release.value?.has_release) return false
+  return parsedApk.value.versionCode <= Number(release.value.version_code || 0)
 })
 
-const downloadPageUrl = computed(() => `${normalizedOrigin.value}/app/download`)
-const directApkUrl = computed(() => `${normalizedOrigin.value}/api/app-update/download`)
-
-const hasChangesToNotes = computed(() => {
-  if (!release.value?.has_release) return false
-  return editingNotes.value.trim() !== (release.value.release_notes || '').trim()
+const publishButtonText = computed(() => {
+  if (uploading.value) return '上传发布中...'
+  if (!selectedFile.value) return '请先选择 .apk 安装包'
+  return release.value?.has_release ? '🚀 上传并覆盖发布新版' : '🚀 上传并发布首版'
 })
 
 async function loadCurrent() {
   loading.value = true
   try {
-    const res = await fetchAdminAppRelease()
-    release.value = res
-    editingNotes.value = res.release_notes || ''
+    release.value = await fetchAdminAppRelease()
   } catch {
     // 拦截器已统一提示
   } finally {
@@ -56,36 +60,47 @@ async function loadCurrent() {
   }
 }
 
-function resetOrigin() {
-  originInput.value = window.location.origin
-}
-
 function handleFileSelect(evt: Event) {
   const input = evt.target as HTMLInputElement
-  const file = input.files?.[0] || null
-  applyPickedFile(file)
+  applyPickedFile(input.files?.[0] || null)
 }
 
 function handleDrop(evt: DragEvent) {
   isDragging.value = false
-  const file = evt.dataTransfer?.files?.[0] || null
-  applyPickedFile(file)
+  applyPickedFile(evt.dataTransfer?.files?.[0] || null)
 }
 
-function applyPickedFile(file: File | null) {
+async function applyPickedFile(file: File | null) {
   if (!file) return
   if (!file.name.toLowerCase().endsWith('.apk')) {
     showToast('仅支持选择 .apk 格式的 Android 安装包', 'warning')
     return
   }
+  const currentSeq = ++parseSeq
   selectedFile.value = file
-  if (!uploadNotes.value.trim() && release.value?.has_release) {
-    uploadNotes.value = ''
+  parsedApk.value = null
+  parseFailed.value = false
+  parsingApk.value = true
+  try {
+    const info = await parseApkManifest(file)
+    if (currentSeq !== parseSeq) return
+    parsedApk.value = info
+  } catch {
+    if (currentSeq !== parseSeq) return
+    parseFailed.value = true
+  } finally {
+    if (currentSeq === parseSeq) {
+      parsingApk.value = false
+    }
   }
 }
 
 function clearPickedFile() {
+  parseSeq++
   selectedFile.value = null
+  parsedApk.value = null
+  parsingApk.value = false
+  parseFailed.value = false
   if (fileInputRef.value) fileInputRef.value.value = ''
 }
 
@@ -124,7 +139,6 @@ async function performUpload(allowDowngrade: boolean) {
       }
     )
     release.value = res
-    editingNotes.value = res.release_notes || ''
     uploadNotes.value = ''
     clearPickedFile()
     showToast(`已成功发布 v${res.version_name} (Build ${res.version_code})`, 'success')
@@ -153,14 +167,14 @@ async function performUpload(allowDowngrade: boolean) {
   }
 }
 
-async function handleSaveNotes() {
+async function handleSaveCurrentNotes(nextNotes: string) {
   if (!release.value?.has_release || savingNotes.value) return
   savingNotes.value = true
   try {
-    const res = await updateAdminAppReleaseNotes(editingNotes.value.trim())
+    const res = await updateAdminAppReleaseNotes(nextNotes)
     release.value = res
-    editingNotes.value = res.release_notes || ''
-    showToast('更新说明已保存', 'success')
+    notesModalOpen.value = false
+    showToast('当前版本说明已更新（未替换 APK）', 'success')
   } catch {
     // 拦截器已统一提示
   } finally {
@@ -198,7 +212,7 @@ onMounted(loadCurrent)
     <header class="page-header">
       <div>
         <h2>📱 客户端版本更新管理</h2>
-        <p class="page-desc">上传托管最新签名 Release APK，支持手机端启动自动检测更新与扫码落地页直下（仅保留最新 1 版）</p>
+        <p class="page-desc">上传托管最新签名 Release APK，支持手机端启动自动检测更新与扫码直下（仅保留最新 1 版）</p>
       </div>
       <button type="button" class="btn btn-outline" :disabled="loading" @click="loadCurrent">
         🔄 刷新状态
@@ -206,23 +220,19 @@ onMounted(loadCurrent)
     </header>
 
     <div class="grid-layout">
-      <!-- 左侧：当前线上版本 + 上传新版 -->
       <div class="left-col">
-        <section class="card panel">
+        <!-- 1. 紧凑只读现状卡片：清晰展示当前线上包，辅以「仅改当前说明」弹窗与下架按钮 -->
+        <section class="card panel current-panel">
           <div class="panel-head">
-            <span class="card-title">📦 当前线上版本</span>
-            <span v-if="release?.has_release" class="status-pill online">已发布</span>
-            <span v-else class="status-pill empty">暂未发布</span>
-          </div>
-
-          <div v-if="loading" class="empty-tip">正在读取服务端版本信息...</div>
-
-          <div v-else-if="release?.has_release" class="release-body">
-            <div class="version-banner">
-              <div class="ver-title">
-                v{{ release.version_name }}
-                <span class="ver-build">Build {{ release.version_code }}</span>
-              </div>
+            <div class="head-title-group">
+              <span class="card-title">📦 当前线上版本</span>
+              <span v-if="release?.has_release" class="status-pill online">已发布</span>
+              <span v-else class="status-pill empty">暂未发布</span>
+            </div>
+            <div v-if="release?.has_release" class="head-actions">
+              <button type="button" class="btn btn-outline btn-sm" @click="notesModalOpen = true">
+                ✏️ 仅改当前说明
+              </button>
               <button
                 type="button"
                 class="btn btn-danger-outline btn-sm"
@@ -232,107 +242,110 @@ onMounted(loadCurrent)
                 {{ deleting ? '删除中...' : '🗑️ 下架删除' }}
               </button>
             </div>
+          </div>
 
-            <div class="meta-grid">
-              <div class="meta-item">
-                <span class="meta-label">包名</span>
-                <code class="meta-value">{{ release.package_name }}</code>
-              </div>
-              <div class="meta-item">
-                <span class="meta-label">文件体积</span>
-                <span class="meta-value">{{ formatFileSize(release.file_size) }}</span>
-              </div>
-              <div class="meta-item">
-                <span class="meta-label">ABI 架构</span>
-                <span class="meta-value">{{ release.abi_list?.length ? release.abi_list.join(', ') : '通用 / 未包含 .so' }}</span>
-              </div>
-              <div class="meta-item">
-                <span class="meta-label">上传时间</span>
-                <span class="meta-value">{{ release.uploaded_at ? formatDateTime(release.uploaded_at) : '-' }}</span>
-              </div>
+          <div v-if="loading" class="empty-tip">正在读取服务端版本信息...</div>
+
+          <div v-else-if="release?.has_release" class="release-body">
+            <div class="version-inline">
+              <span class="ver-title">v{{ release.version_name }}</span>
+              <span class="ver-build">Build {{ release.version_code }}</span>
+              <span class="ver-meta">{{ formatFileSize(release.file_size) }}</span>
+              <span class="ver-meta">{{ release.abi_list?.length ? release.abi_list.join(', ') : '通用 / 无 .so' }}</span>
+              <span class="ver-meta">{{ release.uploaded_at ? formatDateTime(release.uploaded_at) : '-' }}</span>
             </div>
 
-            <div class="hash-row" @click="release.sha256 && copyText(release.sha256, '已复制 SHA-256 校验值')">
-              <span class="meta-label">SHA-256（点击复制）</span>
-              <code class="hash-code">{{ release.sha256 }}</code>
+            <div class="meta-compact-row">
+              <span class="compact-chip" title="应用包名">包名：<code>{{ release.package_name }}</code></span>
+              <button
+                type="button"
+                class="compact-chip clickable"
+                title="点击复制完整 SHA-256"
+                @click="release.sha256 && copyText(release.sha256, '已复制 SHA-256 校验值')"
+              >
+                SHA-256：<code>{{ (release.sha256 || '').slice(0, 14) }}…</code>
+              </button>
+              <button
+                v-if="release.cert_sha256"
+                type="button"
+                class="compact-chip clickable"
+                title="点击复制完整签名证书 SHA-256"
+                @click="copyText(release.cert_sha256, '已复制签名证书指纹')"
+              >
+                证书：<code>{{ release.cert_sha256.slice(0, 12) }}…</code>
+              </button>
             </div>
 
-            <div
-              v-if="release.cert_sha256"
-              class="hash-row"
-              @click="copyText(release.cert_sha256, '已复制签名证书指纹')"
-            >
-              <span class="meta-label">签名证书 SHA-256（v1 摘要，点击复制）</span>
-              <code class="hash-code">{{ release.cert_sha256 }}</code>
-            </div>
-
-            <div class="notes-editor">
-              <label class="form-label" for="editingNotes">更新说明（可单独修改，无需重传 APK）</label>
-              <textarea
-                id="editingNotes"
-                v-model="editingNotes"
-                rows="4"
-                class="form-textarea"
-                placeholder="填写本次版本的更新亮点与修复内容..."
-              />
-              <div class="notes-actions">
-                <button
-                  type="button"
-                  class="btn btn-primary-purple btn-sm"
-                  :disabled="savingNotes || !hasChangesToNotes"
-                  @click="handleSaveNotes"
-                >
-                  {{ savingNotes ? '保存中...' : '💾 保存更新说明' }}
-                </button>
-              </div>
+            <div class="readonly-notes">
+              <span class="meta-label">当前版本说明：</span>
+              <span :class="{ 'notes-empty': !release.release_notes }">{{ release.release_notes || '暂无更新说明' }}</span>
             </div>
           </div>
 
           <div v-else class="empty-tip">
-            当前服务端还没有发布任何 Android 安装包，请先在下方上传签名后的 Release APK。
+            当前服务端尚未发布任何 Android 安装包，请直接在下方发布首版。
           </div>
         </section>
 
-        <section class="card panel">
+        <!-- 2. 首屏核心发版区：页面唯一常驻表单与唯一主发布按钮 -->
+        <section class="card panel publish-panel">
           <div class="panel-head">
-            <span class="card-title">⬆️ 上传发布新版本</span>
-            <span class="hint-text">请统一上传 Release 签名包</span>
+            <span class="card-title">⬆️ 发布新版本</span>
+            <span class="publish-guide-pill">
+              {{ release?.has_release ? '无需先下架旧包，直接上传即自动覆盖' : '上传签名 Release APK 发布首版' }}
+            </span>
           </div>
 
-          <div
-            class="dropzone"
-            :class="{ dragging: isDragging, 'has-file': !!selectedFile }"
-            @dragover.prevent="isDragging = true"
-            @dragleave.prevent="isDragging = false"
-            @drop.prevent="handleDrop"
-            @click="fileInputRef?.click()"
-          >
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept=".apk"
-              class="hidden-input"
-              @change="handleFileSelect"
-            />
-            <template v-if="selectedFile">
-              <div class="picked-name">📄 {{ selectedFile.name }}</div>
-              <div class="picked-meta">{{ formatFileSize(selectedFile.size) }} · 点击可重新选择</div>
-            </template>
-            <template v-else>
-              <div class="drop-icon">📲</div>
-              <div class="drop-title">拖拽 .apk 文件到此处，或点击浏览选择</div>
-              <div class="drop-sub">服务端将自动校验包名 com.example.dinoroar 并提取版本号与 SHA-256</div>
-            </template>
+          <div class="step-block">
+            <div class="step-label">1. 选择签名 Release APK 安装包</div>
+            <div
+              class="dropzone"
+              :class="{ dragging: isDragging, 'has-file': !!selectedFile }"
+              @dragover.prevent="isDragging = true"
+              @dragleave.prevent="isDragging = false"
+              @drop.prevent="handleDrop"
+              @click="fileInputRef?.click()"
+            >
+              <input
+                ref="fileInputRef"
+                type="file"
+                accept=".apk"
+                class="hidden-input"
+                @change="handleFileSelect"
+              />
+              <template v-if="selectedFile">
+                <div class="picked-name">📄 {{ selectedFile.name }}</div>
+                <div class="picked-meta">{{ formatFileSize(selectedFile.size) }} · 点击可重新选择</div>
+                <div v-if="parsingApk" class="replace-hint">正在读取新包版本信息...</div>
+                <div v-else-if="isPackageMismatch && parsedApk" class="replace-hint is-danger">
+                  ⚠️ 包名不匹配：检测到 {{ parsedApk.packageName }}（期望 {{ EXPECTED_PACKAGE_NAME }}）
+                </div>
+                <div v-else-if="isNotHigherThanCurrent && parsedApk" class="replace-hint is-warning">
+                  待发布版本 v{{ parsedApk.versionName }} (Build {{ parsedApk.versionCode }})（不高于当前线上版本，上传时将弹出确认）
+                </div>
+                <div v-else-if="parsedApk" class="replace-hint">
+                  已就绪 · 待发布新版本 v{{ parsedApk.versionName }} (Build {{ parsedApk.versionCode }})<template v-if="parsedApk.abiList.length"> · {{ parsedApk.abiList.join(', ') }}</template>
+                </div>
+                <div v-else-if="parseFailed" class="replace-hint">
+                  已就绪 · 点击下方按钮上传并由服务端自动识别版本号
+                </div>
+              </template>
+              <template v-else>
+                <div class="drop-icon">📲</div>
+                <div class="drop-title">拖拽 .apk 文件到此处，或点击浏览选择</div>
+                <div class="drop-sub">服务端自动校验包名 com.example.dinoroar 并提取版本号与 SHA-256</div>
+              </template>
+            </div>
           </div>
 
-          <div class="upload-notes">
-            <label class="form-label" for="uploadNotes">新版本更新说明（可选）</label>
+          <div class="step-block">
+            <label class="step-label" for="uploadNotes">2. 新版本更新说明（可选）</label>
             <textarea
               id="uploadNotes"
               v-model="uploadNotes"
               rows="3"
               class="form-textarea"
-              placeholder="例如：1. 优化贴纸缩放体验；2. 修复若干已知问题"
+              placeholder="例如：1. 支持断点续传与锁屏保活；2. 优化素材淘金体验"
             />
           </div>
 
@@ -356,120 +369,98 @@ onMounted(loadCurrent)
             </button>
             <button
               type="button"
-              class="btn btn-primary-purple"
+              class="btn btn-primary-purple publish-main-btn"
               :disabled="uploading || !selectedFile"
               @click="performUpload(false)"
             >
-              {{ uploading ? '上传发布中...' : '🚀 上传并发布新版' }}
+              {{ publishButtonText }}
             </button>
           </div>
 
           <p class="sign-tip">
-            ⚠️ 提示：Android 覆盖安装要求新旧包签名一致。请使用 <code>scripts/build_apk.bat release</code> 生成的签名 Release 包，切勿混传 Debug 包。
+            ⚠️ Android 覆盖安装要求新旧包签名一致，请使用 <code>scripts/build_apk.bat release</code> 生成的签名包。
           </p>
         </section>
       </div>
 
       <!-- 右侧：扫码下载卡片 -->
-      <aside class="right-col">
-        <section class="card panel qr-panel">
-          <div class="panel-head">
-            <span class="card-title">📲 手机扫码下载</span>
-          </div>
-          <p class="qr-desc">
-            二维码指向轻量落地页 <code>/app/download</code>，微信/QQ 扫码将自动提示在默认浏览器中打开。
-          </p>
-
-          <QrCodeBox
-            :url="downloadPageUrl"
-            :size="208"
-            :download-filename="`DinoRoar-${release?.version_name || 'latest'}-qr.png`"
-          />
-
-          <div class="origin-config">
-            <label class="form-label" for="originInput">二维码访问域名 / 地址前缀</label>
-            <div class="origin-row">
-              <input
-                id="originInput"
-                v-model="originInput"
-                type="text"
-                class="form-input"
-                placeholder="例如：https://dino.example.com"
-              />
-              <button type="button" class="btn btn-outline btn-sm" @click="resetOrigin">恢复当前</button>
-            </div>
-            <p class="origin-hint">在内网打开后台时，可临时改为外网域名生成二维码发送给家人。</p>
-          </div>
-
-          <div class="quick-links">
-            <a :href="downloadPageUrl" target="_blank" rel="noopener" class="btn btn-outline link-btn">
-              🔗 打开下载落地页
-            </a>
-            <button
-              type="button"
-              class="btn btn-outline link-btn"
-              @click="copyText(directApkUrl, '已复制 APK 直链')"
-            >
-              📎 复制 APK 直链
-            </button>
-          </div>
-        </section>
-      </aside>
+      <AppQrDownloadCard
+        :version-name="release?.version_name || ''"
+        @copy="copyText"
+      />
     </div>
+
+    <AppReleaseNotesModal
+      v-if="release?.has_release"
+      :open="notesModalOpen"
+      :version-name="release.version_name || ''"
+      :version-code="Number(release.version_code || 0)"
+      :initial-notes="release.release_notes || ''"
+      :saving="savingNotes"
+      @close="notesModalOpen = false"
+      @save="handleSaveCurrentNotes"
+    />
   </div>
 </template>
 
 <style scoped>
-.app-update-view { display: flex; flex-direction: column; gap: 20px; width: 100%; }
+.app-update-view { display: flex; flex-direction: column; gap: 16px; width: 100%; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .page-header h2 { font-size: 1.4rem; font-weight: 800; }
 .page-desc { font-size: 0.82rem; color: var(--text-muted); margin-top: 4px; }
-.grid-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.85fr); gap: 20px; align-items: start; }
-.left-col { display: flex; flex-direction: column; gap: 20px; }
-.panel { border: 1px solid var(--card-border); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.status-pill { font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+.grid-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.85fr); gap: 18px; align-items: start; }
+.left-col { display: flex; flex-direction: column; gap: 16px; }
+.panel { border: 1px solid var(--card-border); padding: 18px 20px; display: flex; flex-direction: column; gap: 13px; }
+.publish-panel { border-color: rgba(56, 189, 248, 0.35); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.head-title-group, .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.status-pill { font-size: 0.74rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
 .status-pill.online { background: rgba(34, 197, 94, 0.16); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.35); }
 .status-pill.empty { background: rgba(148, 163, 184, 0.15); color: var(--text-muted); border: 1px solid var(--card-border); }
-.hint-text { font-size: 0.78rem; color: var(--text-muted); }
-.version-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ver-title { font-size: 1.35rem; font-weight: 800; display: flex; align-items: center; gap: 10px; }
-.ver-build { font-size: 0.8rem; font-weight: 700; padding: 3px 9px; border-radius: 8px; background: var(--accent-soft, rgba(56, 189, 248, 0.14)); color: var(--primary, #38bdf8); }
-.meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-.meta-item { background: var(--surface-subtle, rgba(255, 255, 255, 0.03)); border: 1px solid var(--card-border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.meta-label { font-size: 0.74rem; color: var(--text-muted); }
-.meta-value { font-size: 0.86rem; font-weight: 600; word-break: break-all; }
-.hash-row { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--card-border); cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
-.hash-row:hover { border-color: var(--primary, #38bdf8); }
-.hash-code { font-size: 0.74rem; word-break: break-all; opacity: 0.88; }
-.notes-editor, .upload-notes { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.form-label { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
+.publish-guide-pill { font-size: 0.76rem; font-weight: 600; color: #22c55e; background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.28); padding: 3px 10px; border-radius: 999px; }
+.release-body { display: flex; flex-direction: column; gap: 10px; }
+.version-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ver-title { font-size: 1.3rem; font-weight: 800; }
+.ver-build { font-size: 0.78rem; font-weight: 700; padding: 2px 8px; border-radius: 7px; background: var(--accent-soft, rgba(56, 189, 248, 0.14)); color: var(--primary, #38bdf8); }
+.ver-meta { font-size: 0.8rem; color: var(--text-muted); }
+.meta-compact-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.compact-chip {
+  font-size: 0.74rem; color: var(--text-muted); background: var(--surface-subtle, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--card-border); border-radius: 8px; padding: 4px 8px; font-family: inherit;
+}
+.compact-chip.clickable { cursor: pointer; }
+.compact-chip.clickable:hover { border-color: var(--primary, #38bdf8); color: var(--text-main); }
+.readonly-notes {
+  font-size: 0.83rem; line-height: 1.55; color: var(--text-main); white-space: pre-wrap;
+  background: var(--surface-subtle, rgba(255, 255, 255, 0.03)); border: 1px solid var(--card-border);
+  border-radius: 9px; padding: 8px 11px;
+}
+.meta-label { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; }
+.notes-empty { color: var(--text-muted); }
+.step-block { display: flex; flex-direction: column; gap: 7px; }
+.step-label, .form-label { font-size: 0.82rem; font-weight: 700; color: var(--text-main); }
 .form-textarea, .form-input { width: 100%; border-radius: 10px; border: 1px solid var(--card-border); background: var(--surface-subtle, rgba(0, 0, 0, 0.16)); color: var(--text-main); padding: 10px 12px; font-size: 0.86rem; box-sizing: border-box; font-family: inherit; }
-.notes-actions, .upload-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.dropzone { border: 2px dashed var(--card-border); border-radius: 14px; padding: 26px 18px; text-align: center; cursor: pointer; transition: all 0.2s ease; background: var(--surface-subtle, rgba(255, 255, 255, 0.02)); }
+.dropzone { border: 2px dashed var(--card-border); border-radius: 13px; padding: 20px 16px; text-align: center; cursor: pointer; transition: all 0.2s ease; background: var(--surface-subtle, rgba(255, 255, 255, 0.02)); }
 .dropzone:hover, .dropzone.dragging { border-color: var(--primary, #38bdf8); background: var(--accent-soft, rgba(56, 189, 248, 0.08)); }
-.dropzone.has-file { border-style: solid; border-color: #22c55e; }
+.dropzone.has-file { border-style: solid; border-color: #22c55e; background: rgba(34, 197, 94, 0.06); }
 .hidden-input { display: none; }
-.drop-icon { font-size: 2rem; margin-bottom: 6px; }
-.drop-title { font-weight: 700; font-size: 0.94rem; }
-.drop-sub, .picked-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; }
+.drop-icon { font-size: 1.8rem; margin-bottom: 4px; }
+.drop-title { font-weight: 700; font-size: 0.92rem; }
+.drop-sub, .picked-meta { font-size: 0.77rem; color: var(--text-muted); margin-top: 5px; }
 .picked-name { font-weight: 700; color: #22c55e; word-break: break-all; }
+.replace-hint { margin-top: 8px; font-size: 0.78rem; font-weight: 700; color: var(--primary, #38bdf8); }
+.replace-hint.is-warning { color: #d97706; }
+.replace-hint.is-danger { color: #ef4444; }
 .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
 .progress-bar { height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
 .progress-fill { height: 100%; background: linear-gradient(90deg, #0ea5e9, #22c55e); transition: width 0.2s ease; }
 .progress-text { font-size: 0.78rem; color: var(--text-muted); text-align: right; }
-.sign-tip { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; margin: 0; }
-.qr-panel { align-items: stretch; }
-.qr-desc { font-size: 0.82rem; color: var(--text-muted); line-height: 1.55; margin: 0; }
-.origin-config { display: flex; flex-direction: column; gap: 6px; }
-.origin-row { display: flex; gap: 8px; }
-.origin-hint { font-size: 0.74rem; color: var(--text-muted); margin: 0; }
-.quick-links { display: flex; flex-direction: column; gap: 8px; }
-.link-btn { text-align: center; text-decoration: none; justify-content: center; }
-.empty-tip { font-size: 0.88rem; color: var(--text-muted); padding: 14px 0; line-height: 1.6; }
-.btn-sm { padding: 6px 12px; font-size: 0.8rem; }
+.upload-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+.publish-main-btn { min-width: 196px; font-weight: 800; }
+.sign-tip { font-size: 0.76rem; color: var(--text-muted); line-height: 1.5; margin: 0; }
+.empty-tip { font-size: 0.86rem; color: var(--text-muted); padding: 8px 0; line-height: 1.6; }
+.btn-sm { padding: 5px 11px; font-size: 0.78rem; }
 .btn-danger-outline { background: transparent; border: 1px solid rgba(239, 68, 68, 0.55); color: #ef4444; border-radius: 8px; cursor: pointer; font-weight: 600; }
 .btn-danger-outline:hover:not(:disabled) { background: rgba(239, 68, 68, 0.14); }
 @media (max-width: 960px) { .grid-layout { grid-template-columns: 1fr; } }
 </style>
-

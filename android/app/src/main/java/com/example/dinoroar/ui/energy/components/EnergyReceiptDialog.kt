@@ -26,10 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.EnergyBoostCacheStore
 import com.example.dinoroar.network.EnergyTransactionDto
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AssetImageRequests
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -48,16 +48,7 @@ fun EnergyReceiptDialog(
     val appColors = LocalAppColors.current
     val isPositive = tx.change_amount > 0
 
-    val rawImgUrl = tx.asset_display.image_url
-    val fullImgUrl = remember(rawImgUrl, serverBaseUrl) {
-        if (rawImgUrl.isNullOrBlank()) null
-        else if (rawImgUrl.startsWith("http://") || rawImgUrl.startsWith("https://")) rawImgUrl
-        else {
-            val base = serverBaseUrl.trimEnd('/')
-            val path = if (rawImgUrl.startsWith('/')) rawImgUrl else "/$rawImgUrl"
-            "$base$path"
-        }
-    }
+    val rawImgUrl = tx.asset_display.image_url?.takeIf { it.isNotBlank() }
 
     val themeColor = remember(tx.asset_display.theme_color, isPositive) {
         try {
@@ -300,7 +291,7 @@ fun EnergyReceiptDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // 实体缩略图预览卡片
-                if (fullImgUrl != null) {
+                if (rawImgUrl != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -311,10 +302,11 @@ fun EnergyReceiptDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(fullImgUrl)
-                                .crossfade(true)
-                                .build(),
+                            model = AssetImageRequests.buildPublicAssetImageRequest(
+                                context = context,
+                                rawUrl = rawImgUrl,
+                                serverBaseUrl = serverBaseUrl
+                            ),
                             contentDescription = tx.asset_display.title,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier

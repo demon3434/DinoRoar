@@ -23,6 +23,12 @@ from scripts.animated_sticker_toolkit.frame_pipeline import (
     crop_union_bbox,
     process_animation_to_webp,
 )
+from scripts.animated_sticker_toolkit.item_cutout import (
+    build_median_bg_template,
+    cutout_framed_black_item,
+    cutout_template_diff_item,
+    inspect_cutout_quality,
+)
 from scripts.animated_sticker_toolkit.verifier import verify_sticker_zip
 from scripts.animated_sticker_toolkit.zip_packager import write_zip_bundle
 
@@ -292,4 +298,226 @@ def test_sparse_particle_core_single_frame_and_solid_entity_protection():
         [solid_magic, solid_magic.copy()], kind="magic", fps=12, remove_black_glow=False
     )
     assert (out_w, out_h) == (400, 120)  # 200x60 -> 2x 放大，x=[0..199] 完整保留
+
+
+def test_cutout_framed_black_item_removes_frame_preserves_dark_interior():
+    # 构造 236x148 青铜金框 + 纯黑内底 + 亮色金属剑身内嵌深色中心块（RGB=5,5,5）
+    im = Image.new("RGBA", (236, 148), (210, 168, 78, 255))
+    px = im.load()
+    for y in range(25, 120):
+        for x in range(60, 174):
+            px[x, y] = (0, 0, 0, 255)
+    # 银色外框包裹暗色内部纹理（不与外围纯黑连通）
+    for y in range(50, 95):
+        for x in range(95, 140):
+            px[x, y] = (180, 185, 200, 255)
+    for y in range(60, 85):
+        for x in range(105, 130):
+            px[x, y] = (5, 5, 5, 255)
+
+    out = cutout_framed_black_item(im, inset_box=(60, 25, 174, 120), black_tol=18)
+    assert out.size == (114, 95)
+    # 原内窗左上角外黑已变透明，主体中心不连通的暗核仍保持 100% 不透明
+    assert out.getpixel((0, 0))[3] == 0
+    assert out.getpixel((57, 47))[3] == 255
+    assert out.getpixel((38, 28))[3] == 255
+
+
+def test_cutout_framed_black_item_remove_interior_black_flag():
+    # 构造带纯黑闭合内孔的亮色环形物件
+    im = Image.new("RGBA", (236, 148), (210, 168, 78, 255))
+    px = im.load()
+    for y in range(25, 120):
+        for x in range(60, 174):
+            px[x, y] = (0, 0, 0, 255)
+    for y in range(45, 100):
+        for x in range(90, 145):
+            px[x, y] = (80, 220, 120, 255)
+    for y in range(58, 86):
+        for x in range(104, 131):
+            px[x, y] = (0, 0, 0, 255)
+
+    kept = cutout_framed_black_item(im, inset_box=(60, 25, 174, 120), black_tol=18)
+    assert kept.getpixel((57, 47))[3] == 255
+    assert kept.getpixel((35, 30))[3] == 255
+
+    cleaned = cutout_framed_black_item(
+        im, inset_box=(60, 25, 174, 120), black_tol=18, remove_interior_black=True
+    )
+    assert cleaned.getpixel((0, 0))[3] == 0
+    assert cleaned.getpixel((57, 47))[3] == 0
+    assert cleaned.getpixel((35, 30))[3] == 255
+
+
+def test_cutout_template_diff_item_removes_patterned_disc():
+    # 构造 5 张共享相同纹理底盘 + 各异前景的 120x120 图像
+    samples = []
+    for i in range(5):
+        bg = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+        bpx = bg.load()
+        for y in range(10, 110):
+            for x in range(10, 110):
+                bpx[x, y] = (210 + (x % 15), 195 + (y % 15), 130, 255)
+        # 在不同位置画小前景块，使每像素中值仍为底盘
+        fx0 = 15 + i * 18
+        for y in range(45, 75):
+            for x in range(fx0, min(110, fx0 + 16)):
+                bpx[x, y] = (40, 140, 220, 255)
+        samples.append(bg)
+
+    tpl = build_median_bg_template(samples)
+    cut = cutout_template_diff_item(samples[2], tpl, diff_tol=18, soft_tol=36)
+    # 底盘四角变透明，前景中心保持不透明
+    assert cut.getpixel((20, 20))[3] == 0
+    assert cut.getpixel((59, 60))[3] == 255
+    assert cut.getchannel("A").getbbox() == (51, 45, 67, 75)
+
+
+def test_mode_template_and_interior_hole_cutout():
+    # 构造 5 帧含中心闭合圆环与大量中心重合暗块的样本栈（模拟中值被中心覆盖污染）
+    # 3 帧空底盘 + 2 帧不同前景，且测试图是一个内部包住底盘的闭合方环 + 1 个零散撞色噪点
+    bg_base = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    bpx = bg_base.load()
+    for y in range(5, 95):
+        for x in range(5, 95):
+            bpx[x, y] = (232, 224, 178, 255)
+
+    samples = [bg_base.copy() for _ in range(3)]
+    for i in range(2):
+        im = bg_base.copy()
+        px = im.load()
+        for y in range(30, 70):
+            for x in range(30, 70):
+                px[x, y] = (30 + i * 20, 50, 90, 255)
+        samples.append(im)
+
+    tpl = build_median_bg_template(samples, method="mode")
+    assert tpl.getpixel((50, 50)) == (232, 224, 178, 255)
+
+    # 构造带内部闭合底盘大孔（[40..60, 40..60] = 400px >= 20）的绿色方环
+    ring = bg_base.copy()
+    rpx = ring.load()
+    for y in range(25, 75):
+        for x in range(25, 75):
+            if not (40 <= x < 60 and 40 <= y < 60):
+                rpx[x, y] = (40, 180, 90, 255)
+    # 放入 1 个孤立撞色点（面积 1 < min_interior_hole_px=20）应被保护不打穿
+    rpx[30, 30] = (232, 224, 178, 255)
+
+    cut = cutout_template_diff_item(
+        ring,
+        tpl,
+        diff_tol=6,
+        soft_tol=18,
+        remove_interior_bg=True,
+        interior_diff_tol=4,
+        min_interior_hole_px=20,
+    )
+    assert cut.getpixel((10, 10))[3] == 0
+    assert cut.getpixel((50, 50))[3] == 0
+    assert cut.getpixel((30, 30))[3] == 255
+    assert cut.getpixel((35, 35))[3] == 255
+
+
+def test_inspect_cutout_quality_flags_dark_halo_and_empty():
+    empty_im = Image.new("RGBA", (60, 60), (0, 0, 0, 0))
+    rep_empty = inspect_cutout_quality(empty_im, name="空图")
+    assert rep_empty.passed is False
+    assert any(i.code == "empty" for i in rep_empty.issues)
+
+    # 构造外轮廓全部为纯黑的矩形 -> 同时触发 dark_halo 与 frame_residue
+    halo_im = Image.new("RGBA", (60, 60), (10, 10, 10, 255))
+    rep_halo = inspect_cutout_quality(halo_im, name="黑边残框")
+    codes = {i.code for i in rep_halo.issues}
+    assert "dark_halo" in codes
+    assert "frame_residue" in codes
+
+    # 干净彩色圆形主体应无告警
+    clean_im = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+    cpx = clean_im.load()
+    for y in range(80):
+        for x in range(80):
+            if (x - 40) ** 2 + (y - 40) ** 2 <= 30 ** 2:
+                cpx[x, y] = (230, 120, 90, 255)
+    rep_clean = inspect_cutout_quality(clean_im, name="干净圆珠")
+    assert rep_clean.passed is True
+
+
+def test_item_kind_and_min_long_edge_hd_upscale_zero_margin():
+    # 1) 静态物品 90x70 -> item 类别自动放大至 460–512px 且四边零留白
+    item_img = _solid_frame((110, 90), (10, 10, 100, 80), (220, 170, 60, 255))
+    webp_item, (iw, ih), nf_item = process_animation_to_webp(
+        [item_img], kind="item", fps=1, upscale_max_dim=320
+    )
+    assert nf_item == 1
+    assert 460 <= max(iw, ih) <= 512
+    with Image.open(io.BytesIO(webp_item)) as wim:
+        assert wim.convert("RGBA").getchannel("A").getbbox() == (0, 0, iw, ih)
+
+    # 2) 超迷你 20x20 精灵传 min_long_edge=360 -> 触发两级超分并稳定在 360x360 零留白
+    mini_f0 = _solid_frame((24, 24), (2, 2, 22, 22), (255, 220, 80, 255))
+    mini_f1 = _solid_frame((24, 24), (2, 2, 22, 22), (255, 190, 60, 255))
+    webp_mini, (mw, mh), nf_mini = process_animation_to_webp(
+        [mini_f0, mini_f1], kind="pixel", fps=5, min_long_edge=360, upscale_max_dim=320
+    )
+    assert nf_mini == 2
+    assert max(mw, mh) >= 360 and max(mw, mh) <= 512
+    with Image.open(io.BytesIO(webp_mini)) as wim:
+        wim.seek(0)
+        assert wim.convert("RGBA").getchannel("A").getbbox() == (0, 0, mw, mh)
+
+
+def test_find_ffmpeg_relative_and_assert_upscaler_ready():
+    from scripts.animated_sticker_toolkit import assert_upscaler_ready, resolve_hd_min_long_edge
+    from scripts.animated_sticker_toolkit.sprite_upscaler import _find_ffmpeg_exe
+
+    ff = _find_ffmpeg_exe()
+    assert ff is not None and ff.is_file()
+    info = assert_upscaler_ready(require_ffmpeg=True)
+    assert Path(info["realesrgan_exe"]).is_file()
+    assert Path(info["ffmpeg_exe"]).is_file()
+
+    # 高清长边自动解析规则验证
+    assert resolve_hd_min_long_edge("magic", 23, remove_black_glow=True) == 360
+    assert resolve_hd_min_long_edge("magic", 200, remove_black_glow=True) == 400
+    assert resolve_hd_min_long_edge("combat", 260, remove_black_glow=False) == 440
+    assert resolve_hd_min_long_edge("pixel", 150, remove_black_glow=False) == 440
+    assert resolve_hd_min_long_edge("combat", 380, remove_black_glow=False) == 0
+
+
+def test_preglow_upscale_tiny_magic_hd_zero_margin():
+    # 模拟 24x24 黑底星光 2 帧动画，开启前置 RealESRGAN-x4plus + 自动高清下限 -> >=360px 零留白
+    frames = []
+    for fi in range(2):
+        im = Image.new("RGBA", (40, 40), (0, 0, 0, 255))
+        px = im.load()
+        for y in range(10, 30):
+            for x in range(10, 30):
+                dist = abs(x - 20) + abs(y - 20)
+                if dist <= 9 + fi:
+                    val = max(40, 255 - dist * 20)
+                    px[x, y] = (val, val, min(255, val + 30), 255)
+        frames.append(im)
+
+    webp_bytes, (ow, oh), nf = process_animation_to_webp(
+        frames,
+        kind="magic",
+        fps=10,
+        remove_black_glow=True,
+        upscale_max_dim=320,
+        preglow_upscale=True,
+        strict_upscaler=True,
+        auto_hd_floor=True,
+    )
+    assert nf == 2
+    assert 360 <= max(ow, oh) <= 512
+    with Image.open(io.BytesIO(webp_bytes)) as wim:
+        for i in range(wim.n_frames):
+            wim.seek(i)
+            assert wim.convert("RGBA").size == (ow, oh)
+        wim.seek(0)
+        bb = wim.convert("RGBA").getchannel("A").getbbox()
+        assert bb is not None and bb[0] >= 0 and bb[2] <= ow
+
+
 

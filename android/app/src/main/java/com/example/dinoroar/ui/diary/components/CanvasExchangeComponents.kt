@@ -25,11 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.dinoroar.data.local.CanvasInstanceEntity
 import com.example.dinoroar.data.local.CanvasSetEntity
 import com.example.dinoroar.data.repository.CanvasRepository
 import com.example.dinoroar.theme.LocalAppColors
+import com.example.dinoroar.ui.common.AssetImageRequests
 import kotlinx.coroutines.launch
 
 /**
@@ -72,15 +72,23 @@ fun CanvasExchangeSetCard(
                     .background(Color.Black.copy(alpha = 0.15f))
             ) {
                 if (currentInstance != null) {
-                    val fullUrl = if (currentInstance.imageUrl.startsWith("/static/")) {
-                        serverBaseUrl + currentInstance.imageUrl
-                    } else {
-                        currentInstance.imageUrl
+                    var useOriginalFallback by remember(currentInstance.id, currentInstance.imageUrl, serverBaseUrl) {
+                        mutableStateOf(false)
                     }
                     AsyncImage(
-                        model = ImageRequest.Builder(context).data(fullUrl).crossfade(true).build(),
+                        model = AssetImageRequests.buildCanvasImageRequest(
+                            context = context,
+                            imageUrl = currentInstance.imageUrl,
+                            serverBaseUrl = serverBaseUrl,
+                            thumbInstanceId = if (useOriginalFallback) null else currentInstance.id
+                        ),
                         contentDescription = canvasSet.name,
                         contentScale = ContentScale.Fit,
+                        onError = {
+                            if (!useOriginalFallback && currentInstance.id > 0) {
+                                useOriginalFallback = true
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .clickable { onPreviewInstance(currentInstance) }
@@ -186,6 +194,7 @@ fun CanvasExchangeSetCard(
             } else {
                 val origPrice = priceInfo?.first
                 val isOnSale = (priceInfo?.second == true) && (origPrice != null && origPrice > canvasSet.exchangePrice)
+                val saleOrigPrice = origPrice?.takeIf { isOnSale }
 
                 Button(
                     onClick = {
@@ -202,7 +211,7 @@ fun CanvasExchangeSetCard(
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                     modifier = Modifier.fillMaxWidth().height(26.dp)
                 ) {
-                    if (isOnSale && origPrice != null) {
+                    if (saleOrigPrice != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             Text(
                                 text = "🥚${canvasSet.exchangePrice}",
@@ -213,7 +222,7 @@ fun CanvasExchangeSetCard(
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "$origPrice",
+                                text = "$saleOrigPrice",
                                 textDecoration = TextDecoration.LineThrough,
                                 color = Color.White.copy(alpha = 0.6f),
                                 fontSize = 8.sp,
@@ -291,10 +300,11 @@ fun CanvasExchangeConfirmDialog(
 
     val origPrice = priceInfo?.first
     val isOnSale = (priceInfo?.second == true) && (origPrice != null && origPrice > targetSet.exchangePrice)
+    val saleOrigPrice = origPrice?.takeIf { isOnSale }
     val dialogTitle = if (isOnSale) "🎉 节日特惠兑换" else "兑换背景确认"
-    val dialogMessage = if (isOnSale && origPrice != null) {
-        val saved = origPrice - targetSet.exchangePrice
-        "✨ 正在参与节日特惠大促！\n\n背景套件：【${targetSet.name}】\n原价：${origPrice} 蛋能量\n特惠实付：${targetSet.exchangePrice} 蛋能量\n🎉 本次兑换为您立省 ${saved} 蛋能量！\n\n兑换后该系列所有比例画布永久解锁，确认立即兑换吗？"
+    val dialogMessage = if (saleOrigPrice != null) {
+        val saved = saleOrigPrice - targetSet.exchangePrice
+        "✨ 正在参与节日特惠大促！\n\n背景套件：【${targetSet.name}】\n原价：${saleOrigPrice} 蛋能量\n特惠实付：${targetSet.exchangePrice} 蛋能量\n🎉 本次兑换为您立省 ${saved} 蛋能量！\n\n兑换后该系列所有比例画布永久解锁，确认立即兑换吗？"
     } else {
         "是否消耗 🥚 ${targetSet.exchangePrice} 蛋能量兑换画布背景套件【${targetSet.name}】？\n兑换后该背景系列中所有宽高比例的画布都将一并解锁可用哦！"
     }

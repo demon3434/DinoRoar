@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useBackdropClose, useModalStack } from '@/composables/useModalStack'
 
 const props = withDefaults(
@@ -37,6 +38,7 @@ function handleConfirm() {
 
 useModalStack(() => props.modelValue, handleClose)
 const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
+const isMultiline = computed(() => (props.message || '').includes('\n'))
 </script>
 
 <template>
@@ -52,7 +54,7 @@ const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
           <span>{{ title || '✨ 温馨提示' }}</span>
         </div>
 
-        <p class="confirm-message">
+        <p class="confirm-message" :class="{ 'is-multiline': isMultiline }">
           {{ message }}
         </p>
 
@@ -133,8 +135,14 @@ const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
   font-size: 0.88rem;
   color: var(--text-main);
   margin: 12px 0 20px 0;
-  line-height: 1.6;
+  line-height: 1.65;
   text-align: center;
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.confirm-message.is-multiline {
+  text-align: left;
 }
 
 .confirm-actions {
@@ -145,9 +153,9 @@ const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
 }
 
 .btn-cancel {
-  width: 90px;
+  min-width: 96px;
   height: 36px;
-  padding: 0;
+  padding: 0 16px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--card-border);
   color: var(--text-main);
@@ -155,6 +163,7 @@ const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
   font-weight: 800;
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -166,13 +175,14 @@ const { onBackdropMouseDown, onBackdropClick } = useBackdropClose(handleClose)
 }
 
 .btn-confirm {
-  width: 90px;
+  min-width: 96px;
   height: 36px;
-  padding: 0;
+  padding: 0 16px;
   border-radius: 8px;
   font-weight: 800;
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;

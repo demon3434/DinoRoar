@@ -1,5 +1,6 @@
 package com.example.dinoroar
 
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
@@ -38,6 +39,7 @@ import com.example.dinoroar.network.ConnectionManager
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.NsdHelper
 import com.example.dinoroar.theme.DinoRoarTheme
+import com.example.dinoroar.ui.common.AiLocalNotifier
 import com.example.dinoroar.ui.common.voice.LocalSttCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -59,10 +61,17 @@ class MainActivity : ComponentActivity() {
   @Inject lateinit var networkRouteManager: com.example.dinoroar.network.NetworkRouteManager
   @Inject lateinit var sessionResetCoordinator: com.example.dinoroar.data.sync.SessionResetCoordinator
   @Inject lateinit var appUpdateManager: com.example.dinoroar.appupdate.AppUpdateManager
+  @Inject lateinit var aiRepository: com.example.dinoroar.data.repository.AiRepository
+  @Inject lateinit var aiNotificationCoordinator: com.example.dinoroar.data.sync.AiNotificationCoordinator
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
+    aiNotificationCoordinator.onNotificationIntent(
+      logUuid = intent?.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_LOG_UUID),
+      attachmentUuid = intent?.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_ATTACHMENT_UUID),
+      playMode = intent?.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_PLAY_MODE)
+    )
     securePrefs.warmUpAsync()
     enableEdgeToEdge()
     setContent {
@@ -76,6 +85,7 @@ class MainActivity : ComponentActivity() {
           DiagnosticLogger.trace("AppStartup", "MainActivity 首选项预热就绪 degraded=$isSecretDegraded")
           networkRouteManager.startMonitoring()
           appUpdateManager.checkOnStartupIfNeeded()
+          aiNotificationCoordinator.startWatching()
         }
       }
 
@@ -83,6 +93,7 @@ class MainActivity : ComponentActivity() {
         if (!isPrefsReady) return@LaunchedEffect
         networkRouteManager.routeReadyEvents.collect {
           appUpdateManager.checkOnStartupIfNeeded()
+          appUpdateManager.resumePausedDownloadIfNeeded()
         }
       }
 
@@ -132,6 +143,8 @@ class MainActivity : ComponentActivity() {
                 sessionManager = sessionManager,
                 sessionResetCoordinator = sessionResetCoordinator,
                 appUpdateManager = appUpdateManager,
+                aiRepository = aiRepository,
+                aiNotificationCoordinator = aiNotificationCoordinator,
                 onThemeChanged = { themeId = it }
               )
             }
@@ -141,12 +154,29 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    aiNotificationCoordinator.onNotificationIntent(
+      logUuid = intent.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_LOG_UUID),
+      attachmentUuid = intent.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_ATTACHMENT_UUID),
+      playMode = intent.getStringExtra(AiLocalNotifier.EXTRA_COMPANION_PLAY_MODE)
+    )
+  }
+
   override fun onResume() {
     super.onResume()
+    appUpdateManager.onAppForegroundChanged(true)
     lifecycleScope.launch {
       securePrefs.awaitReady()
       networkRouteManager.raceAndSwitchRoutesOnResume()
+      aiNotificationCoordinator.onAppForeground()
     }
+  }
+
+  override fun onStop() {
+    super.onStop()
+    appUpdateManager.onAppForegroundChanged(false)
   }
 
   override fun onDestroy() {

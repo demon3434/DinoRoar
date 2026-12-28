@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from ...models import AssetCollection
-from ..pack_io_utils import generate_thumbnail_b64
+from ..pack_io_utils import generate_thumbnail_b64, write_file_smart_to_zip
 from .crud import get_next_collection_id, get_next_collection_sort_order
 from .storage import resolve_collection_cover_path, save_collection_cover_bytes
 
@@ -48,7 +48,7 @@ def collect_export_collections(
         cover_path = resolve_collection_cover_path(col.cover_image_url)
         if cover_path and cover_path.exists():
             cover_rel = f"collections/{_safe_cover_filename(col.id, col.name, cover_path.suffix)}"
-            zf.write(cover_path, cover_rel)
+            write_file_smart_to_zip(zf, cover_path, cover_rel)
 
         meta_list.append({
             "name": col.name,
@@ -103,7 +103,9 @@ def parse_preview_collections(db: Session, target_dir: Path, pack_info: dict) ->
             "cover_file": cover_file,
             "cover_b64": cover_b64,
             "matched_collection_id": matched.id if matched else None,
+            "matched_collection_name": matched.name if matched else None,
             "will_create_new": matched is None,
+            "will_create": matched is None,
         })
     return result
 

@@ -69,6 +69,42 @@ def _reward_media_bonus_if_first_attachment(db: Session, log_uuid: Optional[str]
         )
 
 
+def _notify_ai_media_change(
+    main_db: Session,
+    user_id: int,
+    log_uuid: Optional[str],
+    mime_type: Optional[str],
+    cleanup_attachment_uuid: Optional[str] = None,
+) -> None:
+    """图片附件增删/覆写/备注变动时，兜底联动清理旧看图缓存并触发 30s 滑动防抖综合指纹重算。"""
+    if not (mime_type or "").startswith("image/") and not cleanup_attachment_uuid:
+        return
+    try:
+        from .. import ai_database
+        from ..services.ai.photo_play_service import cleanup_attachment_photo_plays
+        from ..services.ai.task_queue import enqueue_media_change_task
+        from ..services.ai.worker import notify_ai_worker
+
+        ai_db = ai_database.AISessionLocal()
+        try:
+            if cleanup_attachment_uuid:
+                cleanup_attachment_photo_plays(ai_db, cleanup_attachment_uuid, log_uuid=log_uuid)
+            if log_uuid and (mime_type or "").startswith("image/"):
+                task = enqueue_media_change_task(
+                    main_db=main_db,
+                    ai_db=ai_db,
+                    user_id=user_id,
+                    log_uuid=log_uuid,
+                )
+                if task is not None:
+                    notify_ai_worker()
+        finally:
+            ai_db.close()
+    except Exception:
+        # AI 联动兜底异常绝不阻塞主附件上传/删除接口
+        pass
+
+
 @router.post("/check-md5")
 async def check_md5(
     payload: CheckMd5Request,
@@ -93,6 +129,7 @@ async def check_md5(
 
     existing_new = db.query(Attachment).filter(Attachment.uuid == payload.uuid).first()
     if existing_new:
+        old_md5 = existing_new.md5
         existing_new.log_id = log_id
         existing_new.log_uuid = payload.log_uuid
         existing_new.file_path = existing.file_path
@@ -104,6 +141,10 @@ async def check_md5(
         _reward_media_bonus_if_first_attachment(db, payload.log_uuid, current_user, payload.uuid)
         db.commit()
         db.refresh(existing_new)
+        _notify_ai_media_change(
+            db, current_user.id, payload.log_uuid, existing_new.mime_type,
+            cleanup_attachment_uuid=(payload.uuid if old_md5 != payload.md5 else None),
+        )
         return {"status": "exists", "id": existing_new.id, "uuid": existing_new.uuid, "remote_url": f"/api/attachments/download/{existing_new.uuid}"}
     else:
         new_attachment = Attachment(
@@ -121,6 +162,7 @@ async def check_md5(
         _reward_media_bonus_if_first_attachment(db, payload.log_uuid, current_user, payload.uuid)
         db.commit()
         db.refresh(new_attachment)
+        _notify_ai_media_change(db, current_user.id, payload.log_uuid, new_attachment.mime_type)
         return {"status": "exists", "id": new_attachment.id, "uuid": new_attachment.uuid, "remote_url": f"/api/attachments/download/{new_attachment.uuid}"}
 
 @router.post("/upload", response_model=AttachmentResponse)
@@ -202,6 +244,7 @@ async def upload_attachment(
                     pass
  
     if existing_attachment:
+        old_md5 = existing_attachment.md5
         existing_attachment.file_path = target_path
         existing_attachment.file_name = file.filename
         existing_attachment.mime_type = file.content_type or "application/octet-stream"
@@ -214,6 +257,10 @@ async def upload_attachment(
         _reward_media_bonus_if_first_attachment(db, log_uuid, current_user, uuid)
         db.commit()
         db.refresh(existing_attachment)
+        _notify_ai_media_change(
+            db, current_user.id, log_uuid, existing_attachment.mime_type,
+            cleanup_attachment_uuid=(uuid if (md5 and old_md5 != md5) or (not md5) else None),
+        )
         return existing_attachment
     else:
         new_attachment = Attachment(
@@ -231,6 +278,7 @@ async def upload_attachment(
         _reward_media_bonus_if_first_attachment(db, log_uuid, current_user, uuid)
         db.commit()
         db.refresh(new_attachment)
+        _notify_ai_media_change(db, current_user.id, log_uuid, new_attachment.mime_type)
         return new_attachment
 
 
@@ -305,7 +353,10 @@ async def delete_attachment(
         except Exception:
             pass
 
+    deleted_log_uuid = attachment.log_uuid
+    deleted_mime = attachment.mime_type
     db.delete(attachment)
     db.commit()
+    _notify_ai_media_change(db, current_user.id, deleted_log_uuid, deleted_mime, cleanup_attachment_uuid=uuid)
     return {"status": "success", "message": "Attachment deleted successfully"}
 

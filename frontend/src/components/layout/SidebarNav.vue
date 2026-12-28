@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { showConfirm } from '@/composables/useConfirm'
 import {
   ADMIN_TOP_LINKS,
   ADMIN_NAV_GROUPS,
@@ -47,7 +48,15 @@ function toggleSidebar() {
   localStorage.setItem('sidebarCollapsed', String(isCollapsed.value))
 }
 
-function handleLogout() {
+async function handleLogout() {
+  const confirmed = await showConfirm({
+    title: '退出控制台',
+    message: '确定要退出当前管理员账号并返回登录页吗？',
+    confirmText: '确认退出',
+    cancelText: '取消',
+    type: 'warning'
+  })
+  if (!confirmed) return
   authStore.logout()
   router.push('/login')
 }

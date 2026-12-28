@@ -2,6 +2,11 @@ package com.example.dinoroar.di
 
 import android.content.Context
 import androidx.room.Room
+import com.example.dinoroar.data.local.AiFeedbackDao
+import com.example.dinoroar.data.local.AiGoldenPhraseDao
+import com.example.dinoroar.data.local.AiNotificationDao
+import com.example.dinoroar.data.local.AiPhotoPlayDao
+import com.example.dinoroar.data.local.AiRoomMigrations
 import com.example.dinoroar.data.local.AssetCollectionDao
 import com.example.dinoroar.data.local.AttachmentDao
 import com.example.dinoroar.data.local.DinoDatabase
@@ -50,7 +55,12 @@ object DatabaseModule {
             DinoDatabase.MIGRATION_15_16,
             DinoDatabase.MIGRATION_16_17,
             DinoDatabase.MIGRATION_17_18,
-            DinoDatabase.MIGRATION_18_19
+            DinoDatabase.MIGRATION_18_19,
+            DinoDatabase.MIGRATION_19_20,
+            DinoDatabase.MIGRATION_20_21,
+            AiRoomMigrations.MIGRATION_21_22,
+            AiRoomMigrations.MIGRATION_22_23,
+            AiRoomMigrations.MIGRATION_23_24
         )
 
         .addCallback(object : androidx.room.RoomDatabase.Callback() {
@@ -81,7 +91,7 @@ object DatabaseModule {
                 }
             }
         })
-        .fallbackToDestructiveMigration()
+        .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
     }
 
@@ -151,5 +161,29 @@ object DatabaseModule {
     @Singleton
     fun provideLogCanvasDao(database: DinoDatabase): LogCanvasDao {
         return database.logCanvasDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAiFeedbackDao(database: DinoDatabase): AiFeedbackDao {
+        return database.aiFeedbackDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAiGoldenPhraseDao(database: DinoDatabase): AiGoldenPhraseDao {
+        return database.aiGoldenPhraseDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAiNotificationDao(database: DinoDatabase): AiNotificationDao {
+        return database.aiNotificationDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAiPhotoPlayDao(database: DinoDatabase): AiPhotoPlayDao {
+        return database.aiPhotoPlayDao()
     }
 }

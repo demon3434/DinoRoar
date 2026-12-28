@@ -81,11 +81,12 @@ export const ADMIN_NAV_GROUPS: NavMenuGroup[] = [
     key: 'system',
     emoji: '⚙️',
     label: '系统维护',
-    matchPrefixes: ['/admin/maintenance', '/admin/stt-models', '/admin/app-update'],
+    matchPrefixes: ['/admin/ai', '/admin/maintenance', '/admin/stt-models', '/admin/app-update'],
     children: [
+      { to: '/admin/ai', label: '🦕 写作伙伴配置' },
       { to: '/admin/app-update', label: '📱 客户端更新' },
       { to: '/admin/stt-models', label: '🎙️ 语音模型管理' },
-      { to: '/admin/maintenance', label: '🧹 磁盘冗余清理' }
+      { to: '/admin/maintenance', label: '🧹 系统维护与限额' }
     ]
   },
   {

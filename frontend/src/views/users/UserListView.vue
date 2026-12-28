@@ -127,7 +127,7 @@ onMounted(() => {
 <template>
   <div style="display: flex; flex-direction: column; width: 100%;">
     <!-- 顶部 Header (1:1 严格对齐 194) -->
-    <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; width: 100%;">
+    <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; width: 100%;">
       <div>
         <h2 style="font-size: 1.4rem; font-weight: 800; margin: 0; color: var(--text-main);">👦 账号列表</h2>
         <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; margin-bottom: 0;">

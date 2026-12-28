@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -57,6 +58,9 @@ fun MainTopBar(
     probeMessage: String? = null,
     isRouteReachable: Boolean? = null,
     onProbeClick: (() -> Unit)? = null,
+    showCompanionBell: Boolean = false,
+    unreadCompanionCount: Int = 0,
+    onCompanionBellClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val appColors = LocalAppColors.current
@@ -96,6 +100,8 @@ fun MainTopBar(
                     MainTab.DIARY_LIST -> "我的日记"
                     MainTab.PERSONS -> "关系人管理"
                     MainTab.HANDCRAFT_SHOP -> "手账商城"
+                    MainTab.MATERIAL_SEARCH -> "素材淘金"
+                    MainTab.GOLDEN_PHRASES -> "好词好句本"
                 },
                 color = appColors.neonAmber,
                 fontFamily = FontFamily.Monospace,
@@ -109,7 +115,7 @@ fun MainTopBar(
             if (currentTab == MainTab.HANDCRAFT_SHOP || (currentTab == MainTab.DIARY_LIST && hasFilterPersons)) {
                 IconButton(onClick = onBackClick) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = appColors.neonAmber
                     )
@@ -125,6 +131,41 @@ fun MainTopBar(
             }
         },
         actions = {
+            // 写作伙伴提醒铃铛（仅白名单启用账号可见，带待阅数字角标）
+            if (showCompanionBell) {
+                IconButton(onClick = onCompanionBellClick) {
+                    Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = "伙伴提醒",
+                            tint = appColors.neonAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (unreadCompanionCount > 0) {
+                            val badgeText = if (unreadCompanionCount > 99) "99+" else unreadCompanionCount.toString()
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                    .background(appColors.neonRed, androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 11.sp,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             // 网络通道详情下拉与即测指示器
             Box {
                 IconButton(onClick = {

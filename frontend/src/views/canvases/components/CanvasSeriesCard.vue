@@ -1,44 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { CanvasSeriesSummary } from '@/api/assetAdmin'
 import {
   appendImageVersion,
-  findValidCanvasInstance,
+  buildCanvasThumbUrl,
   getCanvasImageVersionKey,
-  resolveEffectiveCanvasRatio
+  handleCanvasThumbError
 } from '@/utils/canvasRatios'
 import AssetSeriesActionBar from '@/components/common/AssetSeriesActionBar.vue'
 
-interface CanvasInstance {
-  id: number
-  set_id: number
-  aspect_ratio: string
-  image_url: string
-  is_deleted?: boolean
-}
-
-interface CanvasSet {
-  id: number
-  series_id: number
-  name: string
-  description?: string
-  exchange_price: number
-  sort_order: number
-  is_active: boolean
-  instances: CanvasInstance[]
-}
-
-interface CanvasSeries {
-  id: number
-  collection_id?: number | null
-  collection_name?: string | null
-  name: string
-  sort_order: number
-  is_active: boolean
-  sets: CanvasSet[]
-}
-
 const props = defineProps<{
-  series: CanvasSeries
+  series: CanvasSeriesSummary
   isExportMode: boolean
   isSelectedForExport: boolean
   imageVersionMap?: Record<string, number>
@@ -52,7 +24,7 @@ const emit = defineEmits<{
   (e: 'toggle-export'): void
   (e: 'toggle-move-select'): void
   (e: 'move-collection', ev: Event): void
-  (e: 'edit-series', series: CanvasSeries): void
+  (e: 'edit-series', series: CanvasSeriesSummary): void
   (e: 'toggle-active', ev: Event): void
   (e: 'delete', ev: Event): void
   (e: 'dragstart', ev: DragEvent): void
@@ -64,18 +36,16 @@ const emit = defineEmits<{
 }>()
 
 const isBuiltinSeries = computed(
-  () => props.series.name === '恐龙世界' || props.series.id === 1 || props.series.sets?.some((s) => s.id === 3001)
+  () => props.series.name === '恐龙世界' || props.series.id === 1 || Boolean(props.series.has_builtin_set)
 )
 
-function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | null {
-  const set = series.sets?.[index]
-  if (!set || !set.instances || set.instances.length === 0) return null
-  const ratio = resolveEffectiveCanvasRatio(set.instances)
-  if (!ratio) return null
-  const inst = findValidCanvasInstance(set.instances, ratio)
-  if (!inst?.image_url) return null
-  const version = props.imageVersionMap?.[getCanvasImageVersionKey(set.id, ratio)]
-  return appendImageVersion(inst.image_url, version)
+function getPreviewThumb(index: number): { src: string; fallback: string } | null {
+  const preview = props.series.previews?.[index]
+  if (!preview?.image_url) return null
+  const version = props.imageVersionMap?.[getCanvasImageVersionKey(preview.set_id, preview.aspect_ratio)]
+  const fallback = appendImageVersion(preview.image_url, version)
+  const src = preview.instance_id ? buildCanvasThumbUrl(preview.instance_id, 360, version) : fallback
+  return { src, fallback }
 }
 </script>
 
@@ -96,10 +66,8 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
     @drop="emit('drop', $event)"
     @dragend="emit('dragend')"
   >
-    <!-- 左上角贴边红底白字数量胶囊 -->
-    <div class="folder-count-badge">{{ series.sets?.length || 0 }}</div>
+    <div class="folder-count-badge">{{ series.item_count || 0 }}</div>
 
-    <!-- 右上角在导出或批量移动模式展示复选框，否则穿透搜索时显示合集角标 -->
     <input
       v-if="isExportMode"
       type="checkbox"
@@ -123,25 +91,25 @@ function getSeriesSetThumbnail(series: CanvasSeries, index: number): string | nu
       📚 {{ collectionBadgeName }}
     </span>
 
-    <!-- 分类标题（与顶部角标上下错开，不再遮挡长名称） -->
     <div class="folder-title-box">
       <div class="folder-name-text" :title="series.name">
         {{ series.name }}
       </div>
     </div>
 
-    <!-- 四宫格缩略图 -->
     <div class="folder-icon-wrapper">
       <div class="tianzi-grid">
         <div v-for="i in 4" :key="i" class="tianzi-cell">
           <img
-            v-if="getSeriesSetThumbnail(series, i - 1)"
-            :src="getSeriesSetThumbnail(series, i - 1)!"
+            v-if="getPreviewThumb(i - 1)"
+            :src="getPreviewThumb(i - 1)!.src"
             alt="preview"
+            loading="lazy"
+            decoding="async"
+            @error="handleCanvasThumbError($event, getPreviewThumb(i - 1)!.fallback)"
           />
         </div>
       </div>
-      <!-- 停用状态禁止图标角标 -->
       <div v-if="!series.is_active" class="folder-ban-badge" title="该系列已停用">
         🚫
       </div>

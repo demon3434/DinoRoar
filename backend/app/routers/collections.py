@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/collections", tags=["Collections"])
 
 @router.get("", response_model=List[AssetCollectionResponse])
 @router.get("/", response_model=List[AssetCollectionResponse], include_in_schema=False)
-async def get_collections(
+def get_collections(
     asset_type: Optional[str] = Query(None, description="按品类过滤: STICKER | CANVAS_SET"),
     include_owned_inactive: bool = Query(False, description="是否按策略 B 包含用户已持有的停用合集"),
     current_user: Optional[User] = Depends(get_optional_current_user),

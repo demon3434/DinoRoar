@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.AttachmentEntity
+import com.example.dinoroar.data.local.DiaryDraftAttachmentSnapshot
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
 import com.example.dinoroar.media.MediaCompressor
@@ -173,6 +174,40 @@ class LogCreateMediaManager(
         recordedFiles.remove(file)
         val fileUri = Uri.fromFile(file)
         tempAttachments.removeAll { it.sourceUri == fileUri || it.file?.absolutePath == file.absolutePath }
+    }
+
+    /**
+     * 从 L3 新建日记自动草稿恢复本地仍存在的已就绪多媒体附件。
+     */
+    fun restoreDraftAttachments(snapshots: List<DiaryDraftAttachmentSnapshot>) {
+        clear()
+        snapshots.forEach { snap ->
+            val file = File(snap.filePath)
+            if (!file.exists() || file.length() <= 0L) return@forEach
+            val type = when (snap.type) {
+                AttachmentType.IMAGE.name -> AttachmentType.IMAGE
+                AttachmentType.VIDEO.name -> AttachmentType.VIDEO
+                AttachmentType.AUDIO.name -> AttachmentType.AUDIO
+                else -> return@forEach
+            }
+            val uri = Uri.fromFile(file)
+            tempAttachments.add(
+                TempAttachment(
+                    uuid = snap.uuid,
+                    sourceUri = uri,
+                    type = type,
+                    file = file,
+                    status = "ready",
+                    md5 = snap.md5,
+                    title = snap.title
+                )
+            )
+            when (type) {
+                AttachmentType.IMAGE -> selectedImageUris.add(uri)
+                AttachmentType.VIDEO -> selectedVideoUris.add(uri)
+                AttachmentType.AUDIO -> recordedFiles.add(file)
+            }
+        }
     }
 
     fun clear() {

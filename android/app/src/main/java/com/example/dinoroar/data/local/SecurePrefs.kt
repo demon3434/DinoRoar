@@ -468,6 +468,14 @@ class SecurePrefs private constructor(
 
     fun sessionPlainPrefKeys(): Set<String> = sessionPrefs.all.keys.toSet()
 
+    fun readUserSessionString(keyPrefix: String): String =
+        sessionPrefs.getString(userScopedKey(keyPrefix, username), "") ?: ""
+
+    fun writeUserSessionString(keyPrefix: String, value: String) {
+        val k = userScopedKey(keyPrefix, username)
+        sessionPrefs.edit().apply { if (value.isEmpty()) remove(k) else putString(k, value) }.apply()
+    }
+
     private fun readEggEnergyLocked(user: String): Int =
         sessionPrefs.getInt(userScopedKey(KEY_EGG_ENERGY, user), 0)
 

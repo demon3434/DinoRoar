@@ -136,8 +136,9 @@ function onEventTypeChange(e: Event) {
   border: 1px solid var(--input-border, rgba(0, 0, 0, 0.12));
   color: var(--text-main);
   border-radius: 8px;
-  padding: 4px 8px;
+  padding: 0 10px;
   height: 32px;
+  line-height: 1.3;
   font-size: 0.82rem;
   outline: none;
   cursor: pointer;

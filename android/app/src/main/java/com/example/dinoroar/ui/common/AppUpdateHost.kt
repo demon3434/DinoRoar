@@ -1,9 +1,12 @@
 package com.example.dinoroar.ui.common
 
+import android.app.Activity
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +44,25 @@ fun AppUpdateHost(
     val uiState by appUpdateManager.uiState.collectAsState()
     val isSafeOverlayScreen = currentTopKey != CamouflageGame && currentTopKey != NineGridLock
     val latestIsSafeOverlay by rememberUpdatedState(isSafeOverlayScreen)
+
+    LaunchedEffect(isSafeOverlayScreen) {
+        appUpdateManager.onSafeOverlayChanged(isSafeOverlayScreen)
+    }
+
+    val keepScreenOn = uiState.showDialog && isSafeOverlayScreen &&
+        (uiState.downloadState is AppUpdateDownloadState.Downloading ||
+            uiState.downloadState is AppUpdateDownloadState.Verifying)
+    DisposableEffect(keepScreenOn, context) {
+        val window = (context as? Activity)?.window
+        if (keepScreenOn && window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (keepScreenOn && window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
 
     var pendingInstallFile by remember { mutableStateOf<File?>(null) }
     var showPermissionGuideDialog by remember { mutableStateOf(false) }

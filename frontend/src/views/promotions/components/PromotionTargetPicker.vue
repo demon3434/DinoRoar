@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import type { AssetCollectionItem } from '@/api/collections'
+import { buildCanvasThumbUrl, handleCanvasThumbError } from '@/utils/canvasRatios'
 
 const props = withDefaults(
   defineProps<{
@@ -192,13 +193,24 @@ const filteredCollectionsList = computed(() => {
         :class="{ selected: selectedTargetId === ser.id }"
         @click="selectedTargetId = ser.id"
       >
-        <div class="picker-count-badge">{{ ser.stickers?.length || ser.sets?.length || 0 }}</div>
+        <div class="picker-count-badge">{{ ser.item_count ?? ser.stickers?.length ?? ser.sets?.length ?? 0 }}</div>
         <div class="picker-check-badge">✓</div>
 
         <div class="picker-cover-box" :class="pickerType === 'STICKER' ? 'sticker-cover' : 'canvas-cover'">
           <img
-            :src="pickerType === 'STICKER' ? (ser.stickers?.[0]?.image_url || '/static/images/ic_launcher.png') : (ser.sets?.[0]?.instances?.[0]?.image_url || '/static/images/default_canvases/default_canvas_16_9.png')"
+            v-if="pickerType === 'STICKER'"
+            :src="ser.previews?.[0]?.image_url || ser.stickers?.[0]?.image_url || '/static/images/ic_launcher.png'"
             class="picker-cover-img"
+            loading="lazy"
+            decoding="async"
+          />
+          <img
+            v-else
+            :src="ser.previews?.[0]?.instance_id ? buildCanvasThumbUrl(ser.previews[0].instance_id, 360) : (ser.previews?.[0]?.image_url || ser.sets?.[0]?.instances?.[0]?.image_url || '/static/images/default_canvases/default_canvas_16_9.png')"
+            class="picker-cover-img"
+            loading="lazy"
+            decoding="async"
+            @error="handleCanvasThumbError($event, ser.previews?.[0]?.image_url || ser.sets?.[0]?.instances?.[0]?.image_url || '/static/images/default_canvases/default_canvas_16_9.png')"
           />
         </div>
         <div class="picker-item-name" :title="ser.name">{{ ser.name }}</div>

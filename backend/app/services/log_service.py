@@ -11,6 +11,10 @@ from ..schemas import LogSyncPayload
 logger = logging.getLogger("DinoRoar.logs")
 
 def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) -> List[Log]:
+    deleted_log_uuids: List[str] = []
+    ai_enqueue_items: List[tuple[str, str, str]] = []
+    from .ai.task_queue import compute_log_text_hash
+
     # 1. Process client deletions (Hard Delete)
     if payload.deleted_uuids:
         to_delete = db.query(Log).filter(
@@ -19,6 +23,7 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
         ).all()
         
         for log in to_delete:
+            deleted_log_uuids.append(log.uuid)
             for attachment in log.attachments:
                 if os.path.exists(attachment.file_path):
                     try:
@@ -67,6 +72,9 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
                 logger.info(f"Sync logs LWW: Skipped stale client update for UUID {log_data.uuid}")
                 continue
 
+            old_text_hash = compute_log_text_hash(
+                existing_log.title, existing_log.content, existing_log.own_thoughts
+            )
             existing_log.incident_date = log_data.incident_date.replace(tzinfo=None) if log_data.incident_date.tzinfo is not None else log_data.incident_date
             existing_log.mood_dino_id = log_data.mood_dino_id
             existing_log.content = log_data.content
@@ -74,6 +82,11 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
             existing_log.title = log_data.title[:10] if log_data.title else None
             existing_log.updated_at = client_updated_at or datetime.datetime.utcnow()
             existing_log.version = max(existing_log.version, log_data.version) + 1
+            new_text_hash = compute_log_text_hash(
+                existing_log.title, existing_log.content, existing_log.own_thoughts
+            )
+            if new_text_hash != old_text_hash:
+                ai_enqueue_items.append((existing_log.uuid, new_text_hash, "edited_log"))
             
             existing_log.persons = associated_persons
 
@@ -118,6 +131,11 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
 
             db.add(new_log)
             db.flush() # 确保先写入 logs 生成物理主键 new_log.id，再写入依赖 logs.uuid 的 log_canvases
+            ai_enqueue_items.append((
+                new_log.uuid,
+                compute_log_text_hash(new_log.title, new_log.content, new_log.own_thoughts),
+                "new_log",
+            ))
 
             # 新增背景画布关联（将 <= 0 的哨兵值规范化为 None）
             from ..models import LogCanvas
@@ -195,6 +213,52 @@ def sync_logs_service(db: Session, current_user: User, payload: LogSyncPayload) 
                     logger.info(f"Sticker Economy: User {current_user.id} sticker inventory updated after sync: {current_user.sticker_inventory}")
 
     db.commit()
+
+    # 跨库异步联动写作伙伴任务队列与删日记清理（全程兜底，绝不阻塞主同步流程）
+    if deleted_log_uuids or ai_enqueue_items:
+        try:
+            from .. import ai_database
+            from .ai.config_service import get_or_init_config
+            from .ai.task_queue import (
+                IMAGE_DEBOUNCE_SECONDS,
+                PRIORITY_HIGH,
+                cleanup_deleted_logs_ai_data,
+                compute_log_composite_hash,
+                enqueue_diary_task,
+            )
+            from .ai.worker import notify_ai_worker
+
+            ai_db = ai_database.AISessionLocal()
+            try:
+                if deleted_log_uuids:
+                    cleanup_deleted_logs_ai_data(ai_db, deleted_log_uuids)
+                cfg = get_or_init_config(ai_db)
+                include_imgs = bool(cfg.image_analysis_enabled)
+                debounce_sec = IMAGE_DEBOUNCE_SECONDS if include_imgs else 0
+                enqueued_any = False
+                for l_uuid, c_hash, src in ai_enqueue_items:
+                    eff_hash = c_hash
+                    if include_imgs:
+                        log_obj = db.query(Log).filter(Log.uuid == l_uuid, Log.is_deleted == False).first()
+                        if log_obj is not None:
+                            eff_hash = compute_log_composite_hash(db, log_obj, include_images=True)
+                    task = enqueue_diary_task(
+                        ai_db=ai_db,
+                        user_id=current_user.id,
+                        log_uuid=l_uuid,
+                        content_hash=eff_hash,
+                        source=src,
+                        priority=PRIORITY_HIGH,
+                        debounce_seconds=debounce_sec,
+                    )
+                    if task is not None:
+                        enqueued_any = True
+                if enqueued_any:
+                    notify_ai_worker()
+            finally:
+                ai_db.close()
+        except Exception as ai_hook_err:
+            logger.warning(f"写作伙伴跨库同步钩子执行失败（已忽略，不影响主业务）: {ai_hook_err}")
 
     active_logs = db.query(Log).filter(
         Log.user_id == current_user.id,

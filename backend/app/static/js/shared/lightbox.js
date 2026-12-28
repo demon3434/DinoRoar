@@ -10,13 +10,15 @@ let lightboxIsDragging = false;
 let lightboxStartX = 0;
 let lightboxStartY = 0;
 let lightboxBackdropDown = false;
+let lightboxOnClose = null;
 
-function openLightbox(imageUrl, title) {
+function openLightbox(imageUrl, title, onClose) {
     const overlay = document.getElementById('lightboxOverlay');
     const img = document.getElementById('lightboxImage');
     const titleEl = document.getElementById('lightboxTitle');
     if (!overlay || !img) return;
 
+    lightboxOnClose = typeof onClose === 'function' ? onClose : null;
     img.src = imageUrl;
     if (titleEl) titleEl.textContent = title || '画布预览';
 
@@ -27,6 +29,11 @@ function openLightbox(imageUrl, title) {
 function closeLightbox() {
     const overlay = document.getElementById('lightboxOverlay');
     if (overlay) overlay.style.display = 'none';
+    if (lightboxOnClose) {
+        const cb = lightboxOnClose;
+        lightboxOnClose = null;
+        cb();
+    }
 }
 
 function zoomIn() {

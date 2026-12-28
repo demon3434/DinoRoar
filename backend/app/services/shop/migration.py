@@ -114,7 +114,8 @@ def migrate_shop_items(db: Session) -> int:
             collection_active=c_active,
             collection_deleted=c_deleted,
         )
-        price = getattr(sticker, "exchange_price", None) or 20
+        raw_p = getattr(sticker, "exchange_price", None)
+        price = raw_p if raw_p is not None else 20
         if _sync_single_shop_item(
             db=db,
             item_type="STICKER",
@@ -142,7 +143,8 @@ def migrate_shop_items(db: Session) -> int:
             collection_active=c_active,
             collection_deleted=c_deleted,
         )
-        price = getattr(canvas, "exchange_price", None) or 50
+        raw_cp = getattr(canvas, "exchange_price", None)
+        price = raw_cp if raw_cp is not None else 50
         if _sync_single_shop_item(
             db=db,
             item_type="CANVAS_SET",

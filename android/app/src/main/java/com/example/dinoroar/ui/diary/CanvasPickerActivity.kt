@@ -3,6 +3,7 @@ package com.example.dinoroar.ui.diary
 import android.app.Activity
 import android.content.Intent
 import android.util.Log
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,10 +30,13 @@ import com.example.dinoroar.ui.common.AssetTopAppBar
 import com.example.dinoroar.ui.common.CollectionIndexSheetOverlay
 import com.example.dinoroar.ui.common.DualTopCollectionBar
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
+import com.example.dinoroar.ui.common.buildLinkedSplitPaneIndex
+import com.example.dinoroar.ui.common.resolveVisibleSectionIndex
 import com.example.dinoroar.ui.diary.components.CanvasPickerBottomBar
 import com.example.dinoroar.ui.diary.components.CanvasSetFoodItemCard
 import com.example.dinoroar.ui.diary.components.resolveEffectiveCanvasRatio
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -169,14 +173,44 @@ fun CanvasPickerScreen(
     val seriesInCollection = activeCollection?.seriesList.orEmpty()
 
     val listState = rememberLazyListState()
-    val seriesStartIndices = remember(seriesInCollection) {
-        val map = mutableMapOf<Int, Int>()
-        var cursor = 0
-        seriesInCollection.forEach { ps ->
-            map[ps.series.id] = cursor
-            cursor += 1 + ps.sets.size
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var isLockedByClick by remember(selectedCollectionId) { mutableStateOf(false) }
+
+    val splitIndex = remember(seriesInCollection) {
+        buildLinkedSplitPaneIndex(seriesInCollection.map { it.sets.size })
+    }
+    val seriesStartIndices = remember(seriesInCollection, splitIndex) {
+        seriesInCollection.mapIndexed { idx, ps ->
+            ps.series.id to (splitIndex.sectionStartIndices.getOrNull(idx) ?: 0)
+        }.toMap()
+    }
+
+    LaunchedEffect(listState.interactionSource) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                isLockedByClick = false
+            }
         }
-        map
+    }
+
+    val visibleSeriesSectionIdx by remember(splitIndex, seriesInCollection) {
+        derivedStateOf {
+            val lastIdx = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val curSection = seriesInCollection.indexOfFirst { it.series.id == selectedSeriesId }.coerceAtLeast(0)
+            resolveVisibleSectionIndex(
+                index = splitIndex,
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                lastVisibleItemIndex = lastIdx,
+                canScrollForward = listState.canScrollForward,
+                currentSelectedIndex = curSection
+            )
+        }
+    }
+
+    LaunchedEffect(visibleSeriesSectionIdx, isLockedByClick, seriesInCollection) {
+        if (!isLockedByClick && visibleSeriesSectionIdx in seriesInCollection.indices) {
+            selectedSeriesId = seriesInCollection[visibleSeriesSectionIdx].series.id
+        }
     }
 
     val syncFromNetwork = {
@@ -297,16 +331,20 @@ fun CanvasPickerScreen(
                         seriesNameSelector = { it.series.name },
                         accentColor = appColors.neonBlue,
                         onSelectCollection = { cid ->
+                            scrollJob?.cancel()
+                            isLockedByClick = false
                             selectedCollectionId = cid
                             val targetCol = collectionGroups.find { it.collectionId == cid }
                             selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
-                            coroutineScope.launch { listState.scrollToItem(0) }
+                            scrollJob = coroutineScope.launch { listState.scrollToItem(0) }
                         },
                         onSelectSeries = { sid ->
-                            selectedSeriesId = sid
                             val targetIdx = seriesStartIndices[sid]
+                            selectedSeriesId = sid
                             if (targetIdx != null) {
-                                coroutineScope.launch { listState.animateScrollToItem(targetIdx) }
+                                scrollJob?.cancel()
+                                isLockedByClick = true
+                                scrollJob = coroutineScope.launch { listState.scrollToItem(targetIdx) }
                             }
                         },
                         onOpenDrawer = { showCollectionDrawer = true }
@@ -367,10 +405,12 @@ fun CanvasPickerScreen(
             onDismiss = { showCollectionDrawer = false },
             onSelectCollection = { cid ->
                 showCollectionDrawer = false
+                scrollJob?.cancel()
+                isLockedByClick = false
                 selectedCollectionId = cid
                 val targetCol = collectionGroups.find { it.collectionId == cid }
                 selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
-                coroutineScope.launch { listState.scrollToItem(0) }
+                scrollJob = coroutineScope.launch { listState.scrollToItem(0) }
             }
         )
     }

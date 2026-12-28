@@ -203,12 +203,13 @@ fun CanvasExchangeScreen(
                                 )
                             }
                         } else {
+                            val singleRows = remember(sets) { sets.chunked(2) }
                             LazyColumn(
                                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 60.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 if (singleSeries != null) {
-                                    item {
+                                    item(key = "single_canvas_header_${singleSeries.series.id}") {
                                         Text(
                                             text = singleSeries.series.name,
                                             color = appColors.neonBlue,
@@ -218,9 +219,12 @@ fun CanvasExchangeScreen(
                                         )
                                     }
                                 }
-                                items(sets.chunked(2).size) { rowIdx ->
+                                items(
+                                    count = singleRows.size,
+                                    key = { rowIdx -> "single_canvas_row_${singleRows[rowIdx].first().set.id}" }
+                                ) { rowIdx ->
                                     CanvasExchangePairRow(
-                                        rowEntries = sets.chunked(2)[rowIdx],
+                                        rowEntries = singleRows[rowIdx],
                                         unlockedSetIds = unlockedSetIds,
                                         priceInfoMap = priceInfoMap,
                                         eggEnergy = eggEnergy,
@@ -233,10 +237,14 @@ fun CanvasExchangeScreen(
                         }
                     } else {
                         LinkedCategorySplitPane(
-                            items = seriesInSelectedCollection,
+                            sections = seriesInSelectedCollection,
+                            sectionKey = { it.series.id },
                             labelSelector = { it.series.name },
+                            rowsSelector = { it.sets.chunked(2) },
+                            rowKey = { _, _, rowEntries -> rowEntries.first().set.id },
                             emptyMessage = if (onlyUnowned) "该主题下的画布均已拥有！" else "暂无可用背景系列",
                             isLoading = isSyncing && seriesList.isEmpty(),
+                            resetKey = selectedCollectionId,
                             leftPaneWidth = 94.dp,
                             leftItemVerticalPadding = 18.dp,
                             leftItemHorizontalPadding = 10.dp,
@@ -246,18 +254,16 @@ fun CanvasExchangeScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(top = 4.dp)
-                        ) { pickerSeries ->
-                            pickerSeries.sets.chunked(2).forEach { rowEntries ->
-                                CanvasExchangePairRow(
-                                    rowEntries = rowEntries,
-                                    unlockedSetIds = unlockedSetIds,
-                                    priceInfoMap = priceInfoMap,
-                                    eggEnergy = eggEnergy,
-                                    serverBaseUrl = serverBaseUrl,
-                                    onPreviewInstance = { previewInstance = it },
-                                    onRequestExchange = { showExchangeDialog = it }
-                                )
-                            }
+                        ) { _, rowEntries ->
+                            CanvasExchangePairRow(
+                                rowEntries = rowEntries,
+                                unlockedSetIds = unlockedSetIds,
+                                priceInfoMap = priceInfoMap,
+                                eggEnergy = eggEnergy,
+                                serverBaseUrl = serverBaseUrl,
+                                onPreviewInstance = { previewInstance = it },
+                                onRequestExchange = { showExchangeDialog = it }
+                            )
                         }
                     }
                 }

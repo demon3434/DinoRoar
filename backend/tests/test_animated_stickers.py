@@ -315,3 +315,47 @@ def test_upload_animated_endpoint_success_and_validation(sticker_env):
     ).first()
     assert shop_item is not None
     assert shop_item.original_price == 20
+
+
+def test_confirm_import_static_webp_passthrough_bytes(sticker_env):
+    """静态预编码 WebP（如 quality=90 高清物品）导入时必须原字节透传，严禁被 Pillow 二次降质重压。"""
+    import json
+
+    db = sticker_env["db"]
+    im = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
+    px = im.load()
+    for y in range(10, 110):
+        for x in range(10, 110):
+            px[x, y] = ((x * 2) % 255, (y * 2) % 255, (x + y) % 255, 255)
+    src_buf = io.BytesIO()
+    im.save(src_buf, format="WEBP", lossless=False, method=3, quality=92)
+    src_webp = src_buf.getvalue()
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("pack_info.json", json.dumps({
+            "spec_version": "1.0",
+            "app": "DinoRoar",
+            "series_count": 1,
+            "series_list": [{"series_name": "静态透传测试", "dir_name": "series_9001_静态透传测试", "sort_order": 1}],
+        }, ensure_ascii=False))
+        zf.writestr("series_9001_静态透传测试/series.json", json.dumps({
+            "series_name": "静态透传测试",
+            "sort_order": 1,
+            "stickers": [{"name": "高清剑", "image_file": "sword.webp", "sort_order": 1, "exchange_price": 8}],
+        }, ensure_ascii=False))
+        zf.writestr("series_9001_静态透传测试/sword.webp", src_webp)
+
+    preview = preview_import_zip(zip_buf.getvalue(), db)
+    confirm_import_stickers(
+        temp_token=preview["temp_token"],
+        selected_series_names=["静态透传测试"],
+        conflict_resolution="rename",
+        db=db,
+        target_collection_id=8001,
+    )
+    new_s = db.query(models.StickerSeries).filter(models.StickerSeries.name == "静态透传测试").first()
+    st = db.query(models.StickerConfig).filter(models.StickerConfig.series_id == new_s.id).first()
+    saved_path = sticker_env["upload_dir"] / f"series_{new_s.id}" / os.path.basename(st.image_url)
+    assert saved_path.read_bytes() == src_webp
+

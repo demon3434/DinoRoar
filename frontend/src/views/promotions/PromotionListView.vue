@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import type { PromotionItem } from '@/types/promotion'
 import apiClient from '@/api/client'
 import { fetchAdminCollections, type AssetCollectionItem } from '@/api/collections'
+import { fetchCanvasSeriesSummary, fetchStickerSeriesSummary } from '@/api/assetAdmin'
 import { showToast } from '@/utils/toast'
 import PromotionFormModal from './components/PromotionFormModal.vue'
 import PromotionTable from './components/PromotionTable.vue'
@@ -33,8 +34,8 @@ async function loadMetadata() {
   try {
     const [colRes, stRes, cvRes] = await Promise.all([
       fetchAdminCollections().catch(() => []),
-      apiClient.get('/api/stickers/config?for_admin=true').catch(() => []),
-      apiClient.get('/api/canvases/config?for_admin=true').catch(() => [])
+      fetchStickerSeriesSummary().catch(() => []),
+      fetchCanvasSeriesSummary().catch(() => [])
     ])
     collectionsList.value = colRes || []
     stickerSeriesList.value = (stRes as any) || []
@@ -190,7 +191,7 @@ onMounted(() => {
 
       <div class="filter-item">
         <span class="filter-label">状态:</span>
-        <select v-model="filterStatus" class="form-control" style="width: 105px; height: 32px; font-size: 0.82rem; padding: 4px 8px; border-radius: 8px;" @change="handleApplyFilter">
+        <select v-model="filterStatus" class="form-control" style="width: 122px; height: 32px; font-size: 0.82rem; padding: 0 28px 0 10px; border-radius: 8px;" @change="handleApplyFilter">
           <option value="">全部状态</option>
           <option value="active">🟢 进行中</option>
           <option value="upcoming">🟡 未开始</option>
@@ -251,7 +252,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
   gap: 16px;
 }

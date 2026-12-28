@@ -24,6 +24,8 @@ class AssetCollectionResponse(BaseModel):
     sticker_count: int = 0
     canvas_series_count: int = 0
     canvas_set_count: int = 0
+    owned_sticker_count: int = 0
+    owned_canvas_set_count: int = 0
     has_active_promo: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -190,6 +192,31 @@ class StickerBatchDeleteRequest(BaseModel):
 
 class StickerExportPayload(BaseModel):
     series_ids: Optional[List[int]] = None
+    collection_ids: Optional[List[int]] = None
+
+
+class StickerPreviewItem(BaseModel):
+    id: int
+    name: str
+    image_url: str
+    is_active: bool = True
+
+
+class StickerSeriesSummaryResponse(BaseModel):
+    id: int
+    collection_id: Optional[int] = None
+    collection_name: Optional[str] = None
+    collection_sort_order: int = 0
+    collection_is_active: bool = True
+    name: str
+    sort_order: int
+    is_active: bool = True
+    is_deleted: bool = False
+    created_at: datetime.datetime
+    item_count: int = 0
+    previews: List[StickerPreviewItem] = []
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ==========================================
@@ -304,6 +331,33 @@ class CanvasSetBatchDeleteRequest(BaseModel):
 
 class CanvasExportPayload(BaseModel):
     series_ids: Optional[List[int]] = None
+    collection_ids: Optional[List[int]] = None
+
+
+class CanvasSetPreviewItem(BaseModel):
+    set_id: int
+    name: str
+    instance_id: int
+    aspect_ratio: str
+    image_url: str
+
+
+class CanvasSeriesSummaryResponse(BaseModel):
+    id: int
+    collection_id: Optional[int] = None
+    collection_name: Optional[str] = None
+    collection_sort_order: int = 0
+    collection_is_active: bool = True
+    name: str
+    sort_order: int
+    is_active: bool = True
+    is_deleted: bool = False
+    created_at: datetime.datetime
+    item_count: int = 0
+    has_builtin_set: bool = False
+    previews: List[CanvasSetPreviewItem] = []
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CanvasImportConfirmRequest(BaseModel):

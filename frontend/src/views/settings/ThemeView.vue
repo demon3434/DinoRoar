@@ -25,7 +25,7 @@ onMounted(() => {
 
 <template>
   <div class="theme-view" style="width: 100%;">
-    <header style="margin-bottom: 30px; width: 100%;">
+    <header style="margin-bottom: 18px; width: 100%;">
       <h2 style="font-size: 1.4rem; font-weight: 800;">🎨 个性化配色主题</h2>
       <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">为您的管理控制台选择一款赏心悦目的配色风格，支持实时切换预览</p>
     </header>

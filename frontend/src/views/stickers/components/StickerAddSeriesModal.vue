@@ -9,12 +9,10 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     collections: AssetCollectionItem[]
-    allSeries?: Array<{ collection_id?: number | null; sort_order: number }>
     defaultCollectionId?: number | null
     defaultSortOrder?: number
   }>(),
   {
-    allSeries: () => [],
     defaultCollectionId: null,
     defaultSortOrder: 1
   }
@@ -35,9 +33,8 @@ function handleClose() {
 
 function calcCollectionEndSort(cid: number | null): number {
   if (!cid) return 1
-  const list = props.allSeries.filter((s) => s.collection_id === cid)
-  if (list.length === 0) return 1
-  return list.reduce((max, s) => Math.max(max, Number(s.sort_order) || 0), 0) + 1
+  const col = props.collections.find((c) => c.id === cid)
+  return (Number(col?.sticker_series_count) || 0) + 1
 }
 
 watch(

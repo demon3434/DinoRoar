@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -119,7 +119,7 @@ fun MainDrawerContent(
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.HelpOutline,
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                                 contentDescription = "签到规则",
                                 tint = appColors.textSecondary.copy(alpha = 0.6f),
                                 modifier = Modifier.size(14.dp)
@@ -173,6 +173,32 @@ fun MainDrawerContent(
                 label = { Text("🛍️ 手账商城", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
                 selected = currentTab == MainTab.HANDCRAFT_SHOP,
                 onClick = { onTabSelected(MainTab.HANDCRAFT_SHOP) },
+                colors = NavigationDrawerItemDefaults.colors(
+                    selectedContainerColor = appColors.neonGreen.copy(alpha = 0.15f),
+                    unselectedContainerColor = Color.Transparent,
+                    selectedTextColor = appColors.neonGreen,
+                    unselectedTextColor = appColors.textSecondary
+                )
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = Color.Gray.copy(alpha = 0.16f), thickness = 1.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+            NavigationDrawerItem(
+                label = { Text("🔍 素材淘金", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                selected = currentTab == MainTab.MATERIAL_SEARCH,
+                onClick = { onTabSelected(MainTab.MATERIAL_SEARCH) },
+                colors = NavigationDrawerItemDefaults.colors(
+                    selectedContainerColor = appColors.neonGreen.copy(alpha = 0.15f),
+                    unselectedContainerColor = Color.Transparent,
+                    selectedTextColor = appColors.neonGreen,
+                    unselectedTextColor = appColors.textSecondary
+                )
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            NavigationDrawerItem(
+                label = { Text("✨ 好词好句本", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) },
+                selected = currentTab == MainTab.GOLDEN_PHRASES,
+                onClick = { onTabSelected(MainTab.GOLDEN_PHRASES) },
                 colors = NavigationDrawerItemDefaults.colors(
                     selectedContainerColor = appColors.neonGreen.copy(alpha = 0.15f),
                     unselectedContainerColor = Color.Transparent,

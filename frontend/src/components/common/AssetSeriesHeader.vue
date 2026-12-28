@@ -82,7 +82,7 @@ const keywordProxy = computed({
   align-items: center;
   gap: 20px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
 .asset-series-title {
@@ -102,6 +102,7 @@ const keywordProxy = computed({
 .asset-search-input {
   width: 150px;
   height: 38px;
+  padding: 0 12px;
   margin: 0;
   font-size: 0.82rem;
 }

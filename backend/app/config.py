@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     # Default to sqlite relative to workspace/mount root in ./data/
     data_dir: str = "./data"
     database_url: str = "sqlite:///./data/dinoroar.db"
+    # 独立 AI 专属库路径（留空时自动解析为 <data_dir>/dinoroar_ai.db）
+    ai_database_url: str = ""
 
     # LAN Discovery (mDNS) defaults
     service_discovery_name: str = "DinoRoar"
@@ -48,7 +50,10 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-# Ensure data, uploads, and hosted STT models directories exist
+# Ensure data, uploads, multipart temp, and hosted STT models directories exist
 os.makedirs(settings.data_dir, exist_ok=True)
 os.makedirs(settings.upload_dir, exist_ok=True)
+os.makedirs(os.path.join(settings.upload_dir, "temp", "multipart"), exist_ok=True)
+if os.environ.get("TMPDIR"):
+    os.makedirs(os.environ["TMPDIR"], exist_ok=True)
 os.makedirs(settings.stt_models_dir, exist_ok=True)

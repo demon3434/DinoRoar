@@ -1,37 +1,45 @@
 """
 背景画布系列压缩包 ZIP 导出与导入服务。
+支持动态体积上限、流式磁盘解压、ZIP 2.0 主题合集以及提取 collection_bundle 综合包内的画布子域。
 """
 
 import io
 import os
 import json
+import uuid
 import shutil
 from pathlib import Path
-from typing import Optional
-from sqlalchemy import func
+from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from ...models import AssetCollection, CanvasSeries, CanvasSet, CanvasInstance
 from ...config import settings
+from ..asset_io_config import get_import_limit_bytes
 from ..collections.pack_io import (
-    collect_export_collections,
     parse_preview_collections,
     resolve_import_target_collection,
 )
 from ..sort_utils import get_next_collection_series_sort_order
 from ..pack_io_utils import (
-    make_series_dir_name,
-    build_pack_info,
     clean_stale_temp_imports as _clean_stale_temp,
     cancel_import_temp as _cancel_temp,
+    normalize_pack_type,
     safe_extract_pack_zip,
+    safe_extract_pack_zip_file,
     generate_thumbnail_b64,
     order_parsed_series,
     resolve_series_conflict,
 )
 from ..shop.items import compute_effective_asset_active, sync_asset_shop_item
+from .export_writer import (
+    STATIC_DIR,
+    estimate_canvas_export_bytes,
+    export_canvas_series_zip_to_path as _export_to_path,
+    resolve_canvas_file_path,
+    write_canvas_series_into_zip,
+)
+from .import_helpers import import_canvas_set_instances as _import_canvas_set_instances
 
-STATIC_DIR = Path(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "static")))
 CANVASES_UPLOAD_DIR = Path(settings.upload_dir) / "canvases"
 TEMP_IMPORT_DIR = Path(settings.upload_dir) / "temp" / "canvases"
 
@@ -58,130 +66,63 @@ def generate_canvas_thumbnail_b64(img_path: Path, max_width: int = 240) -> str:
 
 
 def _resolve_canvas_file_path(series_id: int, image_url: str, img_name: str) -> Optional[Path]:
-    if image_url and image_url.startswith("/static/") and not image_url.startswith("/static/uploads/"):
-        rel_path = image_url.replace("/static/", "", 1)
-        target_p = STATIC_DIR / rel_path
-        if target_p.exists():
-            return target_p
-    p = CANVASES_UPLOAD_DIR / f"series_{series_id}" / img_name
-    return p if p.exists() else None
+    return resolve_canvas_file_path(series_id, image_url, img_name, CANVASES_UPLOAD_DIR)
+
+
+def export_canvas_series_zip_to_path(
+    db: Session,
+    series_ids: list,
+    out_zip_path: Path,
+    check_limit: bool = True,
+) -> dict:
+    """流式落盘导出画布系列 ZIP 包（兼容测试 monkeypatch CANVASES_UPLOAD_DIR）。"""
+    return _export_to_path(
+        db=db,
+        series_ids=series_ids,
+        out_zip_path=out_zip_path,
+        canvases_upload_dir=CANVASES_UPLOAD_DIR,
+        check_limit=check_limit,
+    )
 
 
 def export_canvas_series_zip(db: Session, series_ids: list) -> io.BytesIO:
-    """打包导出指定的画布系列为符合统一规范标准的 Zip 内存文件流"""
-    import zipfile
-
-    series_list = (
-        db.query(CanvasSeries)
-        .filter(CanvasSeries.id.in_(series_ids), CanvasSeries.is_deleted == False)
-        .order_by(CanvasSeries.sort_order.asc(), CanvasSeries.id.asc())
-        .all()
-    )
-    if not series_list:
-        raise ValueError("未查找到指定的画布系列")
-
-    memory_file = io.BytesIO()
-    with zipfile.ZipFile(memory_file, "w", zipfile.ZIP_DEFLATED) as zf:
-        col_name_by_id, collections_meta = collect_export_collections(db, zf, series_list)
-        series_info_list = []
-        for s in series_list:
-            dir_name = make_series_dir_name(s.id, s.name)
-            col_name = col_name_by_id.get(s.collection_id, "")
-            series_info_list.append({
-                "series_name": s.name,
-                "dir_name": dir_name,
-                "sort_order": s.sort_order,
-                "collection_name": col_name,
-            })
-
-            sets = (
-                db.query(CanvasSet)
-                .filter(CanvasSet.series_id == s.id, CanvasSet.is_deleted == False)
-                .order_by(CanvasSet.sort_order.asc(), CanvasSet.id.asc())
-                .all()
-            )
-
-            sets_data = []
-            for cset in sets:
-                instances = db.query(CanvasInstance).filter(
-                    CanvasInstance.canvas_set_id == cset.id,
-                    CanvasInstance.is_deleted == False,
-                ).all()
-
-                instances_data = []
-                for inst in instances:
-                    url_clean = inst.image_url.split("?")[0] if inst.image_url else ""
-                    img_name = os.path.basename(url_clean) if url_clean else ""
-                    real_img_path = _resolve_canvas_file_path(s.id, url_clean, img_name)
-                    if img_name and real_img_path and real_img_path.exists():
-                        zf.write(real_img_path, f"{dir_name}/{img_name}")
-
-                    instances_data.append({
-                        "aspect_ratio": inst.aspect_ratio,
-                        "image_file": img_name,
-                        "width": inst.width,
-                        "height": inst.height,
-                    })
-
-                sets_data.append({
-                    "name": cset.name,
-                    "description": cset.description,
-                    "sort_order": cset.sort_order,
-                    "exchange_price": cset.exchange_price,
-                    "instances": instances_data,
-                })
-
-            series_json_data = {
-                "series_name": s.name,
-                "collection_name": col_name,
-                "sort_order": s.sort_order,
-                "description": "",
-                "canvas_sets": sets_data,
-            }
-            zf.writestr(
-                f"{dir_name}/series.json",
-                json.dumps(series_json_data, ensure_ascii=False, indent=2),
-            )
-
-        pack_info = build_pack_info(
-            series_info_list,
-            pack_type="canvases",
-            collections=collections_meta,
-            spec_version="2.0",
-        )
-        zf.writestr("pack_info.json", json.dumps(pack_info, ensure_ascii=False, indent=2))
-
-    memory_file.seek(0)
-    return memory_file
+    """向后兼容内存流导出入口：内部经临时磁盘打包后返回 BytesIO。"""
+    TEMP_IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_zip = TEMP_IMPORT_DIR / f".compat_export_{uuid.uuid4().hex}.zip"
+    try:
+        export_canvas_series_zip_to_path(db, series_ids, tmp_zip, check_limit=True)
+        return io.BytesIO(tmp_zip.read_bytes())
+    finally:
+        tmp_zip.unlink(missing_ok=True)
 
 
-def preview_import_canvas_zip(zip_bytes: bytes, db: Session) -> dict:
-    """解压并安全校验上传的画布包，解析元数据并准备前端轻量级预览数据（支持 2.0 合集与 1.0 兼容）"""
-    temp_token, target_dir, pack_info = safe_extract_pack_zip(
-        zip_bytes=zip_bytes,
-        temp_dir=TEMP_IMPORT_DIR,
-        max_size_bytes=500 * 1024 * 1024,
-        label="画布包",
-        expected_type="canvases",
-    )
+def parse_canvas_series_from_dir(
+    db: Session,
+    target_dir: Path,
+    scan_dir: Path,
+    pack_info: dict,
+    series_list_key: str = "series_list",
+) -> List[dict]:
+    """扫描解压目录中的画布 series.json 并组装前端轻量预览列表。"""
+    if not scan_dir.exists():
+        return []
 
-    collections_preview = parse_preview_collections(db, target_dir, pack_info)
     col_id_by_name = {
         c.name.strip(): c.id
         for c in db.query(AssetCollection).filter(AssetCollection.is_deleted == False).all()
     }
     pack_series_col_map = {
         item.get("dir_name"): str(item.get("collection_name") or "").strip()
-        for item in (pack_info.get("series_list") or [])
+        for item in (pack_info.get(series_list_key) or [])
         if isinstance(item, dict)
     }
 
-    existing_series_by_col = {}
+    existing_series_by_col: Dict[Optional[int], set] = {}
     for s in db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False).all():
         existing_series_by_col.setdefault(s.collection_id, set()).add(s.name)
 
-    raw_series_map = {}
-    for root, _, files in os.walk(target_dir):
+    raw_series_map: Dict[str, dict] = {}
+    for root, _, files in os.walk(scan_dir):
         if "series.json" not in files:
             continue
         try:
@@ -223,15 +164,20 @@ def preview_import_canvas_zip(zip_bytes: bytes, db: Session) -> dict:
             })
 
         dir_basename = os.path.basename(root)
-        src_col_name = str(s_data.get("collection_name") or pack_series_col_map.get(dir_basename) or "").strip()
+        src_col_name = str(
+            s_data.get("collection_name") or pack_series_col_map.get(dir_basename) or ""
+        ).strip()
         matched_col_id = col_id_by_name.get(src_col_name)
-        conflict_cids = [cid for cid, names in existing_series_by_col.items() if cid is not None and s_name in names]
+        conflict_cids = [
+            cid for cid, names in existing_series_by_col.items() if cid is not None and s_name in names
+        ]
         is_conflict = (matched_col_id in conflict_cids) if matched_col_id is not None else False
 
         raw_series_map[dir_basename] = {
             "series_name": s_name,
             "dir_name": dir_basename,
             "sort_order": s_data.get("sort_order", 0),
+            "collection_name": src_col_name,
             "source_collection_name": src_col_name,
             "is_name_conflict": is_conflict,
             "conflict_collection_ids": conflict_cids,
@@ -239,74 +185,218 @@ def preview_import_canvas_zip(zip_bytes: bytes, db: Session) -> dict:
             "canvas_sets": canvas_sets_preview,
         }
 
-    parsed_series_list = order_parsed_series(raw_series_map, pack_info)
+    return order_parsed_series(raw_series_map, pack_info, series_list_key=series_list_key)
+
+
+def preview_import_canvas_zip_from_file(zip_path: Path, db: Session) -> dict:
+    """从临时磁盘 ZIP 文件安全解压预检（支持标准画布包与 collection_bundle 综合包）。"""
+    max_bytes = get_import_limit_bytes(db, "canvas")
+    temp_token, target_dir, pack_info = safe_extract_pack_zip_file(
+        zip_path=zip_path,
+        temp_dir=TEMP_IMPORT_DIR,
+        max_size_bytes=max_bytes,
+        label="画布包",
+        expected_types=("canvases", "collection_bundle"),
+    )
+
+    pack_type = normalize_pack_type(pack_info)
+    if pack_type == "collection_bundle":
+        scan_dir = target_dir / "canvases"
+        series_key = "canvas_series_list"
+    else:
+        scan_dir = target_dir
+        series_key = "series_list"
+
+    collections_preview = parse_preview_collections(db, target_dir, pack_info)
+    parsed_series_list = parse_canvas_series_from_dir(
+        db=db,
+        target_dir=target_dir,
+        scan_dir=scan_dir,
+        pack_info=pack_info,
+        series_list_key=series_key,
+    )
     if not parsed_series_list:
         shutil.rmtree(target_dir, ignore_errors=True)
+        if pack_type == "collection_bundle":
+            raise ValueError("该主题综合包中未包含可导入的画布系列")
         raise ValueError("解压画布包未识别到任何有效的 series.json 系列描述文件")
 
     return {
         "temp_token": temp_token,
+        "pack_type": pack_type,
         "spec_version": str(pack_info.get("spec_version", "1.0")),
         "collections": collections_preview,
         "series_list": parsed_series_list,
     }
 
 
-def _import_canvas_set_instances(
+def preview_import_canvas_zip(zip_bytes: bytes, db: Session) -> dict:
+    """向后兼容内存字节预检入口：读取动态上限并落盘后调用文件预检。"""
+    max_bytes = get_import_limit_bytes(db, "canvas")
+    TEMP_IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    if len(zip_bytes) > max_bytes:
+        max_mb = max_bytes // (1024 * 1024)
+        raise ValueError(f"上传的画布包不能超过 {max_mb} MB")
+    tmp_zip = TEMP_IMPORT_DIR / f".compat_{uuid.uuid4().hex}.zip"
+    try:
+        tmp_zip.write_bytes(zip_bytes)
+        return preview_import_canvas_zip_from_file(tmp_zip, db)
+    finally:
+        tmp_zip.unlink(missing_ok=True)
+
+
+def import_canvas_series_in_tx(
     db: Session,
-    root: str,
-    dest_dir: Path,
-    series_id: int,
-    cset_id: int,
-    instances_raw: list,
+    target_dir: Path,
+    scan_dir: Path,
+    pack_info: dict,
+    selected_series_names: list,
+    conflict_resolution: str,
+    selected_sets_map: Optional[dict],
+    target_collection_id: Optional[int],
+    new_collection_name: Optional[str],
+    new_collection_description: Optional[str],
+    use_pack_collections: bool,
+    created_col_cache: Dict[str, AssetCollection],
     copied_files: list,
-) -> None:
-    for inst_raw in instances_raw:
-        ratio = inst_raw.get("aspect_ratio", "16:9")
-        img_file = inst_raw.get("image_file", "")
-        src_img_path = Path(root) / img_file
-        if not img_file or not src_img_path.exists():
+    series_list_key: str = "series_list",
+) -> Tuple[int, int]:
+    """在调用方事务内执行画布系列与套件落库（不提前 commit 或清理目录）。"""
+    if not scan_dir.exists() or not selected_series_names:
+        return 0, 0
+
+    pack_series_col_map = {
+        item.get("dir_name"): str(item.get("collection_name") or "").strip()
+        for item in (pack_info.get(series_list_key) or [])
+        if isinstance(item, dict)
+    }
+    existing_series_by_col: Dict[Optional[int], Dict[str, int]] = {}
+    series_active_map: Dict[int, bool] = {}
+    for s in db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False).all():
+        existing_series_by_col.setdefault(s.collection_id, {})[s.name] = s.id
+        series_active_map[s.id] = bool(s.is_active)
+
+    imported_series_count = 0
+    imported_sets_count = 0
+
+    for root, _, files in os.walk(scan_dir):
+        if "series.json" not in files:
+            continue
+        try:
+            with open(Path(root) / "series.json", "r", encoding="utf-8") as sf:
+                s_data = json.load(sf)
+        except Exception:
             continue
 
-        ratio_suffix = ratio.replace(":", "_")
-        src_ext = src_img_path.suffix.lower()
-        dest_file_name = f"canvas_{cset_id}_{ratio_suffix}{src_ext}"
-        dest_path = dest_dir / dest_file_name
+        raw_name = s_data.get("series_name", "未命名系列")
+        if raw_name not in selected_series_names:
+            continue
 
-        # 直接拷贝原图，保留设计师原始质量
-        shutil.copy(src_img_path, dest_path)
-        copied_files.append(dest_path)
+        canvas_sets_raw = s_data.get("canvas_sets", [])
+        if selected_sets_map is not None and raw_name in selected_sets_map:
+            target_set_names = set(selected_sets_map[raw_name])
+            canvas_sets_raw = [cs for cs in canvas_sets_raw if cs.get("name") in target_set_names]
+        if not canvas_sets_raw:
+            continue
 
-        final_image_url = f"/static/uploads/canvases/series_{series_id}/{dest_file_name}"
-        existing_inst = db.query(CanvasInstance).filter(
-            CanvasInstance.canvas_set_id == cset_id,
-            CanvasInstance.aspect_ratio == ratio,
-        ).first()
+        dir_basename = os.path.basename(root)
+        if not s_data.get("collection_name") and pack_series_col_map.get(dir_basename):
+            s_data["collection_name"] = pack_series_col_map[dir_basename]
 
-        if existing_inst:
-            existing_inst.image_url = final_image_url
-            existing_inst.width = inst_raw.get("width", 1440)
-            existing_inst.height = inst_raw.get("height", 810)
-            existing_inst.is_deleted = False
-            db.flush()
-        else:
-            max_inst_id = (
-                db.query(CanvasInstance.id)
-                .filter(CanvasInstance.id >= 4001)
-                .order_by(CanvasInstance.id.desc())
-                .first()
-            )
-            next_inst_id = 4001 if not max_inst_id else max_inst_id[0] + 1
-            db.add(CanvasInstance(
-                id=next_inst_id,
-                canvas_set_id=cset_id,
-                aspect_ratio=ratio,
-                image_url=final_image_url,
-                width=inst_raw.get("width", 1440),
-                height=inst_raw.get("height", 810),
+        target_col = resolve_import_target_collection(
+            db=db,
+            series_data=s_data,
+            pack_info=pack_info,
+            target_dir=target_dir,
+            target_collection_id=target_collection_id,
+            new_collection_name=new_collection_name,
+            new_collection_description=new_collection_description,
+            use_pack_collections=use_pack_collections,
+            created_cache=created_col_cache,
+        )
+        col_series_map = existing_series_by_col.setdefault(target_col.id, {})
+
+        final_series_name, series_id, should_skip = resolve_series_conflict(
+            raw_name, col_series_map, conflict_resolution
+        )
+        if should_skip:
+            continue
+
+        if series_id is None:
+            next_sort = get_next_collection_series_sort_order(db, CanvasSeries, target_col.id)
+            new_series = CanvasSeries(
+                collection_id=target_col.id,
+                name=final_series_name,
+                sort_order=next_sort,
                 is_active=True,
-            ))
+            )
+            db.add(new_series)
             db.flush()
+            series_id = new_series.id
+            col_series_map[final_series_name] = series_id
+            series_active_map[series_id] = True
+
+        series_is_active = series_active_map.get(series_id, True)
+        dest_dir = get_series_upload_dir(series_id)
+        for cset_raw in canvas_sets_raw:
+            cset_name = cset_raw.get("name", "画布")
+            existing_set = db.query(CanvasSet).filter(
+                CanvasSet.series_id == series_id,
+                CanvasSet.name == cset_name,
+                CanvasSet.is_deleted == False,
+            ).first()
+
+            if existing_set:
+                cset_id = existing_set.id
+                existing_set.description = cset_raw.get("description", existing_set.description)
+                existing_set.exchange_price = cset_raw.get("exchange_price", existing_set.exchange_price)
+                existing_set.sort_order = cset_raw.get("sort_order", existing_set.sort_order)
+                target_is_active = bool(existing_set.is_active)
+            else:
+                max_set_id = (
+                    db.query(CanvasSet.id)
+                    .filter(CanvasSet.id >= 3001)
+                    .order_by(CanvasSet.id.desc())
+                    .first()
+                )
+                next_set_id = 3001 if not max_set_id else max_set_id[0] + 1
+                new_set = CanvasSet(
+                    id=next_set_id,
+                    series_id=series_id,
+                    name=cset_name,
+                    description=cset_raw.get("description", ""),
+                    exchange_price=cset_raw.get("exchange_price", 50),
+                    sort_order=cset_raw.get("sort_order", 0),
+                    is_active=True,
+                )
+                db.add(new_set)
+                db.flush()
+                cset_id = new_set.id
+                target_is_active = True
+
+            _import_canvas_set_instances(
+                db, root, dest_dir, series_id, cset_id, cset_raw.get("instances", []), copied_files
+            )
+            sync_asset_shop_item(
+                db=db,
+                item_type="CANVAS_SET",
+                target_id=cset_id,
+                original_price=cset_raw.get("exchange_price", 50),
+                sort_order=cset_raw.get("sort_order", 0),
+                is_active=compute_effective_asset_active(
+                    series_active=series_is_active,
+                    series_deleted=False,
+                    asset_active=target_is_active,
+                    asset_deleted=False,
+                    collection_active=bool(target_col.is_active),
+                    collection_deleted=bool(target_col.is_deleted),
+                ),
+            )
+            imported_sets_count += 1
+
+        imported_series_count += 1
+
+    return imported_series_count, imported_sets_count
 
 
 def confirm_import_canvases(
@@ -320,148 +410,38 @@ def confirm_import_canvases(
     new_collection_description: Optional[str] = None,
     use_pack_collections: bool = True,
 ) -> dict:
-    """读取解压缓存中的画布包，校验合集归属并按同合集内冲突策略落库及拷贝原图"""
+    """读取解压缓存中的画布包或综合包画布子域，校验合集归属并单事务落库。"""
     safe_token = os.path.basename((temp_token or "").strip())
     target_dir = TEMP_IMPORT_DIR / safe_token
     if not safe_token or not target_dir.exists():
         raise ValueError("导入缓存已过期或不存在，请重新上传画布包")
 
-    copied_files = []
+    copied_files: List[Path] = []
     try:
         with open(target_dir / "pack_info.json", "r", encoding="utf-8") as pf:
             pack_info = json.load(pf)
 
-        pack_series_col_map = {
-            item.get("dir_name"): str(item.get("collection_name") or "").strip()
-            for item in (pack_info.get("series_list") or [])
-            if isinstance(item, dict)
-        }
-        existing_series_by_col = {}
-        series_active_map = {}
-        for s in db.query(CanvasSeries).filter(CanvasSeries.is_deleted == False).all():
-            existing_series_by_col.setdefault(s.collection_id, {})[s.name] = s.id
-            series_active_map[s.id] = bool(s.is_active)
+        pack_type = normalize_pack_type(pack_info)
+        scan_dir = target_dir / "canvases" if pack_type == "collection_bundle" else target_dir
+        series_key = "canvas_series_list" if pack_type == "collection_bundle" else "series_list"
+        created_col_cache: Dict[str, AssetCollection] = {}
 
-        created_col_cache = {}
-        imported_series_count = 0
-        imported_sets_count = 0
-
-        for root, _, files in os.walk(target_dir):
-            if "series.json" not in files:
-                continue
-            try:
-                with open(Path(root) / "series.json", "r", encoding="utf-8") as sf:
-                    s_data = json.load(sf)
-            except Exception:
-                continue
-
-            raw_name = s_data.get("series_name", "未命名系列")
-            if raw_name not in selected_series_names:
-                continue
-
-            canvas_sets_raw = s_data.get("canvas_sets", [])
-            if selected_sets_map is not None and raw_name in selected_sets_map:
-                target_set_names = set(selected_sets_map[raw_name])
-                canvas_sets_raw = [cs for cs in canvas_sets_raw if cs.get("name") in target_set_names]
-            if not canvas_sets_raw:
-                continue
-
-            dir_basename = os.path.basename(root)
-            if not s_data.get("collection_name") and pack_series_col_map.get(dir_basename):
-                s_data["collection_name"] = pack_series_col_map[dir_basename]
-
-            target_col = resolve_import_target_collection(
-                db=db,
-                series_data=s_data,
-                pack_info=pack_info,
-                target_dir=target_dir,
-                target_collection_id=target_collection_id,
-                new_collection_name=new_collection_name,
-                new_collection_description=new_collection_description,
-                use_pack_collections=use_pack_collections,
-                created_cache=created_col_cache,
-            )
-            col_series_map = existing_series_by_col.setdefault(target_col.id, {})
-
-            final_series_name, series_id, should_skip = resolve_series_conflict(
-                raw_name, col_series_map, conflict_resolution
-            )
-            if should_skip:
-                continue
-
-            if series_id is None:
-                next_sort = get_next_collection_series_sort_order(db, CanvasSeries, target_col.id)
-                new_series = CanvasSeries(
-                    collection_id=target_col.id,
-                    name=final_series_name,
-                    sort_order=next_sort,
-                    is_active=True,
-                )
-                db.add(new_series)
-                db.flush()
-                series_id = new_series.id
-                col_series_map[final_series_name] = series_id
-                series_active_map[series_id] = True
-
-            series_is_active = series_active_map.get(series_id, True)
-            dest_dir = get_series_upload_dir(series_id)
-            for cset_raw in canvas_sets_raw:
-                cset_name = cset_raw.get("name", "画布")
-                existing_set = db.query(CanvasSet).filter(
-                    CanvasSet.series_id == series_id,
-                    CanvasSet.name == cset_name,
-                    CanvasSet.is_deleted == False,
-                ).first()
-
-                if existing_set:
-                    cset_id = existing_set.id
-                    existing_set.description = cset_raw.get("description", existing_set.description)
-                    existing_set.exchange_price = cset_raw.get("exchange_price", existing_set.exchange_price)
-                    existing_set.sort_order = cset_raw.get("sort_order", existing_set.sort_order)
-                    target_is_active = bool(existing_set.is_active)
-                else:
-                    max_set_id = (
-                        db.query(CanvasSet.id)
-                        .filter(CanvasSet.id >= 3001)
-                        .order_by(CanvasSet.id.desc())
-                        .first()
-                    )
-                    next_set_id = 3001 if not max_set_id else max_set_id[0] + 1
-                    new_set = CanvasSet(
-                        id=next_set_id,
-                        series_id=series_id,
-                        name=cset_name,
-                        description=cset_raw.get("description", ""),
-                        exchange_price=cset_raw.get("exchange_price", 50),
-                        sort_order=cset_raw.get("sort_order", 0),
-                        is_active=True,
-                    )
-                    db.add(new_set)
-                    db.flush()
-                    cset_id = new_set.id
-                    target_is_active = True
-
-                _import_canvas_set_instances(
-                    db, root, dest_dir, series_id, cset_id, cset_raw.get("instances", []), copied_files
-                )
-                sync_asset_shop_item(
-                    db=db,
-                    item_type="CANVAS_SET",
-                    target_id=cset_id,
-                    original_price=cset_raw.get("exchange_price", 50),
-                    sort_order=cset_raw.get("sort_order", 0),
-                    is_active=compute_effective_asset_active(
-                        series_active=series_is_active,
-                        series_deleted=False,
-                        asset_active=target_is_active,
-                        asset_deleted=False,
-                        collection_active=bool(target_col.is_active),
-                        collection_deleted=bool(target_col.is_deleted),
-                    ),
-                )
-                imported_sets_count += 1
-
-            imported_series_count += 1
+        imported_series_count, imported_sets_count = import_canvas_series_in_tx(
+            db=db,
+            target_dir=target_dir,
+            scan_dir=scan_dir,
+            pack_info=pack_info,
+            selected_series_names=selected_series_names,
+            conflict_resolution=conflict_resolution,
+            selected_sets_map=selected_sets_map,
+            target_collection_id=target_collection_id,
+            new_collection_name=new_collection_name,
+            new_collection_description=new_collection_description,
+            use_pack_collections=use_pack_collections,
+            created_col_cache=created_col_cache,
+            copied_files=copied_files,
+            series_list_key=series_key,
+        )
 
         db.commit()
         if target_dir.exists():

@@ -1,17 +1,21 @@
 package com.example.dinoroar.ui.common
 
+import android.app.Activity
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -19,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,16 +53,18 @@ import androidx.core.view.WindowCompat
  * @param onDismiss        关闭弹窗回调
  * @param caption          底部可选留念备注文字
  * @param showTopCloseBar  是否在顶部显示操作提示与关闭按钮
+ * @param keepScreenOn     等待耗时操作时是否保持当前预览窗口常亮
  */
 @Composable
 fun ZoomableImagePreviewDialog(
     imageUri: Uri,
     onDismiss: () -> Unit,
     caption: String? = null,
-    showTopCloseBar: Boolean = false
+    showTopCloseBar: Boolean = false,
+    keepScreenOn: Boolean = false,
+    bottomOverlay: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -66,19 +73,36 @@ fun ZoomableImagePreviewDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-        LaunchedEffect(window) {
+        val dialogView = LocalView.current
+        val window = (dialogView.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(window, dialogView) {
             window?.let { w ->
                 w.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                w.statusBarColor = android.graphics.Color.TRANSPARENT
-                w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    @Suppress("DEPRECATION")
+                    w.statusBarColor = android.graphics.Color.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    w.navigationBarColor = android.graphics.Color.TRANSPARENT
+                }
 
-                val controller = WindowCompat.getInsetsController(w, view)
+                val controller = WindowCompat.getInsetsController(w, dialogView)
                 controller.isAppearanceLightStatusBars = false
                 controller.isAppearanceLightNavigationBars = false
+            }
+        }
+
+        DisposableEffect(window, keepScreenOn, context) {
+            val targetWindow = window ?: (context as? Activity)?.window
+            if (keepScreenOn && targetWindow != null) {
+                targetWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            onDispose {
+                if (keepScreenOn && targetWindow != null) {
+                    targetWindow.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
         }
 
@@ -123,6 +147,7 @@ fun ZoomableImagePreviewDialog(
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .statusBarsPadding()
                         .padding(16.dp)
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -147,7 +172,16 @@ fun ZoomableImagePreviewDialog(
                 }
             }
 
-            if (!caption.isNullOrBlank()) {
+            if (bottomOverlay != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .align(Alignment.BottomCenter)
+                ) {
+                    bottomOverlay()
+                }
+            } else if (!caption.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

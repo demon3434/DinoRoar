@@ -129,6 +129,34 @@ def perform_orphan_cleanup(db: Session) -> dict:
     deleted_files.extend([f"collections/{f}" for f in col_res["deleted_files"]])
     freed_bytes += col_res["freed_bytes"]
 
+    temp_res = cleanup_temp_io_files()
+    deleted_files.extend(temp_res["deleted_files"])
+    freed_bytes += temp_res["freed_bytes"]
+
+    return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
+
+
+def cleanup_temp_io_files(max_age_seconds: int = 1800) -> dict:
+    """清理 uploads/temp/* 与 uploads/temp_import 下超时的导入导出临时文件与目录。"""
+    from pathlib import Path
+    from .export_ticket_store import clean_stale_export_tickets
+    from .pack_io_utils import clean_stale_temp_imports
+
+    deleted_files = []
+    freed_bytes = 0
+
+    exp_res = clean_stale_export_tickets(max_age_seconds=max_age_seconds)
+    deleted_files.extend([f"temp/exports/{f}" for f in exp_res["deleted_files"]])
+    freed_bytes += exp_res["freed_bytes"]
+
+    upload_root = Path(settings.upload_dir)
+    for rel_label in ("temp/multipart", "temp/collections", "temp/canvases", "temp/stickers", "temp_import"):
+        sub_dir = upload_root / rel_label
+        if sub_dir.exists():
+            res = clean_stale_temp_imports(sub_dir, max_age_seconds=max_age_seconds)
+            deleted_files.extend([f"{rel_label}/{f}" for f in res["deleted_files"]])
+            freed_bytes += res["freed_bytes"]
+
     return {"deleted_files": deleted_files, "freed_bytes": freed_bytes}
 
 
@@ -147,11 +175,14 @@ def cleanup_collection_orphans(db: Session) -> dict:
 
 def cleanup_canvas_orphans(db: Session) -> dict:
     """
-    清理未被 CanvasInstance 记录引用的画布图片孤立文件
+    清理未被 CanvasInstance 记录引用的画布图片孤立文件，以及过期/无主缩略图与 .tmp 碎片
     """
+    from .canvases.thumb_service import collect_valid_canvas_thumb_paths
+
     canvases_dir = os.path.join(settings.upload_dir, "canvases")
     valid_paths = {
         p for (url,) in db.query(CanvasInstance.image_url).all()
         if (p := resolve_static_url_to_path(url)) is not None
     }
-    return purge_untracked_files(canvases_dir, valid_paths, log_label="canvas")
+    valid_thumb_paths = collect_valid_canvas_thumb_paths(db)
+    return purge_untracked_files(canvases_dir, valid_paths | valid_thumb_paths, log_label="canvas")

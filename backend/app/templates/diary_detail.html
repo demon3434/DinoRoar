@@ -2,6 +2,11 @@
 
 {% block title %}小恐龙 DinoRoar - 日记详情{% endblock %}
 
+{% block head %}
+<link rel="stylesheet" href="/static/css/lightbox.css?v=2026122801">
+<link rel="stylesheet" href="/static/css/companion_photo_play.css?v=2026122801">
+{% endblock %}
+
 {% block content %}
 <div class="card" style="padding: 25px;">
     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 15px;">
@@ -9,19 +14,41 @@
             <span>⬅️</span> <span>返回日记列表</span>
         </button>
         <h3 id="detailLogTitleHeader" style="font-size: 1.25rem; font-weight: 700; color: var(--text-main); margin: 0;">日记详情</h3>
-        <div style="width: 120px;"></div> <!-- Spacer to keep header centered -->
+        <div style="width: 120px;"></div>
     </div>
-    
+
     <div id="detailLogContentBody" style="display: flex; flex-direction: column; gap: 20px;">
-        <!-- Populated dynamically by JS -->
         <div style="text-align: center; color: var(--text-muted); padding: 30px;">
             正在加载日记详情...
         </div>
+    </div>
+</div>
+<div id="companionFeedbackMount" style="margin-top: 20px;"></div>
+
+<div id="lightboxOverlay" class="lightbox-overlay" style="display: none;">
+    <div class="lightbox-toolbar">
+        <span class="lightbox-title" id="lightboxTitle">照片预览</span>
+        <div class="zoom-controls">
+            <button type="button" id="lightboxZoomOut" title="缩小">−</button>
+            <span class="zoom-level" id="lightboxZoomLevel">100%</span>
+            <button type="button" id="lightboxZoomIn" title="放大">+</button>
+            <button type="button" id="lightboxResetZoom" title="还原">100%</button>
+        </div>
+        <button type="button" class="close-btn" id="lightboxCloseBtn" title="关闭">✕</button>
+    </div>
+    <div id="lightboxContent" class="lightbox-content">
+        <img id="lightboxImage" class="lightbox-image" src="" alt="预览图" draggable="false" />
+        <div id="lightboxPhotoPlayHost" class="lb-play-host"></div>
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/js/shared/dino_config.js?v=20261203"></script>
-<script src="/static/js/diary_detail.js?v=20261203"></script>
+<script src="/static/js/shared/companion_style_picker.js?v=2026122801"></script>
+<script src="/static/js/shared/lightbox.js?v=2026122801"></script>
+<script src="/static/js/companion_photo_play_ui.js?v=2026122801"></script>
+<script src="/static/js/companion_photo_play.js?v=2026122801"></script>
+<script src="/static/js/diary_detail.js?v=2026122801"></script>
+<script src="/static/js/companion_detail.js?v=2026122801"></script>
 {% endblock %}

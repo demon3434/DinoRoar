@@ -1,7 +1,13 @@
 package com.example.dinoroar.ui.main
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.data.repository.AiRepository
+import com.example.dinoroar.data.sync.AiNotificationCoordinator
 import com.example.dinoroar.data.sync.SyncManager
 import com.example.dinoroar.data.sync.SyncState
 import com.example.dinoroar.network.ConnectionManager
@@ -29,10 +37,12 @@ import com.example.dinoroar.ui.main.components.*
 import kotlinx.coroutines.launch
 
 enum class MainTab {
-    DASHBOARD,      // 首页看板
-    DIARY_LIST,     // 我的日记
-    PERSONS,        // 关系人管理
-    HANDCRAFT_SHOP  // 手账商城
+    DASHBOARD,       // 首页看板
+    DIARY_LIST,      // 我的日记
+    PERSONS,         // 关系人管理
+    HANDCRAFT_SHOP,  // 手账商城
+    MATERIAL_SEARCH, // 素材淘金
+    GOLDEN_PHRASES   // 好词好句本
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,11 +54,14 @@ fun MainScreen(
     apiService: DinoApiService,
     connectionManager: ConnectionManager,
     networkRouteManager: com.example.dinoroar.network.NetworkRouteManager,
+    aiRepository: AiRepository? = null,
+    aiNotificationCoordinator: AiNotificationCoordinator? = null,
     onNavigateToCreate: (String?) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToDetail: (String) -> Unit,
     onNavigateToPersonCategoryManage: () -> Unit,
     onNavigateToEnergyLedger: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: MainScreenViewModel = androidx.lifecycle.viewmodel.compose.viewModel {
@@ -177,6 +190,28 @@ fun MainScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val listState = rememberLazyListState()
 
+    val companionStatus by (aiRepository?.statusFlow ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsStateWithLifecycle()
+    val companionNotifications by (aiRepository?.notificationsFlow ?: remember { kotlinx.coroutines.flow.flowOf(emptyList()) }).collectAsStateWithLifecycle(initialValue = emptyList())
+    val unreadCompanionCount by (aiRepository?.unreadNotificationCountFlow ?: remember { kotlinx.coroutines.flow.flowOf(0) }).collectAsStateWithLifecycle(initialValue = 0)
+    val showCompanion = companionStatus?.enabled == true
+    val effectiveUnreadCount = if (companionNotifications.isEmpty()) {
+        companionStatus?.unreadNotificationCount ?: 0
+    } else {
+        unreadCompanionCount
+    }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* 授权与否均不阻塞正常使用 */ }
+
+    fun ensureNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val diarySearchVoiceController = rememberSingleFieldVoiceController(
         label = "搜索日记",
         isSearchField = true
@@ -186,11 +221,15 @@ fun MainScreen(
 
     val selectedFilterPersonsForBack by viewModel.selectedFilterPersonUuids.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = currentTab != MainTab.DASHBOARD) {
-        if (currentTab == MainTab.DIARY_LIST && selectedFilterPersonsForBack.isNotEmpty()) {
-            viewModel.clearFilter()
+    BackHandler(enabled = drawerState.isOpen || currentTab != MainTab.DASHBOARD) {
+        if (drawerState.isOpen) {
+            coroutineScope.launch { drawerState.close() }
+        } else {
+            if (currentTab == MainTab.DIARY_LIST && selectedFilterPersonsForBack.isNotEmpty()) {
+                viewModel.clearFilter()
+            }
+            currentTab = MainTab.DASHBOARD
         }
-        currentTab = MainTab.DASHBOARD
     }
 
     ModalNavigationDrawer(
@@ -232,7 +271,25 @@ fun MainScreen(
         }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
+            if (currentTab == MainTab.MATERIAL_SEARCH && aiRepository != null) {
+                com.example.dinoroar.ui.ai.EssayMaterialSearchScreen(
+                    aiRepository = aiRepository,
+                    isOnline = syncManager.isOnline(),
+                    isDrawerOpen = drawerState.isOpen,
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    onNavigateToDetail = onNavigateToDetail,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (currentTab == MainTab.GOLDEN_PHRASES && aiRepository != null) {
+                com.example.dinoroar.ui.ai.GoldenPhrasesScreen(
+                    aiRepository = aiRepository,
+                    isOnline = syncManager.isOnline(),
+                    isDrawerOpen = drawerState.isOpen,
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
+                    onNavigateToDetail = onNavigateToDetail,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else Scaffold(
                 topBar = {
                     MainTopBar(
                         currentTab = currentTab,
@@ -262,6 +319,12 @@ fun MainScreen(
                             coroutineScope.launch {
                                 networkRouteManager.raceAndSwitchRoutes(isManualTrigger = true)
                             }
+                        },
+                        showCompanionBell = showCompanion || effectiveUnreadCount > 0,
+                        unreadCompanionCount = effectiveUnreadCount,
+                        onCompanionBellClick = {
+                            ensureNotificationPermissionIfNeeded()
+                            onNavigateToNotifications()
                         },
                         onSyncClick = {
                             coroutineScope.launch {
@@ -374,15 +437,16 @@ fun MainScreen(
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
+                        MainTab.MATERIAL_SEARCH, MainTab.GOLDEN_PHRASES -> Unit
                     }
-
-                    // 每日签到敲蛋结果顶层提示弹窗 (Topmost Check-in Dialog)
-                    CheckInBubble(
-                        state = bubbleState,
-                        onDismiss = { bubbleState = bubbleState.copy(isVisible = false) }
-                    )
                 }
             }
+
+            // 每日签到敲蛋结果顶层提示弹窗（跨全 Tab 置顶展示）
+            CheckInBubble(
+                state = bubbleState,
+                onDismiss = { bubbleState = bubbleState.copy(isVisible = false) }
+            )
 
             // 「我的日记」搜索语音灵动岛：常规态避让右下角 `+` FAB，弹出键盘时自动贴键盘右上方浮现
             DinoVoiceIslandOverlay(

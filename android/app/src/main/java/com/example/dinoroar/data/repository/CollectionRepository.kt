@@ -14,8 +14,11 @@ import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.normalizeServerUrl
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,7 +34,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class CollectionRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val database: DinoDatabase,
     private val apiService: DinoApiService,
     private val assetCollectionDao: AssetCollectionDao,
@@ -39,6 +42,8 @@ class CollectionRepository @Inject constructor(
     private val syncSessionGate: SyncSessionGate,
     private val okHttpClient: OkHttpClient
 ) {
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val activeCollectionsFlow: Flow<List<AssetCollectionEntity>> = assetCollectionDao.getAllActiveFlow()
     val allCollectionsFlow: Flow<List<AssetCollectionEntity>> = assetCollectionDao.getAllNonDeletedFlow()
 
@@ -66,8 +71,19 @@ class CollectionRepository @Inject constructor(
             }
         }
 
-        prefetchCoversToL2Cache(entities)
+        // 合集封面磁盘预取异步后台执行，不阻塞首屏列表返回
+        prefetchCoversInBackground(entities)
         entities
+    }
+
+    /**
+     * 在后台协程静默预取主题合集 4:3 封面至 L2 缓存目录，不阻塞 UI 或接口同步返回。
+     */
+    fun prefetchCoversInBackground(collections: List<AssetCollectionEntity>) {
+        if (collections.isEmpty()) return
+        prefetchScope.launch {
+            prefetchCoversToL2Cache(collections)
+        }
     }
 
     private fun prefetchCoversToL2Cache(collections: List<AssetCollectionEntity>) {

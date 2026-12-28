@@ -27,9 +27,10 @@ router = APIRouter(prefix="/api/stickers", tags=["Stickers"])
 
 
 @router.get("/config", response_model=List[StickerSeriesResponse])
-async def get_stickers_config(
+def get_stickers_config(
     for_admin: bool = False,
     include_owned_inactive: bool = False,
+    collection_id: Optional[int] = None,
     current_user: Optional[User] = Depends(get_optional_current_user),
     db: Session = Depends(get_db)
 ):
@@ -37,11 +38,16 @@ async def get_stickers_config(
     获取系统中贴纸系列及嵌套贴纸配置：
     - for_admin=True: 返回管理端全量视图（含已停用、空系列）
     - include_owned_inactive=True 且已登录: 策略 B 模式，启用贴纸 + 用户已拥有库存(>0)的已停用贴纸
+    - collection_id: 可选按主题合集过滤，不传保持全量向后兼容
     - 默认 C 端商城模式: 仅返回系列与贴纸均启用且非空的系列
     """
     if for_admin:
         return stickers_service.get_nested_stickers_config(
-            db, only_active=False, apply_promo=False, owned_sticker_ids=None
+            db,
+            only_active=False,
+            apply_promo=False,
+            owned_sticker_ids=None,
+            collection_id=collection_id,
         )
 
     owned_ids = None
@@ -49,12 +55,16 @@ async def get_stickers_config(
         owned_ids = stickers_service.parse_owned_sticker_ids(current_user.sticker_inventory)
 
     return stickers_service.get_nested_stickers_config(
-        db, only_active=True, apply_promo=True, owned_sticker_ids=owned_ids
+        db,
+        only_active=True,
+        apply_promo=True,
+        owned_sticker_ids=owned_ids,
+        collection_id=collection_id,
     )
 
 
 @router.get("/render-map", response_model=List[StickerRenderItemResponse])
-async def get_stickers_render_map(db: Session = Depends(get_db)):
+def get_stickers_render_map(db: Session = Depends(get_db)):
     """
     获取全量贴纸渲染元数据（含已停用/已软删贴纸），供存量日记与编辑回显解析图片路径。
     """
@@ -62,7 +72,7 @@ async def get_stickers_render_map(db: Session = Depends(get_db)):
 
 
 @router.get("/inventory", response_model=StickerInventoryResponse)
-async def get_sticker_inventory(
+def get_sticker_inventory(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -80,7 +90,7 @@ async def get_sticker_inventory(
 
 
 @router.post("/inventory", response_model=StickerInventoryResponse)
-async def sync_sticker_inventory(
+def sync_sticker_inventory(
     payload: StickerSyncPayload,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -101,7 +111,7 @@ async def sync_sticker_inventory(
 
 
 @router.post("/exchange", response_model=StickerInventoryResponse)
-async def exchange_sticker(
+def exchange_sticker(
     payload: StickerExchangeRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -126,7 +136,7 @@ async def exchange_sticker(
         db=db,
         item_type="STICKER",
         target_id=sticker.id,
-        original_price=sticker.exchange_price or 20,
+        original_price=sticker.exchange_price if sticker.exchange_price is not None else 20,
         sort_order=sticker.sort_order,
         is_active=True,
     )

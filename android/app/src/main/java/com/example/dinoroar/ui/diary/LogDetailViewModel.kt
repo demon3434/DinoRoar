@@ -18,12 +18,15 @@ import com.example.dinoroar.data.local.LogWithConfig
 import com.example.dinoroar.data.local.PersonEntity
 import com.example.dinoroar.data.local.SecurePrefs
 import com.example.dinoroar.data.local.StorageDirs
+import com.example.dinoroar.data.repository.AiRepository
+import com.example.dinoroar.data.sync.AiNotificationCoordinator
 import com.example.dinoroar.data.sync.SyncManager
 import com.example.dinoroar.media.DiagnosticLogger
 import com.example.dinoroar.network.DinoApiService
 import com.example.dinoroar.network.StickerConfigCache
 import com.example.dinoroar.network.StickerConfigDto
 import com.example.dinoroar.network.normalizeServerUrl
+import com.example.dinoroar.ui.common.PhotoPlayOverlayUiState
 import com.example.dinoroar.ui.common.downloadAttachmentFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +106,13 @@ class LogDetailViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val isDownloadingMap = mutableStateMapOf<String, Boolean>()
+
+    // 托管全屏大图预览与「逗一逗小恐龙」浮层状态（后台队列任务独立持久化，切图/关图绝不取消）
+    var previewingImageUuid by mutableStateOf<String?>(null)
+        private set
+
+    var photoPlayState by mutableStateOf(PhotoPlayOverlayUiState())
+        private set
 
     init {
         refreshLog()
@@ -232,6 +242,185 @@ class LogDetailViewModel(
             )
             repository.insertPerson(updated)
             onSuccess()
+        }
+    }
+
+    /**
+     * 打开全屏大图预览；切图绝不取消已入队的后台任务，带 initialPlayMode 时自动展开对应花样。
+     */
+    fun openImagePreview(attachmentUuid: String, initialPlayMode: String? = null) {
+        previewingImageUuid = attachmentUuid
+        photoPlayState = if (photoPlayState.attachmentUuid == attachmentUuid) {
+            if (!initialPlayMode.isNullOrBlank()) {
+                photoPlayState.copy(expanded = true, selectedMode = initialPlayMode)
+            } else {
+                photoPlayState
+            }
+        } else {
+            PhotoPlayOverlayUiState(
+                attachmentUuid = attachmentUuid,
+                expanded = !initialPlayMode.isNullOrBlank(),
+                selectedMode = initialPlayMode?.takeIf { it.isNotBlank() }
+            )
+        }
+    }
+
+    /**
+     * 关闭全屏大图预览；后台队列仍持续执行并会在完成后推送通知。
+     */
+    fun closeImagePreview() {
+        previewingImageUuid = null
+        photoPlayState = PhotoPlayOverlayUiState()
+    }
+
+    /**
+     * 更新当前正在预览图片对应的互动浮层 UI 状态。
+     */
+    fun updatePhotoPlayState(newState: PhotoPlayOverlayUiState) {
+        val currentAttachment = previewingImageUuid ?: return
+        if (newState.attachmentUuid == currentAttachment) {
+            photoPlayState = newState
+        }
+    }
+
+    /**
+     * 异步入队「逗一逗小恐龙」看图互动任务（命中缓存秒返、撞限回填 queued_logs 就地解堵）。
+     */
+    fun enqueuePhotoPlay(
+        aiRepository: AiRepository,
+        aiNotificationCoordinator: AiNotificationCoordinator?,
+        attachmentUuid: String,
+        mode: String,
+        forceRefresh: Boolean,
+        isOnline: Boolean,
+        templateMode: String,
+        templateId: Int?,
+        companionName: String,
+        canTriggerPlay: Boolean,
+        onToast: (String) -> Unit
+    ) {
+        val baseState = if (photoPlayState.attachmentUuid == attachmentUuid) {
+            photoPlayState
+        } else {
+            PhotoPlayOverlayUiState(attachmentUuid = attachmentUuid)
+        }
+        photoPlayState = baseState.copy(
+            attachmentUuid = attachmentUuid,
+            selectedMode = mode,
+            localReactionReply = null,
+            hintMessage = null,
+            isUnreadableHint = false,
+            quotaBlockMessage = null,
+            quotaQueuedLogs = emptyList()
+        )
+        if (!canTriggerPlay) {
+            photoPlayState = photoPlayState.copy(hintMessage = "当前账号为只读存档模式，可查看已解锁花样")
+            return
+        }
+        viewModelScope.launch {
+            val result = aiRepository.playPhoto(
+                attachmentUuid = attachmentUuid,
+                playMode = mode,
+                forceRefresh = forceRefresh,
+                isOnline = isOnline,
+                templateMode = templateMode,
+                templateId = templateId
+            )
+            if (photoPlayState.attachmentUuid != attachmentUuid) return@launch
+            result.onSuccess { resp ->
+                when {
+                    resp.quotaExceeded -> {
+                        photoPlayState = photoPlayState.copy(
+                            quotaBlockMessage = resp.message.ifBlank { "当前排队日记已达上限，请先停止一篇后再试" },
+                            quotaQueuedLogs = resp.queuedLogs
+                        )
+                    }
+                    resp.queued -> {
+                        val nextStarts = photoPlayState.localStartMsByMode + (mode to System.currentTimeMillis())
+                        photoPlayState = photoPlayState.copy(localStartMsByMode = nextStarts)
+                        aiNotificationCoordinator?.onPhotoPlayTriggered()
+                        onToast(resp.message.ifBlank { "已排上队啦！可以继续逛或先关图哦" })
+                    }
+                    resp.unreadable -> {
+                        photoPlayState = photoPlayState.copy(
+                            isUnreadableHint = true,
+                            hintMessage = resp.message.ifBlank { "${companionName}揉揉眼睛，这张没看清～" }
+                        )
+                    }
+                    !resp.ok -> {
+                        photoPlayState = photoPlayState.copy(
+                            hintMessage = resp.message.ifBlank { "${companionName}正在打盹，稍后再试试吧" }
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                photoPlayState = photoPlayState.copy(
+                    hintMessage = err.message ?: "${companionName}暂时联系不上，稍后再试吧"
+                )
+            }
+        }
+    }
+
+    fun cancelPhotoPlayMode(
+        aiRepository: AiRepository,
+        attachmentUuid: String,
+        mode: String,
+        onToast: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            aiRepository.photoPlayStore.cancelModeTask(attachmentUuid, mode)
+                .onSuccess { resp ->
+                    if (photoPlayState.attachmentUuid == attachmentUuid) {
+                        photoPlayState = photoPlayState.copy(
+                            localStartMsByMode = photoPlayState.localStartMsByMode - mode
+                        )
+                    }
+                    onToast(resp.message.ifBlank { "已停止排队" })
+                }
+                .onFailure { err ->
+                    onToast(err.message ?: "停止失败，请稍后重试")
+                }
+        }
+    }
+
+    fun cancelAllPhotoPlayTasks(
+        aiRepository: AiRepository,
+        attachmentUuid: String,
+        onToast: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            aiRepository.photoPlayStore.cancelAllTasksForPhoto(attachmentUuid)
+                .onSuccess { resp ->
+                    if (photoPlayState.attachmentUuid == attachmentUuid) {
+                        photoPlayState = photoPlayState.copy(localStartMsByMode = emptyMap())
+                    }
+                    onToast(resp.message.ifBlank { "已全部停止" })
+                }
+                .onFailure { err ->
+                    onToast(err.message ?: "停止失败，请稍后重试")
+                }
+        }
+    }
+
+    fun cancelQueuedLogPhotoTasks(
+        aiRepository: AiRepository,
+        targetLogUuid: String,
+        onToast: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            aiRepository.photoPlayStore.cancelLogTasks(targetLogUuid)
+                .onSuccess { resp ->
+                    val remaining = photoPlayState.quotaQueuedLogs.filterNot { it.logUuid == targetLogUuid }
+                    val clearBlock = resp.activeQueuedLogCount < resp.maxQueuedPhotoPlayLogs || remaining.isEmpty()
+                    photoPlayState = photoPlayState.copy(
+                        quotaBlockMessage = if (clearBlock) null else photoPlayState.quotaBlockMessage,
+                        quotaQueuedLogs = if (clearBlock) emptyList() else remaining
+                    )
+                    onToast(resp.message.ifBlank { "已释放排队名额" })
+                }
+                .onFailure { err ->
+                    onToast(err.message ?: "停止失败，请稍后重试")
+                }
         }
     }
 

@@ -72,6 +72,11 @@ const router = createRouter({
           component: () => import('@/views/energy/EnergyLedgerView.vue')
         },
         {
+          path: 'ai',
+          name: 'AiAssistant',
+          component: () => import('@/views/ai/AiAssistantView.vue')
+        },
+        {
           path: 'maintenance',
           name: 'Maintenance',
           component: () => import('@/views/settings/MaintenanceView.vue')

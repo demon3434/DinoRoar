@@ -30,7 +30,7 @@ router = APIRouter(tags=["Collections Admin"])
 
 
 @router.get("/api/admin/collections", response_model=List[AssetCollectionResponse])
-async def admin_list_collections(
+def admin_list_collections(
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -117,7 +117,7 @@ async def admin_upload_collection_cover(
 @router.post("/api/admin/collections/reorder")
 @router.put("/api/admin/collections/sort")
 @router.post("/api/admin/collections/sort")
-async def admin_reorder_collections(
+def admin_reorder_collections(
     payload: AssetCollectionReorderRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -128,7 +128,7 @@ async def admin_reorder_collections(
 
 
 @router.post("/api/admin/collections/{collection_id}/toggle-active", response_model=AssetCollectionResponse)
-async def admin_toggle_collection_active(
+def admin_toggle_collection_active(
     collection_id: int,
     payload: Optional[AssetCollectionToggleActiveRequest] = Body(default=None),
     current_user: User = Depends(get_current_admin),
@@ -148,7 +148,7 @@ async def admin_toggle_collection_active(
 
 
 @router.delete("/api/admin/collections/{collection_id}")
-async def admin_delete_collection(
+def admin_delete_collection(
     collection_id: int,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -163,7 +163,7 @@ async def admin_delete_collection(
 
 @router.put("/api/stickers/admin/series/{series_id}/move-collection")
 @router.post("/api/stickers/admin/series/{series_id}/move-collection")
-async def move_sticker_series_collection(
+def move_sticker_series_collection(
     series_id: int,
     payload: SeriesMoveCollectionRequest,
     current_user: User = Depends(get_current_admin),
@@ -178,7 +178,7 @@ async def move_sticker_series_collection(
 
 
 @router.post("/api/stickers/admin/series/batch-move-collection")
-async def batch_move_sticker_series_collection(
+def batch_move_sticker_series_collection(
     payload: SeriesBatchMoveCollectionRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -193,7 +193,7 @@ async def batch_move_sticker_series_collection(
 
 @router.put("/api/canvases/admin/series/{series_id}/move-collection")
 @router.post("/api/canvases/admin/series/{series_id}/move-collection")
-async def move_canvas_series_collection(
+def move_canvas_series_collection(
     series_id: int,
     payload: SeriesMoveCollectionRequest,
     current_user: User = Depends(get_current_admin),
@@ -208,7 +208,7 @@ async def move_canvas_series_collection(
 
 
 @router.post("/api/canvases/admin/series/batch-move-collection")
-async def batch_move_canvas_series_collection(
+def batch_move_canvas_series_collection(
     payload: SeriesBatchMoveCollectionRequest,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),

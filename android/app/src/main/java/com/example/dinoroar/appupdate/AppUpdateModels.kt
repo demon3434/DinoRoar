@@ -31,11 +31,21 @@ sealed interface AppUpdateDownloadState {
         val speedBytesPerSec: Long
     ) : AppUpdateDownloadState
 
+    data class PausedForResume(
+        val progress: Float,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val reason: String
+    ) : AppUpdateDownloadState
+
     data object Verifying : AppUpdateDownloadState
 
     data class ReadyToInstall(val apkFile: File) : AppUpdateDownloadState
 
-    data class Failed(val message: String) : AppUpdateDownloadState
+    data class Failed(
+        val message: String,
+        val downloadedBytes: Long = 0L
+    ) : AppUpdateDownloadState
 }
 
 /**
@@ -60,4 +70,3 @@ sealed interface AppUpdateUiEvent {
     data class ShowToast(val message: String) : AppUpdateUiEvent
     data class TriggerInstall(val apkFile: File) : AppUpdateUiEvent
 }
-

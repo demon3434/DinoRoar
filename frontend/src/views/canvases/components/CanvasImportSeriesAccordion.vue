@@ -26,6 +26,8 @@ export interface ImportCanvasSet {
 export interface ImportCanvasSeries {
   series_name: string
   dir_name?: string
+  collection_name?: string
+  source_collection_name?: string
   set_count: number
   is_name_conflict: boolean
   canvas_sets: ImportCanvasSet[]
@@ -34,11 +36,17 @@ export interface ImportCanvasSeries {
 
 const FALLBACK_CANVAS_IMAGE = '/static/images/canvases/canvas_fallback_16_9.jpg'
 
-const props = defineProps<{
-  series: ImportCanvasSeries
-  tempToken: string
-  selectedSetNames: string[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    series: ImportCanvasSeries
+    tempToken: string
+    selectedSetNames: string[]
+    previewFileBaseUrl?: string
+  }>(),
+  {
+    previewFileBaseUrl: '/api/canvases/admin/import/preview-file'
+  }
+)
 
 const emit = defineEmits<{
   (e: 'toggle-expand'): void
@@ -97,7 +105,7 @@ function handlePreviewClick(cs: ImportCanvasSet) {
   const effectiveRatio = resolveEffectiveRatio(cs)
   const filePath = getPreviewFilePath(cs)
   const url = filePath
-    ? `/api/canvases/admin/import/preview-file?temp_token=${encodeURIComponent(props.tempToken)}&file_path=${encodeURIComponent(filePath)}`
+    ? `${props.previewFileBaseUrl}?temp_token=${encodeURIComponent(props.tempToken)}&file_path=${encodeURIComponent(filePath)}`
     : getPreviewImage(cs)
   emit('open-lightbox', url, `${props.series.series_name} - ${cs.name} (${effectiveRatio})`)
 }

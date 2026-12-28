@@ -3,6 +3,7 @@ import { ref, watch, onMounted } from 'vue'
 import type { PromotionItem, PromotionTarget } from '@/types/promotion'
 import apiClient from '@/api/client'
 import { fetchAdminCollections, type AssetCollectionItem } from '@/api/collections'
+import { fetchCanvasSeriesSummary, fetchStickerSeriesSummary } from '@/api/assetAdmin'
 import { showToast } from '@/utils/toast'
 import { toLocalDatetimeInputString } from '@/utils/format'
 import BaseModal from '@/components/common/BaseModal.vue'
@@ -40,8 +41,8 @@ async function loadMetadata() {
   try {
     const [colRes, stRes, cvRes] = await Promise.all([
       fetchAdminCollections().catch(() => []),
-      apiClient.get('/api/stickers/config?for_admin=true').catch(() => []),
-      apiClient.get('/api/canvases/config?for_admin=true').catch(() => [])
+      fetchStickerSeriesSummary().catch(() => []),
+      fetchCanvasSeriesSummary().catch(() => [])
     ])
     availableCollections.value = colRes || []
     availableStickerSeries.value = (stRes as any) || []
@@ -197,14 +198,14 @@ onMounted(() => {
             活动名称 <span style="color: #ef4444;">*</span>
             <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">(30字以内)</span>
           </label>
-          <input v-model="name" type="text" class="form-control" maxlength="30" placeholder="例如：新仙剑奇侠传十周年专场特惠" required style="height: 36px; font-size: 0.85rem; width: 100%;" />
+          <input v-model="name" type="text" class="form-control" maxlength="30" placeholder="例如：新仙剑奇侠传十周年专场特惠" required style="height: 36px; padding: 0 12px; font-size: 0.85rem; width: 100%;" />
         </div>
 
         <div class="form-group" style="margin: 0;">
           <label class="form-label" style="display: block; margin-bottom: 6px; font-size: 0.95rem; font-weight: 800; color: var(--text-main);">
             活动文案说明 <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">(50字以内，商城横幅展示，选填)</span>
           </label>
-          <input v-model="description" type="text" class="form-control" maxlength="50" placeholder="例如：好好学习，天天向上" style="height: 36px; font-size: 0.85rem; width: 100%;" />
+          <input v-model="description" type="text" class="form-control" maxlength="50" placeholder="例如：好好学习，天天向上" style="height: 36px; padding: 0 12px; font-size: 0.85rem; width: 100%;" />
         </div>
 
         <div style="display: flex; gap: 20px; align-items: flex-end; margin-bottom: 4px;">
@@ -212,13 +213,13 @@ onMounted(() => {
             <label class="form-label" style="display: block; margin-bottom: 6px; font-size: 0.95rem; font-weight: 800; color: var(--text-main);">
               生效开始时间 <span style="color: #ef4444;">*</span>
             </label>
-            <input v-model="startTime" type="datetime-local" class="form-control" required style="height: 36px; font-size: 0.85rem;" />
+            <input v-model="startTime" type="datetime-local" class="form-control" required style="height: 36px; padding: 0 12px; font-size: 0.85rem;" />
           </div>
           <div class="form-group" style="width: 220px; margin: 0;">
             <label class="form-label" style="display: block; margin-bottom: 6px; font-size: 0.95rem; font-weight: 800; color: var(--text-main);">
               生效结束时间 <span style="color: #ef4444;">*</span>
             </label>
-            <input v-model="endTime" type="datetime-local" class="form-control" required style="height: 36px; font-size: 0.85rem;" />
+            <input v-model="endTime" type="datetime-local" class="form-control" required style="height: 36px; padding: 0 12px; font-size: 0.85rem;" />
           </div>
         </div>
 

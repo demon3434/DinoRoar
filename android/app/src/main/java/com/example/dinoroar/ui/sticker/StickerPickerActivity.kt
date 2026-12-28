@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,10 +33,13 @@ import com.example.dinoroar.ui.common.AssetTopAppBar
 import com.example.dinoroar.ui.common.CollectionIndexSheetOverlay
 import com.example.dinoroar.ui.common.DualTopCollectionBar
 import com.example.dinoroar.ui.common.ExternalProtectedActivity
+import com.example.dinoroar.ui.common.buildLinkedSplitPaneIndex
+import com.example.dinoroar.ui.common.resolveVisibleSectionIndex
 import com.example.dinoroar.ui.diary.AssetRetentionFilter
 import com.example.dinoroar.ui.diary.CollectionRetentionFilter
 import com.example.dinoroar.ui.diary.STICKER_MAX_COUNT
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -96,30 +100,44 @@ fun StickerPickerScreen(
         StickerInventoryCodec.computeRemainingInventory(userInventory, selectedStickers.map { it.id })
     }
 
+    val applyLoadedResult: (com.example.dinoroar.data.repository.StickerSyncResult) -> Unit = { res ->
+        eggEnergy = res.eggEnergy
+        userInventory = res.stickerInventory
+        collectionsList = res.collections
+        seriesList = res.seriesList
+
+        val activity = context as? Activity
+        val alreadyUsedIds = activity?.intent?.getStringArrayListExtra("already_used_sticker_ids") ?: emptyList()
+        if (selectedStickers.isEmpty() && alreadyUsedIds.isNotEmpty()) {
+            alreadyUsedIds.forEach { usedIdStr ->
+                val st = res.allStickers.find {
+                    it.id.toString() == usedIdStr || it.image_url == usedIdStr
+                }
+                if (st != null && selectedStickers.size < STICKER_MAX_COUNT) {
+                    selectedStickers.add(st)
+                }
+            }
+        }
+    }
+
     val loadConfig: () -> Unit = {
         coroutineScope.launch {
-            isLoading = true
+            val cached = if (seriesList.isEmpty()) {
+                runCatching { stickerRepository.loadCachedSnapshot(includeOwnedInactive = true) }.getOrNull()
+            } else null
+            if (cached != null) {
+                applyLoadedResult(cached)
+                isLoading = false
+            } else {
+                isLoading = true
+            }
             try {
                 val res = stickerRepository.fetchStickersAndInventory(includeOwnedInactive = true)
-                eggEnergy = res.eggEnergy
-                userInventory = res.stickerInventory
-                collectionsList = res.collections
-                seriesList = res.seriesList
-
-                val activity = context as? Activity
-                val alreadyUsedIds = activity?.intent?.getStringArrayListExtra("already_used_sticker_ids") ?: emptyList()
-                if (selectedStickers.isEmpty() && alreadyUsedIds.isNotEmpty()) {
-                    alreadyUsedIds.forEach { usedIdStr ->
-                        val st = res.allStickers.find {
-                            it.id.toString() == usedIdStr || it.image_url == usedIdStr
-                        }
-                        if (st != null && selectedStickers.size < STICKER_MAX_COUNT) {
-                            selectedStickers.add(st)
-                        }
-                    }
-                }
+                applyLoadedResult(res)
             } catch (e: Exception) {
-                Toast.makeText(context, "加载数据失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                if (seriesList.isEmpty()) {
+                    Toast.makeText(context, "加载数据失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
             } finally {
                 isLoading = false
             }
@@ -179,14 +197,44 @@ fun StickerPickerScreen(
     val seriesInCollection = activeCollection?.seriesList.orEmpty()
 
     val listState = rememberLazyListState()
-    val seriesStartIndices = remember(seriesInCollection) {
-        val map = mutableMapOf<Int, Int>()
-        var cursor = 0
-        seriesInCollection.forEach { ps ->
-            map[ps.series.id] = cursor
-            cursor += 1 + ps.stickers.chunked(4).size
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var isLockedByClick by remember(selectedCollectionId) { mutableStateOf(false) }
+
+    val splitIndex = remember(seriesInCollection) {
+        buildLinkedSplitPaneIndex(seriesInCollection.map { it.stickers.chunked(4).size })
+    }
+    val seriesStartIndices = remember(seriesInCollection, splitIndex) {
+        seriesInCollection.mapIndexed { idx, ps ->
+            ps.series.id to (splitIndex.sectionStartIndices.getOrNull(idx) ?: 0)
+        }.toMap()
+    }
+
+    LaunchedEffect(listState.interactionSource) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                isLockedByClick = false
+            }
         }
-        map
+    }
+
+    val visibleSeriesSectionIdx by remember(splitIndex, seriesInCollection) {
+        derivedStateOf {
+            val lastIdx = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val curSection = seriesInCollection.indexOfFirst { it.series.id == selectedSeriesId }.coerceAtLeast(0)
+            resolveVisibleSectionIndex(
+                index = splitIndex,
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                lastVisibleItemIndex = lastIdx,
+                canScrollForward = listState.canScrollForward,
+                currentSelectedIndex = curSection
+            )
+        }
+    }
+
+    LaunchedEffect(visibleSeriesSectionIdx, isLockedByClick, seriesInCollection) {
+        if (!isLockedByClick && visibleSeriesSectionIdx in seriesInCollection.indices) {
+            selectedSeriesId = seriesInCollection[visibleSeriesSectionIdx].series.id
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -256,16 +304,20 @@ fun StickerPickerScreen(
                         seriesNameSelector = { it.series.name },
                         accentColor = appColors.neonAmber,
                         onSelectCollection = { cid ->
+                            scrollJob?.cancel()
+                            isLockedByClick = false
                             selectedCollectionId = cid
                             val targetCol = collectionGroups.find { it.collectionId == cid }
                             selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
-                            coroutineScope.launch { listState.scrollToItem(0) }
+                            scrollJob = coroutineScope.launch { listState.scrollToItem(0) }
                         },
                         onSelectSeries = { sid ->
-                            selectedSeriesId = sid
                             val targetIdx = seriesStartIndices[sid]
+                            selectedSeriesId = sid
                             if (targetIdx != null) {
-                                coroutineScope.launch { listState.animateScrollToItem(targetIdx) }
+                                scrollJob?.cancel()
+                                isLockedByClick = true
+                                scrollJob = coroutineScope.launch { listState.scrollToItem(targetIdx) }
                             }
                         },
                         onOpenDrawer = { showCollectionDrawer = true }
@@ -337,10 +389,12 @@ fun StickerPickerScreen(
             onDismiss = { showCollectionDrawer = false },
             onSelectCollection = { cid ->
                 showCollectionDrawer = false
+                scrollJob?.cancel()
+                isLockedByClick = false
                 selectedCollectionId = cid
                 val targetCol = collectionGroups.find { it.collectionId == cid }
                 selectedSeriesId = targetCol?.seriesList?.firstOrNull()?.series?.id
-                coroutineScope.launch { listState.scrollToItem(0) }
+                scrollJob = coroutineScope.launch { listState.scrollToItem(0) }
             }
         )
     }

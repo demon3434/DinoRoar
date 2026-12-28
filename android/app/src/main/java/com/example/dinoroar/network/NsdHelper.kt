@@ -26,7 +26,7 @@ data class DiscoveredServerInfo(
 
 @Singleton
 class NsdHelper @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     private val TAG = "NsdHelper"
     private val SERVICE_TYPE = "_dinoroar._tcp."
@@ -138,6 +138,7 @@ class NsdHelper @Inject constructor(
                     }
                 )
             } else {
+                @Suppress("DEPRECATION")
                 nsdManager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(service: NsdServiceInfo, errorCode: Int) {
                         Log.w(TAG, "Resolve failed for ${service.serviceName}: error $errorCode")
@@ -157,7 +158,12 @@ class NsdHelper @Inject constructor(
      * 提取解析出的 IP 与端口
      */
     private fun handleResolvedService(resolvedInfo: NsdServiceInfo) {
-        val host: InetAddress? = resolvedInfo.host
+        val host: InetAddress? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            resolvedInfo.hostAddresses.firstOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            resolvedInfo.host
+        }
         val hostAddress = host?.hostAddress ?: return
         val port = resolvedInfo.port
 

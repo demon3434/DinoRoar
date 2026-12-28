@@ -69,7 +69,8 @@ data class LogCreateUiState(
     val previewImageUri: Uri?,
     val hideMainVoiceIsland: Boolean = false,
     val isEditMode: Boolean = false,
-    val activeBoostSummary: ActiveEnergyBoostSummaryResponse? = null
+    val activeBoostSummary: ActiveEnergyBoostSummaryResponse? = null,
+    val showRestoredDraftBanner: Boolean = false
 )
 
 /**
@@ -103,7 +104,9 @@ data class LogCreateCallbacks(
     val onExitConfirmSaveToTreehole: () -> Unit,
     val onExitConfirmDiscard: () -> Unit,
     val onPreviewImageDismiss: () -> Unit,
-    val onBackClick: () -> Unit
+    val onBackClick: () -> Unit,
+    val onDismissRestoredDraftBanner: () -> Unit = {},
+    val onDiscardRestoredDraft: () -> Unit = {}
 )
 
 /**

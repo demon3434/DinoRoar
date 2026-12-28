@@ -53,7 +53,7 @@ sealed interface SyncState {
 
 @Singleton
 class SyncManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val database: DinoDatabase,
     private val apiService: DinoApiService,
     private val securePrefs: SecurePrefs,
@@ -467,7 +467,7 @@ class SyncManager @Inject constructor(
                 .build()
 
             WorkManager.getInstance(context)
-                .enqueueUniqueWork("DinoRoarSyncWork", ExistingWorkPolicy.KEEP, syncWorkRequest)
+                .enqueueUniqueWork("DinoRoarSyncWork", ExistingWorkPolicy.APPEND_OR_REPLACE, syncWorkRequest)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to schedule background sync with WorkManager: ${e.message}", e)
         }

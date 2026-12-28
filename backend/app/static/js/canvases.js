@@ -1,6 +1,6 @@
-let allConfig = [];
 let userInventory = { canvas_inventory: '', egg_energy: 0 };
 let mallController = null;
+const canvasSeriesCache = new Map();
 
 document.addEventListener('DOMContentLoaded', () => {
     initPage();
@@ -19,6 +19,33 @@ function updateEggEnergyDisplay(energy) {
     if (navEnergyEl) navEnergyEl.textContent = energy;
 }
 
+async function loadCanvasCollectionSeries(token, collectionId, force) {
+    if (!force && canvasSeriesCache.has(collectionId)) {
+        return canvasSeriesCache.get(collectionId);
+    }
+    const res = await fetch('/api/canvases/config?collection_id=' + encodeURIComponent(collectionId), {
+        headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!res.ok) throw new Error('获取画布配置失败');
+    const rawConfig = await res.json();
+    const validSeries = (rawConfig || [])
+        .filter((s) => s && s.is_active !== false && !s.is_deleted && s.collection_is_active !== false)
+        .map((s) => ({
+            ...s,
+            sets: (s.sets || []).filter(
+                (cset) =>
+                    cset &&
+                    cset.is_active !== false &&
+                    !cset.is_deleted &&
+                    Array.isArray(cset.instances) &&
+                    cset.instances.some((inst) => inst && inst.is_active !== false && !inst.is_deleted)
+            ),
+        }))
+        .filter((s) => s.sets.length > 0);
+    canvasSeriesCache.set(collectionId, validSeries);
+    return validSeries;
+}
+
 async function initPage() {
     const token = localStorage.getItem('token') || localStorage.getItem('dinoroar_token');
     if (!token) {
@@ -27,21 +54,31 @@ async function initPage() {
     }
 
     const Mall = window.DinoCollectionMall;
+    const grid = document.getElementById('canvasesGrid');
     mallController = Mall.createController({
         defaultTitle: '画布商城',
         seriesIcon: '🦕',
         getSeriesItems: (series) => series.sets || [],
         isItemOwned: (cset) => getOwnedSetIds().includes(String(cset.id)),
         renderItemsPanel: (activeSeries, onlyUnowned) => renderCanvasesGrid(activeSeries, onlyUnowned),
+        loadCollectionSeries: (collectionId, force) => loadCanvasCollectionSeries(token, collectionId, force),
+        showItemsLoading: () => {
+            if (grid) {
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-muted); padding: 50px 20px;">⏳ 加载中…</div>';
+            }
+        },
+        countKeys: {
+            series: 'canvas_series_count',
+            total: 'canvas_set_count',
+            owned: 'owned_canvas_set_count',
+        },
     });
 
     try {
         Mall.loadPromoBanner();
-        const [colRes, configRes, inventoryRes] = await Promise.all([
+        // 首屏仅请求合集聚合统计与库存，不再阻塞于全量 /api/canvases/config
+        const [colRes, inventoryRes] = await Promise.all([
             fetch('/api/collections?asset_type=CANVAS_SET', {
-                headers: { Authorization: 'Bearer ' + token },
-            }),
-            fetch('/api/canvases/config', {
                 headers: { Authorization: 'Bearer ' + token },
             }),
             fetch('/api/canvases/inventory', {
@@ -50,27 +87,10 @@ async function initPage() {
         ]);
 
         const collections = colRes.ok ? await colRes.json() : [];
-        if (configRes.ok) {
-            const rawConfig = await configRes.json();
-            allConfig = (rawConfig || [])
-                .filter((s) => s && s.is_active !== false && !s.is_deleted && s.collection_is_active !== false)
-                .map((s) => ({
-                    ...s,
-                    sets: (s.sets || []).filter(
-                        (cset) =>
-                            cset &&
-                            cset.is_active !== false &&
-                            !cset.is_deleted &&
-                            Array.isArray(cset.instances) &&
-                            cset.instances.some((inst) => inst && inst.is_active !== false && !inst.is_deleted)
-                    ),
-                }))
-                .filter((s) => s.sets.length > 0);
-        }
         if (inventoryRes.ok) userInventory = await inventoryRes.json();
 
         updateEggEnergyDisplay(userInventory.egg_energy);
-        mallController.setData(collections, allConfig);
+        mallController.setCollections(collections);
     } catch (e) {
         console.error('初始化画布商城数据失败', e);
     }
@@ -110,20 +130,36 @@ function renderCanvasesGrid(activeSeries, onlyUnowned) {
         const isOwned = ownedIds.includes(String(cset.id));
 
         const defaultInstance = instances.find((inst) => inst.aspect_ratio === '16:9') || instances[0];
-        const CACHE_VERSION = '20261216';
-        const defaultImgUrl = defaultInstance
-            ? `${defaultInstance.image_url}?v=${CACHE_VERSION}`
-            : '/static/images/canvases/canvas_fallback_16_9.jpg';
+        const CACHE_VERSION = '20261221';
+        const fallbackImgUrl = '/static/images/canvases/canvas_fallback_16_9.jpg';
+
+        const applyCanvasCardPreview = (imgEl, inst) => {
+            if (!inst) {
+                imgEl.dataset.fullUrl = fallbackImgUrl;
+                imgEl.onerror = null;
+                imgEl.src = fallbackImgUrl;
+                return;
+            }
+            const fullUrl = `${inst.image_url}?v=${CACHE_VERSION}`;
+            imgEl.dataset.fullUrl = fullUrl;
+            // 优先加载 540px Retina 缩略图，若旧服务端 404 或失败则一次性回退原图
+            imgEl.onerror = () => {
+                imgEl.onerror = null;
+                imgEl.src = fullUrl;
+            };
+            imgEl.src = `/api/canvases/instances/${inst.id}/thumb?w=540`;
+        };
 
         const previewBox = document.createElement('div');
         previewBox.className = 'canvas-preview-box';
 
         const img = document.createElement('img');
         img.className = 'canvas-preview-img';
-        img.src = defaultImgUrl;
         img.alt = cset.name;
         img.id = `canvas-img-${cset.id}`;
+        img.loading = 'lazy';
         img.style.cursor = 'zoom-in';
+        applyCanvasCardPreview(img, defaultInstance);
 
         const switcher = document.createElement('div');
         switcher.className = 'ratio-switcher';
@@ -133,7 +169,7 @@ function renderCanvasesGrid(activeSeries, onlyUnowned) {
             const activeTab = switcher.querySelector('.ratio-btn.active');
             if (activeTab) activeRatio = activeTab.textContent;
             else if (defaultInstance) activeRatio = defaultInstance.aspect_ratio;
-            openLightbox(img.src, `${cset.name} - ${activeRatio}`);
+            openLightbox(img.dataset.fullUrl || img.src, `${cset.name} - ${activeRatio}`);
         };
         previewBox.appendChild(img);
         card.appendChild(previewBox);
@@ -149,7 +185,7 @@ function renderCanvasesGrid(activeSeries, onlyUnowned) {
                 tab.onclick = () => {
                     switcher.querySelectorAll('.ratio-btn').forEach((t) => t.classList.remove('active'));
                     tab.classList.add('active');
-                    img.src = `${inst.image_url}?v=${CACHE_VERSION}`;
+                    applyCanvasCardPreview(img, inst);
                 };
                 switcher.appendChild(tab);
             });
@@ -212,7 +248,9 @@ function renderCanvasesGrid(activeSeries, onlyUnowned) {
 
 async function performExchange(setId, setName, price) {
     let targetSet = null;
-    allConfig.forEach((s) => {
+    const activeColId = mallController ? mallController.getActiveCollectionId() : null;
+    const activeSeriesList = activeColId !== null ? (canvasSeriesCache.get(activeColId) || []) : [];
+    activeSeriesList.forEach((s) => {
         if (s.sets) {
             const found = s.sets.find((st) => st.id === setId);
             if (found) targetSet = found;
@@ -245,7 +283,11 @@ async function performExchange(setId, setName, price) {
         if (response.ok) {
             userInventory = await response.json();
             updateEggEnergyDisplay(userInventory.egg_energy);
-            mallController.render();
+            if (activeColId !== null) {
+                mallController.bumpOwned(activeColId, 1);
+            } else {
+                mallController.render();
+            }
             Mall.showToast(`🎉 恭喜！兑换画布《${setName}》成功！`, 'success');
         } else {
             const errData = await response.json();

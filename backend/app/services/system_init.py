@@ -11,6 +11,22 @@ from .. import models
 
 logger = logging.getLogger("DinoRoar.system_init")
 
+# 启动迁移阶段需幂等保障的索引（含资产域按系列/套件批量查询与商城映射复合索引）
+INDEX_DDL_STATEMENTS = [
+    "CREATE INDEX IF NOT EXISTS idx_logs_user_deleted_incident ON logs(user_id, is_deleted, incident_date)",
+    "CREATE INDEX IF NOT EXISTS idx_persons_user_deleted ON persons(user_id, is_deleted)",
+    "CREATE INDEX IF NOT EXISTS idx_categories_user_deleted ON person_categories(user_id, is_deleted)",
+    "CREATE INDEX IF NOT EXISTS idx_attachments_log_id ON attachments(log_id)",
+    "CREATE INDEX IF NOT EXISTS idx_attachments_md5 ON attachments (md5)",
+    "CREATE INDEX IF NOT EXISTS idx_log_person_association_person_uuid ON log_person_association(person_uuid)",
+    "CREATE INDEX IF NOT EXISTS idx_sticker_series_collection_id ON sticker_series(collection_id)",
+    "CREATE INDEX IF NOT EXISTS idx_canvas_series_collection_id ON canvas_series(collection_id)",
+    "CREATE INDEX IF NOT EXISTS idx_sticker_configs_series_deleted ON sticker_configs(series_id, is_deleted)",
+    "CREATE INDEX IF NOT EXISTS idx_canvas_sets_series_deleted ON canvas_sets(series_id, is_deleted)",
+    "CREATE INDEX IF NOT EXISTS idx_canvas_instances_set_deleted_active ON canvas_instances(canvas_set_id, is_deleted, is_active)",
+    "CREATE INDEX IF NOT EXISTS idx_shop_items_type_target ON shop_items(item_type, target_id)",
+]
+
 
 def seed_initial_dino_configs(db: Session):
     """
@@ -83,16 +99,10 @@ def run_database_migrations_and_indexes(db: Session):
                 db.rollback()
                 logger.warning(f"Database Migration: Could not add column '{col}' to '{table}': {alt_err}")
 
-    # 索引保障
+    # 索引保障（语句统一收敛于 INDEX_DDL_STATEMENTS，幂等执行）
     try:
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_logs_user_deleted_incident ON logs(user_id, is_deleted, incident_date)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_persons_user_deleted ON persons(user_id, is_deleted)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_categories_user_deleted ON person_categories(user_id, is_deleted)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_attachments_log_id ON attachments(log_id)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_attachments_md5 ON attachments (md5)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_log_person_association_person_uuid ON log_person_association(person_uuid)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_sticker_series_collection_id ON sticker_series(collection_id)"))
-        db.execute(text("CREATE INDEX IF NOT EXISTS idx_canvas_series_collection_id ON canvas_series(collection_id)"))
+        for ddl in INDEX_DDL_STATEMENTS:
+            db.execute(text(ddl))
         db.commit()
         logger.info("Database Migration: Indexes verified/created successfully.")
     except Exception as idx_err:
@@ -459,6 +469,7 @@ def seed_energy_and_checkin_defaults(db: Session):
         event_types = [
             (101, "DAILY_CHECKIN", 2, "EARN", "每日敲蛋签到", "ic_checkin"),
             (201, "LOG_REWARD", 3, "EARN", "手账日记奖励", "ic_diary"),
+            (202, "AI_FEEDBACK_READ", 3, "EARN", "仔细阅读建议奖励", "ic_ai_read"),
             (301, "SHOP_EXCHANGE", 1, "SPEND", "手账商城兑换", "ic_shop"),
             (401, "PRIZE_CHEST", 4, "EARN", "宝箱奖品开启", "ic_chest"),
             (501, "ADMIN_GRANT", 2, "EARN", "管理员补发", "ic_admin"),

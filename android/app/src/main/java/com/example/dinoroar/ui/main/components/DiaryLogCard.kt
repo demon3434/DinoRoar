@@ -38,8 +38,8 @@ import com.example.dinoroar.ui.main.getDinoName
 import com.example.dinoroar.ui.main.getDinoResource
 import com.example.dinoroar.data.local.SecurePrefs
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import coil.size.Scale
+import com.example.dinoroar.ui.common.AssetImageRequests
 import kotlinx.coroutines.launch
 
 import com.example.dinoroar.ui.main.getDinoResourceByLegacyKey
@@ -286,13 +286,6 @@ fun DiaryLogCard(
                                     val fallbackResId = com.example.dinoroar.R.drawable.sticker_fallback_logo
                                     val imgUrl = configMap[finalStickerId]
 
-                                    val modelData: Any? = if (imgUrl != null) {
-                                        val localRes = com.example.dinoroar.ui.main.getStickerLocalResource(imgUrl)
-                                        if (localRes != null) localRes else {
-                                            if (imgUrl.startsWith("/static/")) serverBaseUrl + imgUrl else imgUrl
-                                        }
-                                    } else null
-
                                     Box(
                                         modifier = Modifier
                                             .size(38.dp)
@@ -302,14 +295,15 @@ fun DiaryLogCard(
                                             .padding(2.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (modelData != null) {
+                                        if (imgUrl != null) {
                                             AsyncImage(
-                                                model = ImageRequest.Builder(LocalContext.current)
-                                                    .data(modelData)
-                                                    .scale(Scale.FIT)
-                                                    .crossfade(true)
-                                                    .error(fallbackResId)
-                                                    .build(),
+                                                model = AssetImageRequests.buildStickerImageRequest(
+                                                    context = LocalContext.current,
+                                                    imageUrl = imgUrl,
+                                                    serverBaseUrl = serverBaseUrl,
+                                                    errorResId = fallbackResId,
+                                                    scale = Scale.FIT
+                                                ),
                                                 contentDescription = null,
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentScale = ContentScale.Fit

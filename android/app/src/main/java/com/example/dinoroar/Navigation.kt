@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.example.dinoroar.data.DataRepository
 import com.example.dinoroar.data.UnsyncedDataSummary
 import com.example.dinoroar.data.local.SecurePrefs
+import com.example.dinoroar.data.repository.AiRepository
+import com.example.dinoroar.data.sync.AiNotificationCoordinator
 import com.example.dinoroar.data.sync.ResetScope
 import com.example.dinoroar.data.sync.SessionResetCoordinator
 import com.example.dinoroar.data.sync.SyncManager
@@ -67,6 +70,8 @@ fun MainNavigation(
     sessionManager: SessionManager,
     sessionResetCoordinator: SessionResetCoordinator,
     appUpdateManager: AppUpdateManager,
+    aiRepository: AiRepository,
+    aiNotificationCoordinator: AiNotificationCoordinator,
     onThemeChanged: (Int) -> Unit
 ) {
     val startDestination = when {
@@ -87,6 +92,24 @@ fun MainNavigation(
     LaunchedEffect(Unit) {
         sessionManager.sessionExpiredEvent.collect {
             showSessionExpiredDialog = true
+        }
+    }
+
+    // 仅在已完成安全锁屏并处于 Main 栈顶时，消费系统通知携带的日记跳转意图（严禁绕过锁屏）
+    val currentTopKey = backStack.lastOrNull()
+    val pendingTarget by aiNotificationCoordinator.pendingNotificationTarget.collectAsState()
+    LaunchedEffect(currentTopKey, pendingTarget) {
+        if (currentTopKey == Main && pendingTarget != null) {
+            val target = aiNotificationCoordinator.consumePendingNotificationTarget()
+            if (target != null && target.logUuid.isNotBlank()) {
+                backStack.add(
+                    LogDetail(
+                        logUuid = target.logUuid,
+                        initialPhotoUuid = target.attachmentUuid,
+                        initialPlayMode = target.playMode
+                    )
+                )
+            }
         }
     }
 
@@ -176,7 +199,8 @@ fun MainNavigation(
     val navDeps = remember(
         nsdHelper, connectionManager, networkRouteManager, securePrefs, System.identityHashCode(apiService),
         repository, syncManager, audioRecorder, sttModelManager, sttCoordinator,
-        mediaCompressor, sessionManager, sessionResetCoordinator, appUpdateManager
+        mediaCompressor, sessionManager, sessionResetCoordinator, appUpdateManager,
+        aiRepository, aiNotificationCoordinator
     ) {
         MainNavDependencies(
             nsdHelper = nsdHelper,
@@ -192,7 +216,9 @@ fun MainNavigation(
             mediaCompressor = mediaCompressor,
             sessionManager = sessionManager,
             sessionResetCoordinator = sessionResetCoordinator,
-            appUpdateManager = appUpdateManager
+            appUpdateManager = appUpdateManager,
+            aiRepository = aiRepository,
+            aiNotificationCoordinator = aiNotificationCoordinator
         )
     }
 

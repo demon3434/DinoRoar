@@ -95,6 +95,18 @@ async def get_settings_personal_page(request: Request):
     return templates.TemplateResponse(request=request, name="settings_personal.html", context={"active_tab": "settings-personal"})
 
 
+@router.get("/companion/materials", response_class=HTMLResponse)
+async def get_companion_materials_page(request: Request):
+    """孩子端大屏作文命题素材淘金页"""
+    return templates.TemplateResponse(request=request, name="companion_materials.html", context={"active_tab": "companion-materials"})
+
+
+@router.get("/companion/phrases", response_class=HTMLResponse)
+async def get_companion_phrases_page(request: Request):
+    """孩子端好词好句本"""
+    return templates.TemplateResponse(request=request, name="companion_phrases.html", context={"active_tab": "companion-phrases"})
+
+
 def _format_apk_size(num_bytes: int) -> str:
     if num_bytes <= 0:
         return "0 B"

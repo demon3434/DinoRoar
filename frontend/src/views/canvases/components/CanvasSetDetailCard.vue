@@ -4,8 +4,10 @@ import { Trash2 } from 'lucide-vue-next'
 import {
   STANDARD_CANVAS_RATIOS,
   appendImageVersion,
+  buildCanvasThumbUrl,
   findValidCanvasInstance,
   getCanvasImageVersionKey,
+  handleCanvasThumbError,
   hasValidCanvasRatio,
   resolveEffectiveCanvasRatio
 } from '@/utils/canvasRatios'
@@ -44,12 +46,22 @@ function hasRatio(ratio: string): boolean {
   return hasValidCanvasRatio(props.set?.instances, ratio)
 }
 
+const activeInstance = computed(() =>
+  effectiveRatio.value ? findValidCanvasInstance(props.set?.instances, effectiveRatio.value) : null
+)
+
 const currentPreviewUrl = computed(() => {
-  if (!effectiveRatio.value) return ''
-  const inst = findValidCanvasInstance(props.set?.instances, effectiveRatio.value)
-  if (!inst?.image_url) return ''
+  const inst = activeInstance.value
+  if (!inst?.image_url || !effectiveRatio.value) return ''
   const version = props.imageVersionMap?.[getCanvasImageVersionKey(props.set.id, effectiveRatio.value)]
   return appendImageVersion(inst.image_url, version)
+})
+
+const currentThumbUrl = computed(() => {
+  const inst = activeInstance.value
+  if (!inst?.id || !effectiveRatio.value) return currentPreviewUrl.value
+  const version = props.imageVersionMap?.[getCanvasImageVersionKey(props.set.id, effectiveRatio.value)]
+  return buildCanvasThumbUrl(inst.id, 540, version)
 })
 
 const needsBlurBackdrop = computed(() =>
@@ -104,18 +116,24 @@ function handleRatioClick(ratio: string) {
       <template v-if="currentPreviewUrl">
         <img
           v-if="needsBlurBackdrop"
-          :src="currentPreviewUrl"
+          :src="currentThumbUrl"
           alt=""
           aria-hidden="true"
           draggable="false"
+          loading="lazy"
+          decoding="async"
           class="set-card-preview-backdrop"
+          @error="handleCanvasThumbError($event, currentPreviewUrl)"
         />
         <img
-          :src="currentPreviewUrl"
+          :src="currentThumbUrl"
           :alt="set.name"
           class="set-card-preview-img"
           :class="{ 'is-wide-fit': !needsBlurBackdrop }"
           draggable="false"
+          loading="lazy"
+          decoding="async"
+          @error="handleCanvasThumbError($event, currentPreviewUrl)"
           @click.stop="emit('open-lightbox', currentPreviewUrl, `${set.name} (${effectiveRatio})`)"
         />
         <span class="preview-zoom-hint" aria-hidden="true">🔍</span>
